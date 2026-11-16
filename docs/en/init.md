@@ -212,19 +212,25 @@ state check. It hands a systest suite over through the test channel
 (`libs/testctl`); systest prints the `[ok]` / `[SELHAL]` lines itself in
 the same form **[verified in QEMU]** (x86_64 and aarch64: `zaklad`,
 `pamet`, `ipc`, `ploty`, `joby`, `souborovy system`, `historie FS`,
-`data FS`, `vykon FS`). The "restore after yourself" helpers (`Restore`,
+`data FS`, `vykon FS`, `procesy`). The "restore after yourself" helpers (`Restore`,
 `Reap`) are shared by init and systest in `libs/testkit`.
 
 - **Systest capabilities** (passed explicitly, nothing "just in case"):
-  the bootstrap channel = `testctl`, initfs (test programs) and the FS
+  the bootstrap channel = `testctl`, initfs (test programs), the FS
   control session (tag `testctl::tag::FS`: the FS suites test the
-  permissions of `/`, datasets, scrub and history of the whole volume).
-  No root resource, network or service channels; more will come with a
-  concrete suite and will be listed here.
+  permissions of `/`, datasets, scrub and history of the whole volume),
+  the launchd client channel (`testctl::tag::LAUNCH`) and a libd session
+  like any spawner. No root resource, network root or service channels;
+  more will come with a concrete suite and will be listed here.
 - **`testctl` operations**: `run <suite>` -> `done <passed> <failed>` or
-  `unknown <suite>`, `quit`. It is run control, not a system service. No
-  hooks into init state (supervisor, registries) yet; each future one gets
-  a reason in `libs/testctl` why the public protocol is not enough.
+  `unknown <suite>`, `quit` (run control, not a system service). Hooks into
+  init state during a suite (each with its reason in `libs/testctl`):
+  `generation <service>`, `kill <service>` (only `KILLABLE`: `libd`),
+  `hold`/`release` (stop driving the supervisor for the `ADOPT` ordering
+  test).
+- **Supervisor during a suite:** it runs only in init, so init drives it
+  while waiting for systest's reply (`NARROW`/`RECONNECT` leases of
+  systest's children, service restarts), unless systest asked for `hold`.
 - **Crash or hang:** a suite has a 20 min limit in systest. A crash or
   exceeding it = `[SELHAL] <suite>: systest spadl / se zasekl`, init ends
   systest and starts a new one for the next suite; the run continues and

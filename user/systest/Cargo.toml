@@ -14,7 +14,9 @@ bench = false
 
 [dependencies]
 libos = { path = "../../libs/libos" }
+abi = { workspace = true }
 testctl = { path = "../../libs/testctl" }
 testkit = { path = "../../libs/testkit" }
 fsproto = { path = "../../libs/fsproto" }
+launchproto = { path = "../../libs/launchproto" }
 spin = "0.12"

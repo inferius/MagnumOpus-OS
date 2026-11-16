@@ -3849,7 +3849,9 @@ dependencies = [
 name = "systest"
 version = "0.1.0"
 dependencies = [
+ "abi",
  "fsproto",
+ "launchproto",
  "libos",
  "spin 0.12.3",
  "testctl",

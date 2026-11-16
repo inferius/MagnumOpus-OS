@@ -10,7 +10,7 @@ Testy userspace mimo init (Pevný základ bod 2, varianta A). Jen testovací ini
 
 ## Invarianty
 
-- Capability jen ty, které init předá výslovně (`user/init/src/tests/systest.rs`, štítky `testctl::tag`, seznam i v docs): dnes `testctl`, initfs a řídicí relace FS. `suites::devices()` vrací jen to, co systest dostal (stejné jméno jako v initu, testy se stěhují beze změny).
+- Capability jen ty, které init předá výslovně (`user/init/src/tests/systest.rs`, štítky `testctl::tag`, seznam i v docs): dnes `testctl`, initfs, řídicí relace FS, kanál launchd (`launch`) a relace libd. `suites::devices()` vrací jen to, co systest dostal (stejné jméno jako v initu, testy se stěhují beze změny).
 - `Restore`/`Reap` jsou v `libs/testkit` (sdílené s initem); nekopírovat do systestu. Nová capability = důvod a zápis do docs.
 - Formát řádků `[ok] <sada>: <test>` / `[SELHAL] ...` / `[pomaly] ...`, jména sad a značky QMP se nesmí změnit (xtask, QMP, souhrn CI).
 - Sady se stěhují celé, každá samostatný commit s `--only <sada>` na x86_64 (aarch64 po dávkách). V initu se sada změní na `Where::Systest`.
@@ -18,9 +18,10 @@ Testy userspace mimo init (Pevný základ bod 2, varianta A). Jen testovací ini
 
 ## Testy
 
-- `cargo xtask test --only <sada>` (sady systestu: `zaklad`, `pamet`, `ipc`, `ploty`, `joby`, `souborovy system`, `historie FS`, `data FS`, `vykon FS`); host testy protokolu `cargo test -p testctl`.
+- `cargo xtask test --only <sada>` (sady systestu: `zaklad`, `pamet`, `ipc`, `ploty`, `joby`, `souborovy system`, `historie FS`, `data FS`, `vykon FS`, `procesy`); host testy protokolu `cargo test -p testctl`.
 
 ## Pasti
 
 - Pád testu = pád systestu: init napíše `[SELHAL] <sada>: systest spadl` a pro další sadu spustí nový. Proces `systest` se do kontroly stavu po sadě nepočítá (`state.rs`).
 - Sada v systestu má limit 20 min (`SUITE_LIMIT` v initu), pak ji init ukončí jako zaseknutou.
+- Supervisor řídí init, zatímco systest běží: test nesmí volat `SUPERVISOR` (je v jiném procesu); místo `step()` stačí `sleep`. Háčky v `src/ctl.rs` (`generation`, `kill`, `hold`/`release`). Po `hold` vždy `release`, i po chybě (closure jako v `libd_crash_before_adopt`).

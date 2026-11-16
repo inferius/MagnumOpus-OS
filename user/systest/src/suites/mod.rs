@@ -3,6 +3,17 @@
 //! vic modulu (pamet).
 
 mod basic;
+mod dynlink;
+mod dynlink_disk;
+mod exceptions;
+mod exceptions_fast;
+mod fpu;
+mod fpu_avx;
+mod interrupt;
+mod process;
+mod process_memory;
+mod second_pointer;
+mod thread_state;
 mod fences;
 mod fs;
 mod fs_data;
@@ -32,6 +43,8 @@ pub type Test = (&'static str, fn(&Startup) -> TestResult);
 pub struct Devices {
     /// Ridici relace FS (`testctl::tag::FS`).
     pub fs: Option<FsClient>,
+    /// Klientsky kanal launchd (`testctl::tag::LAUNCH`).
+    pub launch: Option<Channel>,
 }
 
 static DEVICES: spin::Once<Devices> = spin::Once::new();
@@ -39,7 +52,8 @@ static DEVICES: spin::Once<Devices> = spin::Once::new();
 /// Prevezme capability od initu (pred prvni sadou).
 pub fn init(startup: &mut Startup) {
     let fs = startup.take_tagged(testctl::tag::FS).map(|h| FsClient::new(Channel::from_handle(h)));
-    DEVICES.call_once(|| Devices { fs });
+    let launch = startup.take_tagged(testctl::tag::LAUNCH).map(Channel::from_handle);
+    DEVICES.call_once(|| Devices { fs, launch });
 }
 
 pub fn devices() -> Option<&'static Devices> {
@@ -57,6 +71,16 @@ const SUITES: &[(&str, &[Test])] = &[
     ("pamet", memory_wx::TESTS),
     ("ipc", ipc::TESTS),
     ("ploty", fences::TESTS),
+    ("procesy", process::TESTS),
+    ("procesy", thread_state::TESTS),
+    ("procesy", second_pointer::TESTS),
+    ("procesy", exceptions::TESTS),
+    ("procesy", exceptions_fast::TESTS),
+    ("procesy", interrupt::TESTS),
+    ("procesy", process_memory::TESTS),
+    ("procesy", fpu::TESTS),
+    ("procesy", dynlink::TESTS),
+    ("procesy", dynlink_disk::TESTS),
     ("joby", jobs::TESTS),
     ("souborovy system", fs::TESTS),
     ("souborovy system", fs_links::TESTS),

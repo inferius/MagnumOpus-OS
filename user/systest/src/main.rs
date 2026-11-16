@@ -20,6 +20,7 @@
 
 extern crate alloc;
 
+mod ctl;
 mod suites;
 
 use alloc::vec::Vec;
@@ -47,7 +48,8 @@ fn main(mut startup: Startup) -> i64 {
                 None => Reply::Unknown(suite),
             },
             Some(Request::Quit) => return 0,
-            None => {
+            // Odpoved na hacek mimo sadu (init ji posila jen behem sady).
+            Some(Request::HookOk(_) | Request::HookErr(_)) | None => {
                 println!("systest: neznamy prikaz testctl");
                 return 1;
             }

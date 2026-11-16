@@ -198,18 +198,24 @@ v xtask). Init dál řídí pořadí sad (`SUITES`: `Where::Init` nebo
 v systestu předá testovacím kanálem (`libs/testctl`); systest vypisuje
 řádky `[ok]` / `[SELHAL]` sám ve stejném tvaru **[ověřeno v QEMU]**
 (x86_64 i aarch64: `zaklad`, `pamet`, `ipc`, `ploty`, `joby`,
-`souborovy system`, `historie FS`, `data FS`, `vykon FS`). Pomůcky
+`souborovy system`, `historie FS`, `data FS`, `vykon FS`, `procesy`). Pomůcky
 „obnov po sobě“ (`Restore`, `Reap`) sdílí init i systest v `libs/testkit`.
 
 - **Capability systestu** (předané výslovně, nic „pro jistotu“):
-  bootstrap kanál = `testctl`, initfs (programy testů) a řídicí relace FS
+  bootstrap kanál = `testctl`, initfs (programy testů), řídicí relace FS
   (štítek `testctl::tag::FS`: sady FS testují oprávnění `/`, datasety,
-  scrub a historii celého svazku). Bez root resource, sítě a kanálů
-  služeb; další přibudou s konkrétní sadou a budou tady.
+  scrub a historii celého svazku), klientský kanál launchd
+  (`testctl::tag::LAUNCH`) a relace libd jako každý spouštěč. Bez root
+  resource, kořene sítě a kanálů služeb; další přibudou s konkrétní sadou
+  a budou tady.
 - **Operace `testctl`**: `run <sada>` → `done <prošlo> <selhalo>` nebo
-  `unknown <sada>`, `quit`. Je to řízení běhu, ne služba systému. Háčky do
-  stavu initu (supervisor, registry) zatím žádné; každý další dostane
-  v `libs/testctl` důvod, proč nejde veřejným protokolem.
+  `unknown <sada>`, `quit` (řízení běhu, ne služba systému). Háčky do
+  stavu initu během sady (důvod u každého v `libs/testctl`):
+  `generation <služba>`, `kill <služba>` (jen `KILLABLE`: `libd`),
+  `hold`/`release` (zastavení řízení supervisoru pro test pořadí `ADOPT`).
+- **Supervisor během sady:** běží jen v initu, takže ho init krokuje,
+  zatímco čeká na odpověď systestu (lístky `NARROW`/`RECONNECT` dětí
+  systestu, restart služeb), dokud systest nechce `hold`.
 - **Pád nebo zaseknutí:** sada má v systestu limit 20 min. Pád nebo
   překročení = `[SELHAL] <sada>: systest spadl / se zasekl`, init systest
   ukončí a pro další sadu spustí nový; běh pokračuje a skončí nenulovým

@@ -15,8 +15,21 @@
 //!   behu testu - neni to sluzba systemu, jen poradi sad a vysledek.
 //! - `quit`: konec behu (systest skonci s kodem 0).
 //!
-//! Hacky do stavu initu (supervisor, registry) pribudou az s presunem sad,
-//! ktere je potrebuji (krok 3), kazdy s duvodem tady.
+//! Hacky do stavu initu ([`Hook`], systest -> init behem sady, init odpovi
+//! `hookok <text>` / `hookerr <chyba>`). Supervisor bezi jen v initu; init
+//! ho behem cekani na sadu ridi sam (listky `NARROW`/`RECONNECT`, jako
+//! drive testy v initu):
+//! - `hook generation <sluzba>` -> `<generace> running|stopped` nebo
+//!   `none`: testy obnovy (libd) overuji novou generaci po padu. Generace
+//!   je stav registru supervisoru, verejny protokol ji nema (klienti ji
+//!   nepotrebuji, listek je zakryje).
+//! - `hook kill <sluzba>` -> `<generace pred>`: zamerny pad sluzby
+//!   (`Supervisor::kill_for_test`, nepocita se do limitu restartu). Jen
+//!   sluzby ze seznamu initu (`systest.rs`, `KILLABLE`: `libd`) - verejny
+//!   protokol zabijeni sluzeb nema a mit nebude.
+//! - `hook hold` / `hook release`: init prestane / zacne ridit supervisor.
+//!   Test poradi "pad libd driv, nez supervisor zpracuje `ADOPT`" potrebuje
+//!   chvili, kdy supervisor nebezi; mimo testy ho nikdo nezastavuje.
 //!
 //! Capability systestu: handly se stitkem ([`tag`]); co init preda, je
 //! v `docs/cs/init.md` (Testy mimo init).
@@ -36,6 +49,10 @@ pub mod tag {
     /// relace by je nevidela. Uzsi relace pro sady, ktere ji nepotrebuji,
     /// az pribudou.
     pub const FS: u32 = 1;
+    /// Klientsky kanal sluzby spousteni `launchd` (`launch::client` initu):
+    /// sada `procesy` overuje predani relace FS a JIT pres launchd. Bezny
+    /// kanal aplikace, zadna prava navic.
+    pub const LAUNCH: u32 = 2;
 }
 
 /// Init -> systest.
@@ -45,6 +62,18 @@ pub enum Request {
     Run(String),
     /// Konec behu.
     Quit,
+    /// Odpoved na [`Hook`]: vysledek, nebo jmeno chyby.
+    HookOk(String),
+    HookErr(String),
+}
+
+/// Hacek do stavu initu (systest -> init behem sady), duvody v hlavicce.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Hook {
+    Generation(String),
+    Kill(String),
+    Hold,
+    Release,
 }
 
 /// Systest -> init.
@@ -54,6 +83,8 @@ pub enum Reply {
     Done { passed: u32, failed: u32 },
     /// Systest sadu nema (init ji ma pustit sam nebo ohlasit chybu).
     Unknown(String),
+    /// Hacek behem sady (init odpovi `Request::HookOk/HookErr`).
+    Hook(Hook),
 }
 
 impl Request {
@@ -61,6 +92,8 @@ impl Request {
         match self {
             Request::Run(s) => format!("run {s}").into_bytes(),
             Request::Quit => b"quit".to_vec(),
+            Request::HookOk(t) => format!("hookok {t}").into_bytes(),
+            Request::HookErr(e) => format!("hookerr {e}").into_bytes(),
         }
     }
 
@@ -68,7 +101,10 @@ impl Request {
         let t = core::str::from_utf8(b).ok()?;
         match t.split_once(' ') {
             Some(("run", s)) if !s.is_empty() => Some(Request::Run(s.to_string())),
+            Some(("hookok", s)) => Some(Request::HookOk(s.to_string())),
+            Some(("hookerr", s)) => Some(Request::HookErr(s.to_string())),
             None if t == "quit" => Some(Request::Quit),
+            None if t == "hookok" => Some(Request::HookOk(String::new())),
             _ => None,
         }
     }
@@ -79,6 +115,10 @@ impl Reply {
         match self {
             Reply::Done { passed, failed } => format!("done {passed} {failed}").into_bytes(),
             Reply::Unknown(s) => format!("unknown {s}").into_bytes(),
+            Reply::Hook(Hook::Generation(s)) => format!("hook generation {s}").into_bytes(),
+            Reply::Hook(Hook::Kill(s)) => format!("hook kill {s}").into_bytes(),
+            Reply::Hook(Hook::Hold) => b"hook hold".to_vec(),
+            Reply::Hook(Hook::Release) => b"hook release".to_vec(),
         }
     }
 
@@ -91,6 +131,13 @@ impl Reply {
                 Some(Reply::Done { passed: p.parse().ok()?, failed: f.parse().ok()? })
             }
             "unknown" if !rest.is_empty() => Some(Reply::Unknown(rest.to_string())),
+            "hook" => Some(Reply::Hook(match rest.split_once(' ') {
+                Some(("generation", s)) if !s.is_empty() => Hook::Generation(s.to_string()),
+                Some(("kill", s)) if !s.is_empty() => Hook::Kill(s.to_string()),
+                None if rest == "hold" => Hook::Hold,
+                None if rest == "release" => Hook::Release,
+                _ => return None,
+            })),
             _ => None,
         }
     }

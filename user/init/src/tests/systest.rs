@@ -3,13 +3,19 @@
 //! (`libs/testctl`). Radky `[ok]` / `[SELHAL]` vypisuje systest sam.
 //!
 //! - Systest dostane vyslovne jen: bootstrap kanal (`testctl`), initfs
-//!   (programy testu) a ridici relaci FS (`testctl::tag::FS`). Nic "pro
-//!   jistotu" (zadny root resource, sit, kanaly sluzeb).
+//!   (programy testu), ridici relaci FS (`testctl::tag::FS`), klientsky
+//!   kanal launchd (`testctl::tag::LAUNCH`) a relaci libd jako kazdy
+//!   spoustec (`Options::libd`). Nic "pro jistotu" (zadny root resource,
+//!   koren site, kanaly sluzeb).
+//! - Behem sady init ridi supervisor (listky `NARROW`/`RECONNECT`, restart
+//!   sluzeb), pokud systest nerekl `hook hold`, a obsluhuje hacky
+//!   (`testctl::Hook`; zabit smi jen sluzby z [`KILLABLE`]).
 //! - Hlidac casu: sada v systestu ma limit [`SUITE_LIMIT`]; zaseknuti nebo
 //!   pad = `[SELHAL] <sada>: ...`, systest se ukonci a pro dalsi sadu
 //!   spusti znovu. Zaseknuty test tak nezasekne cely beh.
 
 use alloc::format;
+use alloc::string::String;
 use alloc::vec::Vec;
 use core::time::Duration;
 
@@ -17,7 +23,13 @@ use libos::abi::bootstrap::kind;
 use libos::initfs::Initfs;
 use libos::spawn::StartHandle;
 use libos::{Channel, Error, Process, Startup, println, time};
-use testctl::{Reply, Request};
+use testctl::{Hook, Reply, Request};
+
+use crate::supervisor::SUPERVISOR;
+
+/// Sluzby, ktere smi systest zabit (`hook kill`), s duvodem: `libd` -
+/// testy obnovy po padu sluzby knihoven (sada `procesy`).
+const KILLABLE: &[&str] = &["libd"];
 
 /// Nejdel, kolik muze bezet jedna sada v systestu (nejpomalejsi sady pod
 /// TCG trvaji jednotky minut).
@@ -34,12 +46,19 @@ fn spawn(startup: &Startup) -> Result<Systest, Error> {
     let image = Initfs::open(startup)?.find("systest").ok_or(Error::NotFound)?;
     let vmo = startup.initfs.as_ref().ok_or(Error::NotFound)?;
     let fs = super::devices().and_then(|d| d.fs.as_ref()).ok_or(Error::NotFound)?;
-    let handles = alloc::vec![
+    let mut handles = alloc::vec![
         StartHandle::new(kind::INITFS, 0, vmo.handle().duplicate(None)?),
         // Korenova relace FS pro sady FS (duvod: `testctl::tag::FS`).
         StartHandle::tagged(testctl::tag::FS, fs.connect_control()?.into_channel().into_handle()),
     ];
-    let (process, ch) = libos::spawn("systest", image, handles)?;
+    // Kanal launchd (sada procesy); bez launchd systest bezi a sada selze.
+    match crate::launch::client() {
+        Ok(ch) => handles.push(StartHandle::tagged(testctl::tag::LAUNCH, ch.into_handle())),
+        Err(e) => println!("init: systest bez kanalu launchd: {e}"),
+    }
+    // Relace libd jako kazdy spoustec (programy se zavadecem).
+    let opts = libos::spawn::Options { libd: true, ..Default::default() };
+    let (process, ch) = libos::spawn::spawn_with(&libos::job::current()?, "systest", image, handles, opts)?;
     Ok(Systest { process, ch })
 }
 
@@ -64,6 +83,35 @@ pub fn stop() {
     }
 }
 
+/// Odpoved na hacek systestu (`testctl::Hook`).
+fn hook(startup: &Startup, h: Hook, held: &mut bool) -> Request {
+    let mut sup = SUPERVISOR.lock();
+    match h {
+        Hook::Generation(name) => match sup.generation(&name) {
+            Some(g) => Request::HookOk(format!("{g} {}", if sup.is_running(&name) { "running" } else { "stopped" })),
+            None => Request::HookOk(String::from("none")),
+        },
+        Hook::Kill(name) if KILLABLE.contains(&name.as_str()) => match sup.kill_for_test(&name) {
+            Ok(g) => Request::HookOk(format!("{g}")),
+            Err(e) => Request::HookErr(String::from(e.name())),
+        },
+        Hook::Kill(name) => {
+            println!("init: systest chtel zabit {name} (neni v KILLABLE)");
+            Request::HookErr(String::from("ACCESS_DENIED"))
+        }
+        Hook::Hold => {
+            *held = true;
+            Request::HookOk(String::new())
+        }
+        Hook::Release => {
+            *held = false;
+            // Hned jeden krok (dotahnout, co se behem `hold` nahromadilo).
+            sup.step(startup, Some(time::deadline_after(Duration::from_millis(2))));
+            Request::HookOk(String::new())
+        }
+    }
+}
+
 /// Pusti sadu v systestu; vraci (proslo, selhalo). Chyba systestu se
 /// vypise jako `[SELHAL]` a pocita jako jeden selhany test.
 pub fn run(startup: &Startup, suite: &str) -> (u32, u32) {
@@ -78,16 +126,37 @@ pub fn run(startup: &Startup, suite: &str) -> (u32, u32) {
         *guard = None;
         return (0, 1);
     }
-    let failure = match s.ch.read(Some(time::deadline_after(SUITE_LIMIT))) {
-        Ok(m) => match Reply::decode(&m.data) {
-            Some(Reply::Done { passed, failed }) => return (passed, failed),
-            Some(Reply::Unknown(_)) => format!("systest sadu nema"),
-            None => format!("neplatna odpoved systestu"),
-        },
-        Err(Error::TimedOut) => format!("systest se zasekl (limit {} s), ukoncen", SUITE_LIMIT.as_secs()),
-        Err(_) => {
-            let code = s.process.wait_exit(Some(time::deadline_after(Duration::from_secs(1))));
-            format!("systest spadl ({code:?})")
+    let end = time::deadline_after(SUITE_LIMIT);
+    let mut held = false;
+    let failure = loop {
+        match s.ch.try_read() {
+            Ok(m) => match Reply::decode(&m.data) {
+                Some(Reply::Done { passed, failed }) => return (passed, failed),
+                Some(Reply::Unknown(_)) => break String::from("systest sadu nema"),
+                Some(Reply::Hook(h)) => {
+                    let r = hook(startup, h, &mut held);
+                    if let Err(e) = s.ch.write(&r.encode(), Vec::new()) {
+                        break format!("odpoved na hacek: {e}");
+                    }
+                }
+                None => break String::from("neplatna zprava systestu"),
+            },
+            Err(Error::ShouldWait) => {
+                if time::now() > end {
+                    break format!("systest se zasekl (limit {} s), ukoncen", SUITE_LIMIT.as_secs());
+                }
+                // Supervisor bezi jen v initu: ridit ho, dokud systest
+                // nechce `hold` (listky deti systestu, restart sluzeb).
+                if held {
+                    let _ = libos::wait_one(s.ch.handle(), libos::Signals::READABLE | libos::Signals::PEER_CLOSED, Some(time::deadline_after(Duration::from_millis(20))));
+                } else {
+                    SUPERVISOR.lock().step(startup, Some(time::deadline_after(Duration::from_millis(20))));
+                }
+            }
+            Err(_) => {
+                let code = s.process.wait_exit(Some(time::deadline_after(Duration::from_secs(1))));
+                break format!("systest spadl ({code:?})");
+            }
         }
     };
     println!("[SELHAL] {suite}: {failure}");
