@@ -206,6 +206,11 @@ fn send_bootstrap(
             Rights::BASIC | Rights::READ | Rights::WRITE | Rights::MAP,
         ));
     }
+    // Spusteny slot aktualizaci (init: log, potvrzeni startu, vyber ESP).
+    match boot_slot_vmo() {
+        Ok(vmo) => entries.push((bootstrap::kind::BOOT_SLOT, 0, vmo, Rights::BASIC | Rights::READ | Rights::MAP)),
+        Err(e) => log::warn!("udaje o slotu pro init nelze pripravit: {e:?}"),
+    }
     // Udaje pro sluzbu ACPI (init je preda `acpid`): RSDP a pamet tabulek.
     if platform.rsdp_phys != 0 {
         match acpi_info_vmo(platform) {
@@ -244,6 +249,23 @@ fn send_bootstrap(
 }
 
 /// Objekt pameti s [`abi::acpi::Info`]: RSDP a oblasti pameti ACPI.
+/// Spusteny slot z `BootInfo` (`abi::bootslot`).
+fn boot_slot_vmo() -> Result<Arc<MemoryObject>> {
+    let buf = BOOT_SLOT.lock().encode();
+    let vmo = MemoryObject::new(buf.len() as u64, None)?;
+    vmo.write(0, &buf)?;
+    Ok(vmo)
+}
+
+/// Udaje o slotu z `BootInfo` (zapise `main` pri startu).
+pub static BOOT_SLOT: crate::sync::SpinLock<abi::bootslot::SlotInfo> = crate::sync::SpinLock::new(abi::bootslot::SlotInfo {
+    version: abi::bootslot::VERSION,
+    slot: 0,
+    flags: 0,
+    loader_version: 0,
+    esp_part_guid: [0; 16],
+});
+
 fn acpi_info_vmo(platform: &Platform) -> Result<Arc<MemoryObject>> {
     use abi::acpi::{Info, alloc_free::Ranges};
     let mut ranges = Ranges::new();

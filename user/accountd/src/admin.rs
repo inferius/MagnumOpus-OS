@@ -15,7 +15,7 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use accountproto::elevate::{ADMIN_MODE_SECS, FileOp, GRANT_TTL_SECS, Params, SystemFile, TOKEN_LEN, action, decode_check};
+use accountproto::elevate::{ADMIN_MODE_SECS, FileOp, GRANT_TTL_SECS, Params, SystemFile, SystemUpdate, TOKEN_LEN, action, decode_check};
 use accountproto::{Method, Secret, ToInit};
 use accounts::Outcome;
 use guiproto::control::{DialogKind, DialogReply, DialogRequest};
@@ -112,6 +112,16 @@ impl Service {
             _ if act == action::APPEARANCE_SYSTEM => {
                 format!("Změnit vzhled přihlašovací obrazovky pro všechny: {}", String::from_utf8_lossy(params))
             }
+            _ if act == action::SYSTEM_UPDATE => match SystemUpdate::decode(params) {
+                Ok(SystemUpdate::Install { label, size, .. }) => format!(
+                    "Nainstalovat aktualizaci systému {label} ({} MiB). Použije se po restartu; když třikrát nenastartuje, vrátí se současná verze.",
+                    size >> 20
+                ),
+                Ok(SystemUpdate::Rollback { label }) => {
+                    format!("Při příštím startu se vrátit k předchozí verzi systému {label}")
+                }
+                Err(_) => format!("Aktualizace systému (neplatné parametry, {} B)", params.len()),
+            },
             _ => format!("Úkon {act} jiné služby (parametry {} B)", params.len()),
         }
     }

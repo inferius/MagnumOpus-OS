@@ -163,6 +163,10 @@ impl Reg {
 /// pres 64 relaci).
 fn many_sessions(s: &Startup) -> TestResult {
     const N: usize = 70;
+    // Pamet systemu (job initu) pred relacemi a ve spicce: hlidat cenu
+    // procesu shsess (docs/cs/sprava-pameti.md, halda libos).
+    let used = || libos::job::current().and_then(|j| j.info()).map_or(0, |i| i.user.used);
+    let before = used();
     let mut reg = Reg { store: Registry::default(), chan: None };
     let (proc, w) = start_termd(s, &mut reg)?;
     let mut ids = Vec::new();
@@ -176,6 +180,13 @@ fn many_sessions(s: &Startup) -> TestResult {
         // Registr (uschova nahradnich koncu) obsluhovat prubezne.
         reg.pump(false)?;
     }
+    let peak = used();
+    libos::println!(
+        "init: test termd: pamet uzivatel {} MiB pred relacemi, {} MiB s {N} relacemi ({} KiB na relaci)",
+        before >> 20,
+        peak >> 20,
+        peak.saturating_sub(before) / N as u64 >> 10
+    );
     // Odpovidaji vsechny, posledni (nad starym limitem) prvni.
     for (i, id) in ids.iter().enumerate().rev() {
         let v = w.value(*id, "1 + 1").map_err(|e| alloc::format!("relace {i}: {e}"))?;
@@ -204,6 +215,19 @@ pub(super) fn start_termd_with(s: &Startup, reg: &mut Reg, audio: Option<Channel
 /// Jako `start_termd_with`, s danou relaci FS (napr. relace prihlaseneho
 /// uzivatele; domov relaci shellu nastavi `reg.store.home`).
 pub(super) fn start_termd_fs(s: &Startup, reg: &mut Reg, own: fsproto::FsClient, audio: Option<Channel>, exec: Option<Channel>) -> Result<(Process, Window), String> {
+    start_termd_power(s, reg, own, audio, exec, None)
+}
+
+/// Jako [`start_termd_fs`], navic kanal napajeni (`powerproto`, jako od
+/// initu): termd na nem pro kazdou relaci posle `session` s kanalem relace.
+pub(super) fn start_termd_power(
+    s: &Startup,
+    reg: &mut Reg,
+    own: fsproto::FsClient,
+    audio: Option<Channel>,
+    exec: Option<Channel>,
+    power: Option<Channel>,
+) -> Result<(Process, Window), String> {
     let initfs = Initfs::open(s).map_err(|e| fail("initfs", e))?;
     let image = initfs.find("termd").ok_or("termd neni v initfs")?;
     let vmo = s.initfs.as_ref().ok_or("initfs chybi")?;
@@ -211,8 +235,11 @@ pub(super) fn start_termd_fs(s: &Startup, reg: &mut Reg, own: fsproto::FsClient,
     let mut handles = alloc::vec![
         StartHandle::user(own.into_channel().into_handle()),
         StartHandle::user(there.into_handle()),
-        StartHandle::new(kind::INITFS, 0, vmo.handle().duplicate(None).map_err(|e| fail("initfs", e))?),
     ];
+    if let Some(p) = power {
+        handles.push(StartHandle::user(p.into_handle()));
+    }
+    handles.push(StartHandle::new(kind::INITFS, 0, vmo.handle().duplicate(None).map_err(|e| fail("initfs", e))?));
     if let Some(a) = audio {
         // Zvuk je volitelny handle se stitkem (poradi nehraje roli).
         handles.push(StartHandle::tagged(term::ctl::tag::AUDIO, a.into_handle()));
@@ -330,7 +357,10 @@ fn session(s: &Startup) -> TestResult {
     );
 
     // async: ulohy ve vlaknech shsess bezi soubezne, vysledky v poradi.
-    let t0 = time::now();
+    // Soubeh se overuje prekryvem intervalu [start, konec] obou uloh, ne
+    // celkovou dobou: pod zatizenym hostitelem (TCG) muze beh trvat dele
+    // nez 2 s, i kdyz ulohy bezi soubezne (videno 2233 ms). Postupne by se
+    // intervaly neprekryly nikdy.
     crate::check_eq!(
         w.value(id, "let a = async { sleep 1s; 1 }
 let b = async { sleep 1s; 2 }
@@ -338,9 +368,22 @@ await all [a, b]")?,
         Value::List(alloc::vec![Value::Int(1), Value::Int(2)]),
         "await all"
     );
-    let took = time::now() - t0;
-    if took > 1_800_000_000 {
-        return Err(alloc::format!("ulohy nebezely soubezne ({} ms)", took / 1_000_000));
+    let spans = w.value(id, "let a = async { let s = (now); sleep 1s; [s, (now)] }
+let b = async { let s = (now); sleep 1s; [s, (now)] }
+await all [a, b]")?;
+    let span = |v: Option<&Value>| match v {
+        Some(Value::List(l)) => match (l.first(), l.get(1)) {
+            (Some(Value::Time(s)), Some(Value::Time(e))) => Some((*s, *e)),
+            _ => None,
+        },
+        _ => None,
+    };
+    let Value::List(ref l) = spans else { return Err(alloc::format!("intervaly uloh: {spans:?}")) };
+    let (Some((s1, e1)), Some((s2, e2))) = (span(l.first()), span(l.get(1))) else {
+        return Err(alloc::format!("intervaly uloh: {spans:?}"));
+    };
+    if !(s1 < e2 && s2 < e1) {
+        return Err(alloc::format!("ulohy nebezely soubezne: [{s1}, {e1}] a [{s2}, {e2}]"));
     }
     // Uloha zapisuje vlastni relaci fsd; zmenu vrati undo relace.
     w.ok(id, "let c = async { echo uloha > /shell-test/t.txt }

@@ -388,6 +388,16 @@ A record:
   which may map inside them (`VMO_CREATE_PHYSICAL`, cached) - see
   [ACPI](acpi.md). The kernel itself reads only MADT, MCFG, HPET and the
   IOMMU tables.
+- **The booted update slot** **[implemented]**: init gets the memory object
+  `bootstrap::kind::BOOT_SLOT` (12, read-only, format
+  `abi::bootslot::SlotInfo`: a fixed 64 B, the version first, new fields
+  only into the reserve at the end): the slot (0 = old layout without
+  slots, 1 = a, 2 = b), the trial-boot flag, the loader version and the
+  GUID of the ESP partition the system booted from. The kernel fills it
+  from `BootInfo` version 6 (fields `boot_slot`, `loader_version`,
+  `esp_part_guid`, `boot_flags::TRIAL`); another `BootInfo` version = the
+  kernel stops with the message "the loader and the kernel are not from
+  the same build". See [System updates](system-updates.md).
 - Filter: global level (`log::set_level`), level for a module and its
   submodules (`log::set_target_level("sched", Level::Trace)`). Release builds
   do not compile Trace at all (feature `log-trace` brings it back). A

@@ -96,6 +96,10 @@ pub mod kind {
     /// programu (dava ji spoustec, napr. `launchd`), zavadec s ni cte jen
     /// to, co by precetl program sam.
     pub const FS: u32 = 11;
+    /// Objekt pameti (jen pro cteni) se spustenym slotem aktualizaci
+    /// ([`crate::bootslot::SlotInfo`], pevna velikost, verze na zacatku):
+    /// slot, zkusebni start, verze zavadece, GUID ESP. Dostava jen init.
+    pub const BOOT_SLOT: u32 = 12;
 }
 
 /// Nejdelsi cesta programu ve zprave zavadece ([`kind::FS`]).

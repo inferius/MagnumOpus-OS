@@ -59,7 +59,10 @@ výpadku proudu pro testy FS).
    pro aplikace (štítek `LAUNCH`); supervisor ho sleduje, restart zatím
    ne **[implementováno]**,
 9. v běžném běhu GUI (`compd`, okna `gui-term` a `gui-demo`), bez GUI
-   záložní konzoli (viz [Terminál](#terminál)).
+   záložní konzoli (viz [Terminál](#terminál)),
+10. `updated`, jsou-li aktualizace zapnuté nebo je start zkušební (potvrzení
+   startu dělá supervisor v každém kole), viz
+   [Aktualizace systému](aktualizace.md).
 
 Konfiguraci `fsd` (první zpráva řídicího kanálu) posílá init vždy:
 `debug` v testovacím běhu, jinak `normal`. fsd na ni před připojením
@@ -180,6 +183,40 @@ zprávě initu příznak `abi::bootstrap::flags::TEST_RUN` (argument položky
 Testy, které potřebují supervisor (hotplug USB, restart služby), ho řídí
 přes `Supervisor::step`. Bez příznaku (`cargo xtask run`, skutečný stroj)
 init testy nespouští.
+
+Testy jsou v initu jen s cargo feature `tests`, kterou xtask zapíná jen
+pro `cargo xtask test` **[implementováno]**. Háčky initu volané jen z testů
+(`Supervisor::kill_for_test`, `audio::register_for_tests`, ...) jsou za
+stejnou feature. Produkční init (obraz, živé USB, instalace) testy ani
+háčky nemá; hlídá to xtask ([Sestavení](sestaveni.md#testy-jen-v-testovacím-sestavení)).
+Init bez testů, který přesto dostane `TEST_RUN`, skončí chybou
+(`src/testrun.rs`).
+
+### Testy mimo init (`systest`)
+
+Sady se postupně stěhují z initu do samostatného procesu `user/systest`
+(jen testovací initfs, produkční sestavení ho mít nesmí - tvrdá kontrola
+v xtask). Init dál řídí pořadí sad (`SUITES`: `Where::Init` nebo
+`Where::Systest`), filtr `--only` a kontrolu stavu po sadě. Sadu
+v systestu předá testovacím kanálem (`libs/testctl`); systest vypisuje
+řádky `[ok]` / `[SELHAL]` sám ve stejném tvaru **[ověřeno v QEMU]**
+(x86_64 i aarch64: `zaklad`, `pamet`, `ipc`, `ploty`, `joby`,
+`souborovy system`, `historie FS`, `data FS`, `vykon FS`). Pomůcky
+„obnov po sobě“ (`Restore`, `Reap`) sdílí init i systest v `libs/testkit`.
+
+- **Capability systestu** (předané výslovně, nic „pro jistotu“):
+  bootstrap kanál = `testctl`, initfs (programy testů) a řídicí relace FS
+  (štítek `testctl::tag::FS`: sady FS testují oprávnění `/`, datasety,
+  scrub a historii celého svazku). Bez root resource, sítě a kanálů
+  služeb; další přibudou s konkrétní sadou a budou tady.
+- **Operace `testctl`**: `run <sada>` → `done <prošlo> <selhalo>` nebo
+  `unknown <sada>`, `quit`. Je to řízení běhu, ne služba systému. Háčky do
+  stavu initu (supervisor, registry) zatím žádné; každý další dostane
+  v `libs/testctl` důvod, proč nejde veřejným protokolem.
+- **Pád nebo zaseknutí:** sada má v systestu limit 20 min. Pád nebo
+  překročení = `[SELHAL] <sada>: systest spadl / se zasekl`, init systest
+  ukončí a pro další sadu spustí nový; běh pokračuje a skončí nenulovým
+  kódem.
 
 Testy sady `supervisor`:
 

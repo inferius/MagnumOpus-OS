@@ -10,7 +10,7 @@
 //!
 //! Pod jmenem `std-exec-vt` s manifestem `[app] terminal = "vt"`.
 
-#![feature(magnumopus_runtime, rustc_private)]
+#![feature(rustc_private)]
 
 mod tui;
 

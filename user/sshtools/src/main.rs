@@ -7,7 +7,7 @@
 //! Prikazy a prepinace anglicky, hlaseni cesky. Kod 255 = chyba spojeni
 //! nebo prihlaseni (jako OpenSSH), jinak kod prikazu na serveru.
 
-#![feature(magnumopus_runtime, rustc_private)]
+#![feature(rustc_private)]
 
 mod interactive;
 mod session;

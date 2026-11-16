@@ -7,6 +7,13 @@
 //! ([`attach_pending`]). Pad procesu media = medium zmizi (fsd to pozna na
 //! kanalu), system bezi dal. Odpojeni media (Odpojit v Souborech) dela fsd
 //! (`MEDIA_REMOVE`), proces media pak skonci sam.
+//!
+//! Pravdu o pripojenych mediich drzi init ([`ATTACHED`]): proces media
+//! a duplikat konce jeho kanalu k fsd (fsd dostava dalsi duplikat). Pad
+//! fsd tak proces media neukonci (mezipamet a neulozena data zustanou)
+//! a nova instance fsd dostane media znovu ([`replay`], stejny vzor jako
+//! `guiproto` replay oken po padu kompozitoru). `volproto` je bez stavu
+//! a podle cisel pozadavku, opozdene odpovedi stare instance nova zahodi.
 
 use alloc::string::String;
 use alloc::vec;
@@ -17,6 +24,7 @@ use libos::params::Params;
 use libos::spawn::StartHandle;
 use libos::{Channel, Handle, Result, Vmo, println};
 
+use crate::supervisor::Kept;
 use crate::system::Devices;
 
 /// Oddil media cekajici na fsd.
@@ -31,9 +39,38 @@ static PENDING: spin::Mutex<Vec<Offer>> = spin::Mutex::new(Vec::new());
 /// slozky a bitmapa exFAT).
 const VOLFS_MEMORY: u64 = 16 * 1024 * 1024;
 const VOLFS_KERNEL_MEMORY: u64 = 2 * 1024 * 1024;
-/// Bezici procesy media (drzet handle = proces zije; init je neuklizi,
-/// skonci samy po odpojeni nebo vytazeni).
-static RUNNING: spin::Mutex<Vec<libos::Process>> = spin::Mutex::new(Vec::new());
+/// Medium predane fsd.
+struct Attached {
+    /// Jmeno pro fsd (model; fsd ho prepise jmenovkou media).
+    name: String,
+    read_only: bool,
+    /// Proces media (init ho neukoncuje; skonci sam po odpojeni nebo
+    /// vytazeni a pak se ze seznamu vyradi).
+    process: libos::Process,
+    /// Konec kanalu k procesu media, duplikat dostava kazda instance fsd.
+    end: Kept,
+}
+
+/// Pripojena media (pravda pro obnovu fsd).
+static ATTACHED: spin::Mutex<Vec<Attached>> = spin::Mutex::new(Vec::new());
+
+fn prune(list: &mut Vec<Attached>) {
+    list.retain(|a| a.process.wait_exit(Some(0)).is_err());
+}
+
+/// Nova instance fsd po padu: znovu vyhlasit vsechna bezici media
+/// (`session` = ridici relace nove instance). Proces media bezi dal.
+pub fn replay(session: &fsproto::FsClient) {
+    let mut list = ATTACHED.lock();
+    prune(&mut list);
+    for a in list.iter() {
+        let r = a.end.give().and_then(|ch| session.media_add(&a.name, a.read_only, ch));
+        match r {
+            Ok(()) => println!("init: medium {} znovu predano fsd po obnove", a.name),
+            Err(e) => println!("init: medium {} po obnove fsd nejde predat: {e}", a.name),
+        }
+    }
+}
 
 /// Zprava `block-media ...` od devmgr. Bez fsd ceka.
 pub fn offer(d: Option<&Devices>, data: &[u8], handles: Vec<Handle>) {
@@ -83,10 +120,16 @@ fn try_attach(d: &Devices, o: Offer) -> Result<()> {
     job.set_limit(libos::abi::job::pool::USER, VOLFS_MEMORY)?;
     job.set_limit(libos::abi::job::pool::KERNEL, VOLFS_KERNEL_MEMORY)?;
     let (process, _bootstrap) = libos::spawn::spawn_with(&job, "volfs", image, handles, libos::spawn::Options::default())?;
-    RUNNING.lock().retain(|p| p.wait_exit(Some(0)).is_err());
-    RUNNING.lock().push(process);
     let name = if o.model.is_empty() { "USB disk" } else { o.model.as_str() };
-    fs.media_add(name, false, ours)?;
+    // Init si drzi konec kanalu (duplikat), fsd dostane dalsi: pad fsd
+    // kanal nezavre a proces media bezi dal.
+    let end = Kept::new(ours);
+    fs.media_add(name, false, end.give()?)?;
+    {
+        let mut list = ATTACHED.lock();
+        prune(&mut list);
+        list.push(Attached { name: String::from(name), read_only: false, process, end });
+    }
     println!("init: medium {} ({}) predano fsd", name, o.fs);
     let kind = match o.fs.as_str() {
         "ntfs" => "NTFS, jen pro čtení",

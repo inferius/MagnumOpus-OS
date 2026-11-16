@@ -57,6 +57,26 @@ Test: `cargo xtask test --only "vymenna media"` (suite `vymenna media`,
   in QEMU]** (the bug with two disks of the same model showed up exactly
   this way).
 
+## An fsd crash with a medium attached
+
+Init holds the truth about attached media (`user/init/src/removable.rs`):
+the media process and a duplicate of the end of its channel to fsd; fsd
+gets another duplicate. An fsd crash therefore does not end the media
+process - its cache and unwritten data stay. After start, the new fsd
+instance gets all running media again from init (`removable::replay`
+after the start is confirmed, the same pattern as replaying windows after
+a compositor crash) **[verified in QEMU]**.
+
+- `volproto` is stateless and pairs replies by request number. A new
+  instance numbers from its start time, so late replies to the old
+  instance (small numbers) are never mistaken for its own and are dropped.
+- Handles of files on a medium are held by fsd: they vanish with the
+  crash and return `NOT_FOUND` (no hang). The client reconnects to the new
+  instance through its lease and keeps reading and writing paths on the
+  medium.
+- Eject (`UNMOUNT`) and pulling out end the media process as before; init
+  skips it at the next replay.
+
 ## When a medium may be written
 
 Writing is possible only on a **removable USB medium** (the RMB bit from
@@ -225,12 +245,18 @@ A session sees `/media` only when it has it among its mounted paths
   and a superfloppy FAT for inserting while running (QMP `device_add`,
   `device_del`). The test reads, writes (temporary name and rename),
   checks NTFS is read only, ejects, inserts and pulls out a medium and at
-  the end pulls out the boot-time drives too (drivers and media processes
-  end, the memory returns to the next suites: it is printed, 14 MiB for
-  three drives); then
+  the end pulls out the boot-time drives too: the test checks that the
+  `usb-storage` drivers and the `volfs` processes ended (the memory is only
+  printed, its size depends on the program heap); then
   xtask checks on the host that the FAT write is read by `fatfs` and the
   exFAT write by the independent `exfat-fs` **[verified in QEMU]**
   (x86_64).
+- `cargo xtask test --only "obnova fsd"`: the `OBNOVAFSD` flash drive
+  inserted while running (QMP), a client with a lease reads, writes and
+  opens a file on it, then fsd crashes: the medium comes back without a
+  new `volfs` process, reads and writes, the old handle returns
+  `NOT_FOUND`; the boot-time drives (a run of this suite only) come back
+  too (the per-suite state check) **[verified in QEMU]**.
 - `cargo test -p volfs`, `cargo test -p diskguard --test media`,
   `cargo test -p volproto`.
 

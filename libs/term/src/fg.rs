@@ -741,6 +741,11 @@ impl Host for LineHost {
         self.call(move |c| c.env.system_file(op, &p, &d)).unwrap_or(Err(abi::Error::Canceled))
     }
 
+    fn update(&mut self, op: &str) -> Result<String, abi::Error> {
+        let o = String::from(op);
+        self.call(move |c| c.env.update(&o)).unwrap_or(Err(abi::Error::Canceled))
+    }
+
     #[cfg(feature = "dev-mode")]
     fn dev_mode(&mut self, set: u8) -> Result<bool, abi::Error> {
         self.call(move |c| c.env.dev_mode(set)).unwrap_or(Err(abi::Error::Canceled))

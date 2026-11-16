@@ -67,6 +67,8 @@ a `AARCH64_FW_CODE`/`AARCH64_FW_VARS`.
 | `cargo xtask test --net-online` | navíc testy proti skutečné síti hostitele (resolver hostitele přes slirp); bez volby se přeskočí |
 | `cargo xtask usb` | živé USB: obraz `target/usb-<arch>-<profil>.img`; `--list`, `--write <disk>`, `--run`, `--test`, `--size <MiB>`, `--out <soubor>`, viz [Živé USB](zive-usb.md) |
 | `cargo xtask vmware` | obraz živého USB jako disk VMware Workstation: sestaví, převede na VMDK (`qemu-img`), zazálohuje (poslední 3) a nahradí `<složka>/magnumopus.vmdk`; složka `--dir <složka>` nebo proměnná `MO_VMWARE_DIR`; běžící VM (zámky `*.lck`) odmítne. VM: firmware UEFI bez Secure Boot, disk SATA nebo NVMe, síť `e1000e` |
+| `cargo xtask update-key` | vývojový klíč aktualizací mimo repozitář (`%APPDATA%\MagnumOpus\update-key`, jinde `~/.config/magnumopus/update-key`, jiná cesta `MO_UPDATE_KEY`); obrazy sestavené potom mají v initfs jeho veřejnou část (`update-keys`), viz [Aktualizace systému](aktualizace.md#klíče) |
+| `cargo xtask serve-update [--port 8740]` | sestaví systém bez vývojového profilu, připraví podepsaný balíček verze do `target/update/<arch>` (manifest, podpis, jádro, initfs; kontrola velikosti slotu) a podává ho po HTTP pro příkaz `update` |
 | `cargo xtask test --only release` | jen start v release profilu (jádro, init, služby, ACPI a restart; po hlavním běhu se spouští vždy, pokud test sám neběží s `--release`) – release mění optimalizace a časování a ukáže chyby, které debug skryje |
 | `cargo xtask test --only zaznam-padu` | jen test záznamu pádu: panika jádra, restart QEMU se stejnou RAM, uložení záznamu službou logu a balíček pro vývojáře ([Živé USB](zive-usb.md#diagnostika)); po hlavním běhu se spouští vždy |
 | `cargo xtask test --only opakovany-start` | jen opakovaný start: systém 3× po sobě nad jedním datovým diskem, každý start zapíše a commitne a ověří data z minulého; po posledním xtask disk zkontroluje na hostiteli. Chytá chyby „první start vs. další“ (běžné testy mají vždy nový disk); po hlavním běhu se spouští vždy |
@@ -119,6 +121,69 @@ na disk se překládají bez ní - kód režimu v nich vůbec není.
 - Host testy feature: `cargo test -p comp --features dev-mode`,
   `cargo test -p shlang --features dev-mode`, `cargo test -p accountproto
   --features dev-mode`.
+
+## Testy jen v testovacím sestavení
+
+**[implementováno]** (`xtask/src/testcode.rs`). Testy userspace
+(`user/init/src/tests`) a háčky initu pro ně jsou za cargo feature
+`tests` programu `init`. Zapíná ji jen `cargo xtask test` (i zvláštní běhy
+napájení, release, záznamu pádu); `cargo xtask image`, `run`, živé USB,
+`instfs.img` pro instalaci a všechno ostatní se překládá bez ní.
+
+- **Pojistka:** sestavení bez testů prohledá programy initfs na texty,
+  které existují jen v kódu testů (`testcode::MARKERS`: souhrn běhu,
+  kontrola stavu po sadě, úklid sad). Nález = **chyba sestavení**, ne
+  varování. Platí pro každý initfs postavený přes `build`, tedy i pro živé
+  USB, instalátor a balíček aktualizace.
+- `cargo xtask test` přepíná mezi sestavením s testy a bez nich (živé USB,
+  instalace): po změně initu se init přeloží v obou variantách.
+
+## Automatický běh (`cargo xtask ci`)
+
+**[implementováno]** (`xtask/src/ci/`). Plná sada nad čistou revizí, bez
+vlivu na pracovní kopie a bez souběhu:
+
+- **Adresář CI** `MO_CI_DIR` (výchozí `<hlavní checkout>-ci` vedle
+  repozitáře, mimo něj): `target/` (vlastní `CARGO_TARGET_DIR`, trvalý
+  kvůli rychlosti; plný překlad i s porty C desítky GB), `wt` (čistý
+  worktree revize, po běhu se smaže), `runs/<datum>-<rev>/` (souhrny),
+  `ci.lock`, `ci.log`, `bin/`.
+- Příkaz se hned přenese do kopie xtask v `bin/` a běží **na pozadí**
+  (`--wait` = v popředí). Hodinový běh tak nezamkne `xtask.exe` hlavního
+  checkoutu.
+- **Zámek:** jeden běh naráz. Druhý start skončí hláškou s běžící
+  revizí, s `--queue` počká ve frontě. Revize, která už souhrn má, se
+  znovu nespustí (`--force`).
+- **Kroky:** `cargo xtask test --arch x86_64` (host testy celého
+  seznamu, kontrola jader ostatních architektur, docs, QEMU) a `cargo
+  xtask test --arch aarch64 --no-host` (jen QEMU; host testy, check a docs
+  nezávisí na architektuře). Souhrn ukáže fáze kroku s časy (řádky
+  `xtask: cas faze ...`, QEMU = zbytek kroku). Měření (x86_64, teplá
+  mezipaměť, 2026-11-16): host testy 31 s, check 0 s, docs 1 s. Žádné opakování
+  „do zelena“. `--repeat-failed 1` je jen rozbor: selhané sady se pustí
+  ještě jednou samostatně (`--only`), prošlé se zapíšou jako
+  **nestabilní** vedle selhání a běh zůstane červený.
+- **Souhrn** `souhrn.md` a `souhrn.json` se dají přečíst bez logů.
+  Obsahují revizi (`git describe`, předmět), začátek a dobu, zátěž
+  hostitele na začátku (cizí QEMU, procenta CPU, s varováním), kroky
+  s počty testů, selhání s cestou k logu a řádkem, nestabilní sady
+  zvlášť, zaseknutí firmwaru (`bootwatch.rs`), pomalé testy a velikost
+  `MO_CI_DIR`. Návratový kód je 0 jen pro zelenou.
+- **Úklid:** u zeleného běhu se logy smažou a zůstane souhrn, u červeného
+  zůstanou logy kroků i sériové linky (přesunuté z targetu). Drží se
+  posledních 20 běhů (`--keep`, `MO_CI_KEEP`).
+- **Spouštění po změně main:** `cargo xtask ci --install-hook` nainstaluje
+  hooky `post-merge` a `post-commit` (`tools/git-hooks`). Spustí
+  `ci --queue` jen na větvi `main`, větve vláken ne. Cizí hook se
+  nepřepíše.
+- `--only <sady>`, `--arch` slouží k rozboru (běh s `--only` není plný
+  a neblokuje plný běh téže revize).
+
+**Past: target nesdílet s jiným checkoutem.** Build skripty si v targetu
+pamatují absolutní cesty (jádro: linker skript). Proto má worktree CI
+pevnou cestu `wt` a `MO_CI_TARGET` nesmí ukazovat do targetu jiného
+checkoutu. Ze stejného důvodu se nesdílí ani cache portů C s hlavním
+targetem: první běh CI je plný překlad.
 
 ## Dokumentace jako web
 

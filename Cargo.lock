@@ -714,6 +714,8 @@ dependencies = [
  "libos",
  "netproto",
  "notifyproto",
+ "taskproto",
+ "taskview",
  "theme",
  "venus",
  "vkcomp",
@@ -2090,6 +2092,7 @@ dependencies = [
  "fileops",
  "fsproto",
  "guiproto",
+ "httpc",
  "inputproto",
  "installplan",
  "launchproto",
@@ -2107,8 +2110,11 @@ dependencies = [
  "svcclient",
  "taskproto",
  "term",
+ "testctl",
+ "testkit",
  "theme",
  "ttyproto",
+ "updateproto",
  "wire",
  "xxhash-rust",
  "yuv",
@@ -2164,11 +2170,13 @@ dependencies = [
  "diskguard",
  "fatw",
  "fs",
+ "initfs",
  "installplan",
  "keymap",
  "libos",
  "rand_core 0.6.4",
  "taskproto",
+ "updateproto",
  "xxhash-rust",
 ]
 
@@ -2403,6 +2411,7 @@ dependencies = [
  "elf",
  "log",
  "uefi",
+ "updateproto",
 ]
 
 [[package]]
@@ -3845,6 +3854,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "systest"
+version = "0.1.0"
+dependencies = [
+ "fsproto",
+ "libos",
+ "spin 0.12.3",
+ "testctl",
+ "testkit",
+]
+
+[[package]]
 name = "taskcore"
 version = "0.1.0"
 dependencies = [
@@ -3920,6 +3940,18 @@ dependencies = [
  "libos",
  "shlang",
  "term",
+]
+
+[[package]]
+name = "testctl"
+version = "0.1.0"
+
+[[package]]
+name = "testkit"
+version = "0.1.0"
+dependencies = [
+ "fsproto",
+ "libos",
 ]
 
 [[package]]
@@ -4263,6 +4295,28 @@ name = "untrusted"
 version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
+
+[[package]]
+name = "updated"
+version = "0.1.0"
+dependencies = [
+ "accountproto",
+ "blockproto",
+ "fatw",
+ "fsproto",
+ "httpc",
+ "libos",
+ "netproto",
+ "updateproto",
+]
+
+[[package]]
+name = "updateproto"
+version = "0.1.0"
+dependencies = [
+ "ed25519-dalek 3.0.0",
+ "sha2 0.11.0",
+]
 
 [[package]]
 name = "ureq"
@@ -4769,6 +4823,7 @@ dependencies = [
  "driverkit",
  "exfat-fs",
  "fatfs",
+ "fatw",
  "fs",
  "http-body-util",
  "hyper",
@@ -4786,6 +4841,7 @@ dependencies = [
  "tls",
  "tokio",
  "tokio-rustls",
+ "updateproto",
  "volfs",
  "volproto",
  "webpki-root-certs",

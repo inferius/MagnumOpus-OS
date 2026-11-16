@@ -391,6 +391,12 @@ pub trait Host {
     fn system_file(&mut self, _op: u8, _path: &str, _data: &[u8]) -> Result<(), abi::Error> {
         Err(abi::Error::NotSupported)
     }
+    /// Aktualizace systemu (`update`): `op` = "" (instalace nove verze,
+    /// dialog spravy), `status`, `rollback`. Vraci text pro cloveka.
+    /// `NOT_SUPPORTED` = hostitel sluzbu nema (testy, konzole).
+    fn update(&mut self, _op: &str) -> Result<String, abi::Error> {
+        Err(abi::Error::NotSupported)
+    }
     /// Rezim vyvojare (`devmode`, jen vyvojove sestaveni): `set` 0 = stav,
     /// 1 = vypnout, 2 = zapnout; vraci stav.
     #[cfg(feature = "dev-mode")]

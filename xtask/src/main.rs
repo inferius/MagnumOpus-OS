@@ -17,6 +17,8 @@
 mod arch;
 mod audio;
 mod boottest;
+mod ci;
+mod bootwatch;
 mod crashtest;
 mod datadisk;
 mod devmode;
@@ -43,8 +45,11 @@ mod powertest;
 mod qmp;
 mod sshtest;
 mod symbolize;
+mod testcode;
 mod testdisks;
 mod unicode;
+mod update;
+mod updatetest;
 mod usb;
 mod vmware;
 mod venus;
@@ -73,6 +78,8 @@ prikazy:
   run      image + spusti QEMU (x86_64: q35 + OVMF, aarch64: virt + edk2)
   test     testy knihoven na hostiteli, kontrola prekladu jadra pro ostatni
            architektury, pak jadro a userspace v QEMU bez okna
+  ci       plna sada nad cistou revizi (worktree, vlastni target, zamek,
+           souhrn); --help pro prepinace
   check    jen kontrola prekladu jadra
   symbolize <soubor>  adresy v zaznamu padu, balicku nebo logu na jmena
            funkci (jadro a programy z target/; stejne --arch a --release
@@ -84,6 +91,13 @@ prikazy:
   vmware   obraz ziveho USB jako disk VMware: sestavi, prevede na VMDK,
            zazalohuje a nahradi <slozka>/magnumopus.vmdk; --dir <slozka>
            nebo MO_VMWARE_DIR; bezici VM odmitne
+  update-key
+           vyvojovy klic aktualizaci mimo repozitar (jednou; MO_UPDATE_KEY
+           = jina cesta); obrazy pak prijmou aktualizace podepsane jim
+  serve-update [--port 8740]
+           sestavi system bez vyvojoveho profilu, podepise balicek verze
+           (target/update/<arch>) a podava ho po HTTP pro prikaz `update`
+           (docs/cs/aktualizace.md)
   docs     HTML dokumentace z docs/ do target/docs (s kontrolou odkazu)
   wine [--keep-going]
            Wine 11 pro Windows vrstvu ve WSL (LLVM 23, docs/cs/windows-vrstva.md);
@@ -149,6 +163,9 @@ prepinace:
                    uzivatel@127.0.0.1; sshd zapnout v hostu `sshd enable`)
   --net-online     (test) i testy proti skutecne siti hostitele (resolver
                    hostitele pres slirp); bez nej jen lokalni servery
+  --no-host        (test) bez host testu, kontroly jader ostatnich
+                   architektur a dokumentace (jen QEMU; xtask ci pro druhou
+                   architekturu)
   --no-power       (test) bez zvlastnich behu testu napajeni (vypnuti
                    tlacitkem pres ACPI, restart); s --only se vynechaji take,
                    --only napajeni = jen tyto behy
@@ -230,12 +247,18 @@ pub struct Options {
     /// Zvlastni beh testu zaznamu padu (`crashtest`): QEMU bez
     /// `-no-reboot` (jadro po panice restartuje).
     crash_test: bool,
+    /// Spousteci disk jako NVMe misto virtio (test aktualizaci: ovladac
+    /// virtio-blk nenabizi pohled na ESP, `block-bootesp`).
+    boot_nvme: bool,
 }
 
 fn main() -> ExitCode {
     console_utf8();
     let result = run_cli();
     remove_run_files();
+    for line in bootwatch::summary() {
+        println!("{line}");
+    }
     match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
@@ -288,6 +311,10 @@ fn run_cli() -> Result<()> {
         eprint!("{USAGE}");
         return Err("chybi prikaz".into());
     };
+    // `ci` ma vlastni prepinace (`ci/mod.rs`).
+    if command == "ci" {
+        return ci::command(args.map(|a| a.to_string_lossy().into_owned()).collect());
+    }
     if command == "new-driver" {
         let rest: Vec<String> = args.map(|a| a.to_string_lossy().into_owned()).collect();
         let d = drivers::parse_new_driver(&rest)?;
@@ -338,10 +365,15 @@ fn run_cli() -> Result<()> {
         wine: false,
         share: None,
         crash_test: false,
+        boot_nvme: false,
     };
     let mut gpu_set = false;
     let mut vmware_dir: Option<std::path::PathBuf> = None;
     let mut no_power = false;
+    // `--no-host` (test): bez host testu, checku druhe architektury a docs
+    // (druha architektura v `xtask ci`, prvni krok je uz udelal).
+    let mut no_host = false;
+    let mut serve_port = update::PORT;
     let mut keep_going = false;
     while let Some(arg) = args.next() {
         match arg.to_str() {
@@ -406,6 +438,11 @@ fn run_cli() -> Result<()> {
                 opts.audio = value.to_string_lossy().into_owned();
             }
             Some("--no-power") => no_power = true,
+            Some("--no-host") => no_host = true,
+            Some("--port") => {
+                let value = args.next().ok_or("--port ocekava cislo portu")?;
+                serve_port = value.to_string_lossy().parse().map_err(|_| "--port ocekava cislo portu")?;
+            }
             Some("--driver") => {
                 let value = args.next().ok_or("--driver ocekava jmeno ovladace")?;
                 opts.test_driver = Some(value.to_string_lossy().into_owned());
@@ -500,17 +537,30 @@ fn run_cli() -> Result<()> {
             {
                 return Err(format!("--driver {d}: user/{d}/{d}.driver.toml neexistuje").into());
             }
-            if opts.test_driver.is_none() {
-                venus::run(true)?;
-            }
-            host_tests(&found, opts.test_driver.as_deref())?;
-            if opts.test_driver.is_none() {
-                // Jadro se musi prelozit i pro ostatni architektury (rozhrani
-                // architektury nesmi zustat jen pro jednu).
-                for other in arch::ALL.iter().filter(|a| a.name != opts.arch.name) {
-                    check_kernel(other, &opts)?;
+            // Casy fazi pro souhrn `xtask ci` (`ci/summary.rs` cte radky
+            // `xtask: cas faze <jmeno>: <s> s`; QEMU = zbytek kroku).
+            let phase = |name: &str, t: std::time::Instant| println!("xtask: cas faze {name}: {} s", t.elapsed().as_secs());
+            if !no_host {
+                let t = std::time::Instant::now();
+                if opts.test_driver.is_none() {
+                    venus::run(true)?;
                 }
-                build_docs()?;
+                host_tests(&found, opts.test_driver.as_deref())?;
+                phase("host testy", t);
+            }
+            if opts.test_driver.is_none() {
+                if !no_host {
+                    // Jadro se musi prelozit i pro ostatni architektury
+                    // (rozhrani architektury nesmi zustat jen pro jednu).
+                    let t = std::time::Instant::now();
+                    for other in arch::ALL.iter().filter(|a| a.name != opts.arch.name) {
+                        check_kernel(other, &opts)?;
+                    }
+                    phase("check", t);
+                    let t = std::time::Instant::now();
+                    build_docs()?;
+                    phase("docs", t);
+                }
             } else if opts.test_only.is_empty() {
                 opts.test_only = String::from("ovladace z manifestu");
             }
@@ -565,7 +615,8 @@ repeat = {}
             let usb_only = (usb_selected || install_selected || install_gui_selected) && suites.is_empty();
             let release_only = opts.test_only == "release";
             let reboot_only = opts.test_only == "opakovany-start";
-            if !power_only && !usb_only && !release_only && !reboot_only && opts.test_only != "zaznam-padu" {
+            let update_only = opts.test_only == "aktualizace";
+            if !power_only && !usb_only && !release_only && !reboot_only && !update_only && opts.test_only != "zaznam-padu" {
                 let artifacts = build(&opts)?;
                 let image = image_for(&artifacts, &opts)?;
                 qemu::run(&image, &artifacts, &opts)?;
@@ -585,6 +636,11 @@ repeat = {}
             // opakovany-start` jen tento beh): chyby "prvni start vs. dalsi".
             if opts.test_only.is_empty() || reboot_only {
                 boottest::run(&mut opts)?;
+            }
+            // Aktualizace A/B: vic startu nad diskem se sloty, pomocny server
+            // balicku (`--only aktualizace` jen tento beh).
+            if opts.test_only.is_empty() || update_only {
+                updatetest::run(&mut opts)?;
             }
             // Zaznam padu jadra prezije restart (`--only zaznam-padu` jen ten).
             if opts.test_only.is_empty() || opts.test_only == "zaznam-padu" {
@@ -627,6 +683,8 @@ repeat = {}
         Some("check") => check_kernel(opts.arch, &opts),
         Some("usb") => usb::command(&mut opts, usb_args.as_ref().unwrap()),
         Some("vmware") => vmware::command(&mut opts, vmware_dir),
+        Some("update-key") => update::command_key(),
+        Some("serve-update") => update::command_serve(&mut opts, serve_port),
         Some("symbolize") => {
             let file = symbolize_file.ok_or("symbolize ocekava soubor (zaznam padu, balicek, log)")?;
             let a = opts.arch;
@@ -830,6 +888,8 @@ fn host_tests(found: &[drivers::Found], only_driver: Option<&str>) -> Result<()>
             "--package",
             "ssh",
             "--package",
+            "updateproto",
+            "--package",
             "httpc",
             "--package",
             "dns",
@@ -837,6 +897,8 @@ fn host_tests(found: &[drivers::Found], only_driver: Option<&str>) -> Result<()>
             "diskguard",
             "--package",
             "volproto",
+            "--package",
+            "testctl",
             "--package",
             "volfs",
             "--package",
@@ -976,6 +1038,7 @@ const USER_PROGRAMS: &[&str] = &[
     "logd",
     "logrescue",
     "installd",
+    "updated",
     "fsd",
     "timed",
     "termd",
@@ -1033,6 +1096,7 @@ const INITFS_FILES: &[(&str, &str)] = &[
     ("gui-term.manifest.toml", "user/gui-term/gui-term.manifest.toml"),
     ("ntpd.manifest.toml", "user/ntpd/ntpd.manifest.toml"),
     ("sshd.manifest.toml", "user/sshd/sshd.manifest.toml"),
+    ("updated.manifest.toml", "user/updated/updated.manifest.toml"),
     ("std-exec.manifest.toml", "user/std-exec/std-exec.manifest.toml"),
     ("std-exec-vt.manifest.toml", "user/std-exec/std-exec-vt.manifest.toml"),
     ("ping.manifest.toml", "user/nettools/ping.manifest.toml"),
@@ -1093,6 +1157,10 @@ fn cargo_build(packages: &[&str], target: &str, opts: &Options, user: bool) -> R
     }
     // Rezim vyvojare jen ve vyvojovem sestaveni (`devmode.rs`).
     if user && let Some(f) = devmode::features(opts, packages) {
+        cmd.args(["--features", &f]);
+    }
+    // Testy userspace jen v testovacim sestaveni (`testcode.rs`).
+    if user && let Some(f) = testcode::features(opts, packages) {
         cmd.args(["--features", &f]);
     }
     if packages.contains(&"kernel")
@@ -1197,6 +1265,10 @@ fn build(opts: &Options) -> Result<Artifacts> {
             programs.push(f.manifest.name.as_str());
         }
     }
+    // Programy jen testovaciho sestaveni (systest, `testcode.rs`).
+    if opts.test {
+        programs.extend(testcode::TEST_PROGRAMS.iter().copied());
+    }
     cargo_build(&programs, a.user_target, opts, true)?;
     // Aplikace se std (vlastni cil a sysroot, docs/cs/rust-std.md).
     let std_list: Vec<&str> = stdsys::STD_PROGRAMS.iter().chain(stdsys::STD_LIBS).copied().collect();
@@ -1285,15 +1357,26 @@ fn build(opts: &Options) -> Result<Artifacts> {
         files.push((Manifest::file_name(&f.manifest.name), data));
     }
     files.push((String::from("certs.pem"), webhelper::bundle_pem()));
-    // Vydani (bez vyvojoveho profilu) nesmi mit kod rezimu vyvojare.
+    // Verejny klic aktualizaci (bez klice system aktualizace odmitne).
+    if let Some(keys) = update::initfs_keys()? {
+        files.push((String::from(update::KEYS_FILE), keys));
+    }
+    // Vydani (bez vyvojoveho profilu) nesmi mit kod rezimu vyvojare
+    // a sestaveni mimo `xtask test` kod testu (tvrda chyba).
     let dev = devmode::dev_profile(opts);
-    if !dev {
-        let rust: Vec<(&str, &[u8])> = files
+    let rust = || -> Vec<(&str, &[u8])> {
+        files
             .iter()
             .filter(|(n, _)| programs.contains(&n.as_str()) || stdsys::STD_PROGRAMS.contains(&n.as_str()))
             .map(|(n, d)| (n.as_str(), d.as_slice()))
-            .collect();
-        devmode::check_release("initfs bez vyvojoveho profilu", rust)?;
+            .collect()
+    };
+    if !dev {
+        devmode::check_release("initfs bez vyvojoveho profilu", rust())?;
+    }
+    if !opts.test {
+        testcode::check_release("initfs bez testu", rust())?;
+        testcode::check_names("initfs bez testu", files.iter().map(|(n, _)| n.as_str()))?;
     }
     files.extend(opts.extra_initfs.iter().cloned());
     let refs: Vec<(&str, &[u8])> = files

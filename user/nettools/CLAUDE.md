@@ -6,7 +6,7 @@ Síťové příkazy shellu `ping`, `resolve` a `nc` v jednom programu se std; ch
 
 - Každý příkaz má vlastní id aplikace a jen potřebná práva sítě; síť dostane jen přes službu exec initu (shell sám síť nemá).
 - Přepínače anglicky, hlášení česky. Kód: 0 úspěch, 1 cíl neodpověděl nebo spojení selhalo, 2 špatné použití nebo bez sítě.
-- `ping` jde přes `Net::ping` z `std::os::magnumopus::runtime` (std nemá ICMP); `#![feature(magnumopus_runtime, rustc_private)]`.
+- `ping` jde přes `Net::ping` z `std::os::magnumopus::runtime` (std nemá ICMP); `#![feature(rustc_private)]` (runtime std už není za feature).
 
 ## Testy
 

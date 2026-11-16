@@ -54,6 +54,25 @@ Test: `cargo xtask test --only "vymenna media"` (sada `vymenna media`,
 - Proces, který neodpoví do 30 s, fsd odpojí **[ověřeno v QEMU]**
   (chyba dvou disků stejného modelu se projevila právě tak).
 
+## Pád fsd s připojeným médiem
+
+Pravdu o připojených médiích drží init (`user/init/src/removable.rs`):
+proces média a duplikát konce jeho kanálu k fsd; fsd dostává další
+duplikát. Pád fsd proto proces média neukončí - jeho vyrovnávací paměť
+i nezapsaná data zůstanou. Nová instance fsd po startu dostane od initu
+všechna běžící média znovu (`removable::replay` po potvrzení startu,
+stejný vzor jako přehrání oken kompozitoru po jeho pádu)
+**[ověřeno v QEMU]**.
+
+- `volproto` je bez stavu a odpovědi páruje podle čísla požadavku. Nová
+  instance čísluje od času spuštění, takže opožděné odpovědi staré
+  instance (malá čísla) se nesplete s vlastními a zahodí je.
+- Handly souborů na médiu drží fsd: pádem zaniknou a vrátí `NOT_FOUND`
+  (žádné zaseknutí). Klient se přes lístek připojí k nové instanci
+  a cesty na médiu čte i zapisuje dál.
+- Odpojení (`UNMOUNT`) a vytažení ukončí proces média jako dřív; init ho
+  při dalším přehrání vynechá.
+
 ## Kdy se na médium smí zapisovat
 
 Zapisovat lze jen na **vyměnitelné USB médium** (bit RMB z SCSI INQUIRY)
@@ -214,10 +233,16 @@ Relace vidí `/media`, jen když ho má v připojených cestách
   a superfloppy FAT pro zasunutí za běhu (QMP `device_add`, `device_del`).
   Test čte, zapisuje (dočasné jméno a přejmenování), ověří NTFS jen pro
   čtení, odpojí, zasune a vytáhne médium a nakonec vytáhne i flashky ze
-  startu (ovladače a procesy médií skončí, paměť se vrátí dalším sadám:
-  vypíše ji, 14 MiB za tři flashky); xtask pak na hostiteli ověří, že
+  startu: test ověří, že ovladače `usb-storage` i procesy `volfs` skončily
+  (paměť jen vypíše, její velikost závisí na haldě programů); xtask pak na
+  hostiteli ověří, že
   zápis na FAT přečte `fatfs` a zápis na exFAT nezávislý `exfat-fs`
   **[ověřeno v QEMU]** (x86_64).
+- `cargo xtask test --only "obnova fsd"`: flash disk `OBNOVAFSD` zasunutý
+  za běhu (QMP), klient s lístkem na něm čte, zapíše a otevře soubor,
+  pak pád fsd: médium se vrátí bez nového procesu `volfs`, čte i zapisuje,
+  starý handle vrátí `NOT_FOUND`; flashky ze startu (běh jen této sady)
+  se vrátí také (kontrola stavu po sadě) **[ověřeno v QEMU]**.
 - `cargo test -p volfs`, `cargo test -p diskguard --test media`,
   `cargo test -p volproto`.
 

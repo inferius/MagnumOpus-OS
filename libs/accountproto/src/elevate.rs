@@ -33,6 +33,10 @@ pub mod action {
     /// klice hostitele>` nebo `disable`. Sluzba ukonu je init (prikaz
     /// `sshd enable` / `sshd disable`).
     pub const SSHD: u32 = 7;
+    /// Aktualizace systemu (parametry [`super::SystemUpdate`]): nainstalovat
+    /// overenou verzi do neaktivniho slotu, nebo navrat na druhy slot.
+    /// Sluzba ukonu je `updated` (prikaz `update`, `docs/cs/aktualizace.md`).
+    pub const SYSTEM_UPDATE: u32 = 8;
     pub const LAST: u32 = 15;
 }
 
@@ -167,6 +171,47 @@ impl SystemFile {
         }
         system_path(&path)?;
         Ok(Self { op, path, len, hash })
+    }
+}
+
+/// Parametry ukonu [`action::SYSTEM_UPDATE`]. Grant plati jen pro tento
+/// manifest (SHA-256 jeho bajtu); dialog ukaze verzi, stitek a velikost.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SystemUpdate {
+    Install { version: u64, label: String, size: u64, manifest_sha256: [u8; 32] },
+    /// Navrat na druhy potvrzeny slot pri dalsim startu.
+    Rollback { label: String },
+}
+
+impl SystemUpdate {
+    pub fn encode(&self) -> Vec<u8> {
+        let mut w = Writer::new();
+        match self {
+            SystemUpdate::Install { version, label, size, manifest_sha256 } => {
+                w.u8(1).u64(*version).str(label).u64(*size).bytes(manifest_sha256);
+            }
+            SystemUpdate::Rollback { label } => {
+                w.u8(2).str(label);
+            }
+        }
+        w.finish()
+    }
+
+    pub fn decode(b: &[u8]) -> Result<Self> {
+        let mut r = Reader::new(b);
+        let u = match r.u8()? {
+            1 => {
+                let (version, label, size) = (r.u64()?, r.str()?, r.u64()?);
+                let manifest_sha256: [u8; 32] = r.take(32)?.try_into().map_err(|_| Error::InvalidArgs)?;
+                SystemUpdate::Install { version, label, size, manifest_sha256 }
+            }
+            2 => SystemUpdate::Rollback { label: r.str()? },
+            _ => return Err(Error::InvalidArgs),
+        };
+        if !r.is_empty() {
+            return Err(Error::InvalidArgs);
+        }
+        Ok(u)
     }
 }
 

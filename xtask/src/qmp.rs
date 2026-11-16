@@ -145,6 +145,7 @@ const STARTS: &[&str] = &[
     gui::DARK_START,
     gui::PANEL_SHOT[0],
     media::PLUG,
+    media::FSD_PLUG,
     gui::DIALOG,
     gui::SECURE,
     gui::TERM_DRAG,
@@ -295,6 +296,7 @@ fn script(ps2: bool) -> Vec<Step> {
     gui_steps(&mut s);
     sdl_steps(&mut s);
     wine_steps(&mut s);
+    fsd_media_steps(&mut s);
     s
 }
 
@@ -515,8 +517,8 @@ mod gui {
     /// `user/init/src/tests/gui_look.rs` (`QEMU_SHOT_DARK_START`).
     pub const DARK_START: &str = "init: test gui: snimek tmavy-start";
     /// `gui_look.rs` (`QEMU_SHOT_PANEL` + jmeno souboru, `PANEL_SHOTS`).
-    pub const PANEL_SHOT: [&str; 2] = ["init: test gui: snimek panelu panel-vzhled", "init: test gui: snimek panelu panel-oznameni"];
-    pub const PANEL_NAMES: [&str; 2] = ["panel-vzhled", "panel-oznameni"];
+    pub const PANEL_SHOT: [&str; 3] = ["init: test gui: snimek panelu panel-vzhled", "init: test gui: snimek panelu panel-oznameni", "init: test gui: snimek panelu panel-ulohy"];
+    pub const PANEL_NAMES: [&str; 3] = ["panel-vzhled", "panel-oznameni", "panel-ulohy"];
     pub const DIALOG: &str = "init: test gui: dialog ceka na klavesy z QEMU";
     pub const SECURE: &str = "init: test gui: cekam na zkratku z QEMU";
     pub const SECURE_ENTER: &str = "init: test gui: bezpecna obrazovka ceka na Enter";
@@ -580,6 +582,19 @@ fn media_steps(s: &mut Vec<Step>) {
     for id in ["usbmediafat", "usbmediaexfat", "usbmediantfs"] {
         s.push(Step::Qmp(device_del(id)));
     }
+}
+
+/// Obnova fsd s pripojenym mediem (`user/init/src/tests/fs_recovery_media.rs`):
+/// flash disk za behu na port `MEDIA_HOT` (sada `vymenna media` ho uz
+/// uvolnila), po testu pryc.
+fn fsd_media_steps(s: &mut Vec<Step>) {
+    s.push(Step::WaitFor(media::FSD_PLUG));
+    s.push(Step::Qmp(format!(
+        r#"{{"execute":"device_add","arguments":{{"driver":"usb-storage","id":"usbmediafsd","bus":"xhci.0","port":"{}","drive":"mediafsd","removable":true}}}}"#,
+        crate::usbports::MEDIA_HOT
+    )));
+    s.push(Step::WaitFor(media::FSD_UNPLUG));
+    s.push(Step::Qmp(device_del("usbmediafsd")));
 }
 
 fn usb_steps(s: &mut Vec<Step>) {
@@ -656,6 +671,9 @@ mod media {
     pub const PLUG: &str = "init: test media: zasun flashku";
     pub const UNPLUG: &str = "init: test media: vytahni flashku";
     pub const UNPLUG_ALL: &str = "init: test media: vytahni vsechny flashky";
+    /// Musi sedet s `user/init/src/tests/fs_recovery_media.rs`.
+    pub const FSD_PLUG: &str = "init: test obnova fsd: zasun flashku";
+    pub const FSD_UNPLUG: &str = "init: test obnova fsd: vytahni flashku";
 }
 
 mod usb {

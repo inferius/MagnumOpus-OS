@@ -148,6 +148,10 @@ pub trait Env {
     fn system_file(&mut self, _op: u8, _path: &str, _data: &[u8]) -> Result<(), abi::Error> {
         Err(abi::Error::NotSupported)
     }
+    /// Aktualizace systemu (prikaz `update`); vychozi = relace ji nema.
+    fn update(&mut self, _op: &str) -> Result<String, abi::Error> {
+        Err(abi::Error::NotSupported)
+    }
     /// Rezim vyvojare (prikaz `devmode`, jen vyvojove sestaveni).
     #[cfg(feature = "dev-mode")]
     fn dev_mode(&mut self, _set: u8) -> Result<bool, abi::Error> {
@@ -608,6 +612,10 @@ impl Host for SessionHost<'_> {
 
     fn system_file(&mut self, op: u8, path: &str, data: &[u8]) -> Result<(), abi::Error> {
         self.env.system_file(op, path, data)
+    }
+
+    fn update(&mut self, op: &str) -> Result<String, abi::Error> {
+        self.env.update(op)
     }
 
     #[cfg(feature = "dev-mode")]

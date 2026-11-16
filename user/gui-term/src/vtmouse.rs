@@ -34,7 +34,7 @@ impl Term {
             return None;
         }
         let Event::Input(InputRecord { event, .. }) = ev else { return None };
-        let mut cell = |x: i32, y: i32| self.cell_at(x, y).map(|(r, c)| (r as u16, c as u16));
+        let cell = |x: i32, y: i32| self.cell_at(x, y).map(|(r, c)| (r as u16, c as u16));
         let me = match *event {
             InputEvent::Button { code, pressed, x, y } => {
                 let b = button(code)?;

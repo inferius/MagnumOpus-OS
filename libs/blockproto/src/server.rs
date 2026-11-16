@@ -194,6 +194,18 @@ fn log_view(disks: &mut impl Disks, d: usize) -> Option<Decision> {
     })
 }
 
+/// Nase ESP na disku `d` pro aktualizace (`diskguard::boot_esp`).
+fn boot_esp_view(disks: &mut impl Disks, d: usize) -> Option<(Decision, diskguard::Guid)> {
+    let sectors = disks.sectors(d);
+    let ss = disks.sector_size(d);
+    if ss > IO_MAX || !diskguard::valid_sector_size(ss) || disks.features(d) & feature::READ_ONLY != 0 {
+        return None;
+    }
+    diskguard::boot_esp(sectors, ss, |lba, buf| {
+        lba.checked_add((buf.len() / ss) as u64).is_some_and(|end| end <= sectors) && read_dev(disks, d, lba, buf).is_ok()
+    })
+}
+
 /// Oddily media na disku `d` (`diskguard::media_partitions`); zapis jen
 /// na vymennem zarizeni bez ochrany proti zapisu.
 fn media_views(disks: &mut impl Disks, d: usize) -> Vec<Decision> {
@@ -240,6 +252,22 @@ pub fn report_disks(name: &str, disks: &mut impl Disks, bootstrap: &Channel) -> 
             clients.push(Client {
                 disk: d,
                 view: log,
+                channel: mine,
+                raw_table: None,
+            });
+        }
+        // Nase ESP pro aktualizace (docs/cs/aktualizace.md): pohled jen na
+        // ten oddil, zprava `block-bootesp <ss> <GUID oddilu hex> <model>`.
+        // Init preda jen ESP s GUID ze zavadece a jen sluzbe `updated`.
+        if let Some((v, guid)) = boot_esp_view(disks, d) {
+            let hex: alloc::string::String = guid.iter().map(|b| alloc::format!("{b:02x}")).collect();
+            println!("{name}: disk {d}: nase ESP (aktualizace), {} MiB, GUID {hex}", v.sectors * v.sector_size as u64 >> 20);
+            let (mine, theirs) = Channel::create()?;
+            let text = alloc::format!("block-bootesp {} {} {}", v.sector_size, hex, disks.model(d));
+            bootstrap.write(text.as_bytes(), vec![theirs.into_handle()])?;
+            clients.push(Client {
+                disk: d,
+                view: v,
                 channel: mine,
                 raw_table: None,
             });

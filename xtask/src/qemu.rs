@@ -86,6 +86,7 @@ pub fn run(image: &Path, artifacts: &Artifacts, opts: &Options) -> Result<()> {
     }
     let mut hostfwd = opts.hostfwd.clone();
     let mut attempt = 0;
+    let mut firmware_retried = false;
     let result = loop {
         attempt += 1;
         // Stary log nesmi obsahovat znacku testu vstupu z minuleho behu.
@@ -112,6 +113,19 @@ pub fn run(image: &Path, artifacts: &Artifacts, opts: &Options) -> Result<()> {
                 }
             }
             Err(TestError::PortTaken(e)) => break Err(format!("QEMU nenastartovalo: {e}").into()),
+            // Zaseknuty firmware: jedno opakovani celeho kroku, hlasite
+            // (log zaseknuteho behu zustane vedle s priponou). Druhe
+            // zaseknuti uz je chyba behu, porad oznacena jako firmware.
+            Err(TestError::FirmwareStuck(e)) if !firmware_retried => {
+                firmware_retried = true;
+                let kept = crate::bootwatch::record(&serial_log, &e);
+                println!("xtask: !!! FIRMWARE/QEMU NENABEHL: {e}");
+                println!("xtask: !!! log zaseknuteho behu: {}; krok opakuji jednou", kept.display());
+            }
+            Err(TestError::FirmwareStuck(e)) => {
+                let kept = crate::bootwatch::record(&serial_log, &e);
+                break Err(format!("FIRMWARE/QEMU NENABEHL (i po opakovani): {e}; log {}", kept.display()).into());
+            }
             Err(TestError::Other(e)) => break Err(e),
             Ok(()) => break crate::audio::check(&run.wav, &serial_log, opts).and_then(|()| media_check(&run, &serial_log)),
         }
@@ -176,7 +190,7 @@ fn command(
             "if=none,id=osdisk,format=raw,file={}",
             image.display()
         ))
-        .args(["-device", &blk("osdisk")])
+        .args(["-device", &if opts.boot_nvme { String::from("nvme,drive=osdisk,serial=MO-BOOT,bootindex=0") } else { blk("osdisk") }])
         // Maly disk pro test ovladace (GPT s nasim oddilem 1 MiB, testy do
         // nej zapisuji).
         .arg("-drive")
@@ -344,7 +358,10 @@ fn disk_controllers(cmd: &mut Command, opts: &Options, run: &RunFiles, blk: &dyn
             .arg(drive("mediantfs", &crate::mediadisks::ntfs(&run.media_ntfs)?))
             .args(["-device", &format!("usb-storage,bus=xhci.0,port={MEDIA_NTFS},drive=mediantfs,removable=on,id=usbmediantfs")])
             .arg("-drive")
-            .arg(drive("mediahot", &crate::mediadisks::hot(&run.media_hot)?));
+            .arg(drive("mediahot", &crate::mediadisks::hot(&run.media_hot)?))
+            // Flash disk testu obnovy fsd: take jen disk, pripoji ho QMP.
+            .arg("-drive")
+            .arg(drive("mediafsd", &crate::mediadisks::fsd(&run.media_fsd)?));
     }
     if let Some((dir, rw)) = &opts.share {
         share_drive(cmd, dir, *rw);
@@ -559,6 +576,9 @@ fn run_interactive(mut cmd: Command) -> Result<()> {
 enum TestError {
     /// QEMU skoncilo hned po startu, protoze port nekdo obsadil.
     PortTaken(String),
+    /// Firmware po startu nebo restartu nespustil loader (`bootwatch`):
+    /// chyba prostredi (firmware/QEMU), ne testu.
+    FirmwareStuck(String),
     Other(Box<dyn std::error::Error>),
 }
 
@@ -611,9 +631,15 @@ fn run_test(mut cmd: Command, opts: &Options, serial_log: &Path) -> std::result:
         })
     });
     let start = Instant::now();
+    let mut watch = crate::bootwatch::Watch::new(opts.crash_test, start);
     let status = loop {
         if let Some(status) = child.try_wait()? {
             break status;
+        }
+        if let Some(e) = watch.poll(serial_log, Instant::now()) {
+            child.kill()?;
+            child.wait()?;
+            return Err(TestError::FirmwareStuck(e));
         }
         if start.elapsed() > timeout {
             child.kill()?;
@@ -675,6 +701,7 @@ struct RunFiles {
     media_ntfs: PathBuf,
     media_exfat: PathBuf,
     media_hot: PathBuf,
+    media_fsd: PathBuf,
     fw_vars: PathBuf,
     serial_log: PathBuf,
 }
@@ -696,6 +723,7 @@ impl RunFiles {
             media_ntfs: t.join(format!("media-ntfs-{pid}.img")),
             media_exfat: t.join(format!("media-exfat-{pid}.img")),
             media_hot: t.join(format!("media-hot-{pid}.img")),
+            media_fsd: t.join(format!("media-fsd-{pid}.img")),
             fw_vars: t.join(format!("fw-{arch}-vars-{pid}.fd")),
             serial_log: t.join(if test {
                 format!("serial-test-{arch}-{pid}.log")
@@ -716,7 +744,7 @@ impl Drop for RunFiles {
             let _ = std::fs::remove_file(&self.data);
             let _ = std::fs::remove_file(&self.data_gpt);
         }
-        for f in [&self.scratch, &self.nvme, &self.nvme4k, &self.ahci, &self.foreign, &self.media_fat, &self.media_ntfs, &self.media_exfat, &self.media_hot, &self.wav, &self.fw_vars] {
+        for f in [&self.scratch, &self.nvme, &self.nvme4k, &self.ahci, &self.foreign, &self.media_fat, &self.media_ntfs, &self.media_exfat, &self.media_hot, &self.media_fsd, &self.wav, &self.fw_vars] {
             let _ = std::fs::remove_file(f);
         }
     }

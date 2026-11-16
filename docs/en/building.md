@@ -68,6 +68,8 @@ firmware next to QEMU or in `/usr/share/...`. Otherwise set `QEMU_X86_64`
 | `cargo xtask test --net-online` | also the tests against the real host network (host resolver through slirp); skipped without the switch |
 | `cargo xtask usb` | live USB: image `target/usb-<arch>-<profile>.img`; `--list`, `--write <disk>`, `--run`, `--test`, `--size <MiB>`, `--out <file>`, see [Live USB](live-usb.md) |
 | `cargo xtask vmware` | live USB image as a VMware Workstation disk: builds, converts to VMDK (`qemu-img`), backs up (last 3) and replaces `<dir>/magnumopus.vmdk`; directory `--dir <dir>` or `MO_VMWARE_DIR`; refuses a running VM (`*.lck` locks). VM: UEFI firmware without Secure Boot, SATA or NVMe disk, `e1000e` network |
+| `cargo xtask update-key` | the development update key outside the repository (`%APPDATA%\MagnumOpus\update-key`, elsewhere `~/.config/magnumopus/update-key`, another path `MO_UPDATE_KEY`); images built afterwards carry its public part in the initfs (`update-keys`), see [System updates](system-updates.md#keys) |
+| `cargo xtask serve-update [--port 8740]` | builds the system without the development profile, prepares a signed version package in `target/update/<arch>` (manifest, signature, kernel, initfs; slot size check) and serves it over HTTP for the `update` command |
 | `cargo xtask test --only release` | only the boot in the release profile (kernel, init, services, ACPI and reboot; always runs after the main run unless the test itself runs with `--release`) - release changes optimisation and timing and shows bugs that debug hides |
 | `cargo xtask test --only zaznam-padu` | only the crash record test: kernel panic, QEMU reboot with the same RAM, the log service saving the record and the developer bundle ([Live USB](live-usb.md#diagnostics)); it always runs after the main run |
 | `cargo xtask test --only opakovany-start` | only the repeated start: the system 3 times in a row on one data disk, each start writes, commits and checks the previous start's data; after the last one xtask checks the disk on the host. Catches "first start vs. later" bugs (normal tests always get a new disk); it always runs after the main run |
@@ -124,6 +126,73 @@ code is not in them at all.
 - Host tests of the feature: `cargo test -p comp --features dev-mode`,
   `cargo test -p shlang --features dev-mode`, `cargo test -p accountproto
   --features dev-mode`.
+
+## Tests only in the test build
+
+**[implemented]** (`xtask/src/testcode.rs`). The userspace tests
+(`user/init/src/tests`) and the init hooks for them are behind the cargo
+feature `tests` of the `init` program. Only `cargo xtask test` turns it
+on (including the special power, release and crash record runs);
+`cargo xtask image`, `run`, the live USB, `instfs.img` for installation
+and everything else are built without it.
+
+- **Safeguard:** a build without tests searches the initfs programs for
+  texts that exist only in test code (`testcode::MARKERS`: the run
+  summary, the per-suite state check, suite cleanup). A hit = **a build
+  error**, not a warning. It applies to every initfs built through
+  `build`, so also to the live USB, the installer and the update package.
+- `cargo xtask test` switches between the build with tests and without
+  them (live USB, installation): after a change to init, init is compiled
+  in both variants.
+
+## Automatic run (`cargo xtask ci`)
+
+**[implemented]** (`xtask/src/ci/`). The full suite over a clean
+revision, without touching working copies and without concurrency:
+
+- **CI directory** `MO_CI_DIR` (default `<main checkout>-ci` next to the
+  repository, outside it): `target/` (its own `CARGO_TARGET_DIR`, kept for
+  speed; a full build including C ports takes tens of GB), `wt` (a clean
+  worktree of the revision, removed after the run), `runs/<date>-<rev>/`
+  (summaries), `ci.lock`, `ci.log`, `bin/`.
+- The command immediately moves into a copy of xtask in `bin/` and runs
+  **in the background** (`--wait` = in the foreground). An hour-long run
+  therefore does not lock `xtask.exe` of the main checkout.
+- **Lock:** one run at a time. A second start ends with a message naming
+  the running revision; with `--queue` it waits in the queue. A revision
+  that already has a summary is not run again (`--force`).
+- **Steps:** `cargo xtask test --arch x86_64` (host tests of the whole
+  list, a check of the other architectures' kernels, docs, QEMU) and
+  `cargo xtask test --arch aarch64 --no-host` (QEMU only; host tests, the
+  check and docs do not depend on the architecture). The summary shows the
+  step's phases with times (`xtask: cas faze ...` lines, QEMU = the rest of
+  the step). Measured (x86_64, warm cache, 2026-11-16): host tests 31 s,
+  check 0 s, docs 1 s. No
+  rerunning "until green". `--repeat-failed 1` is for analysis only:
+  failed suites run once more on their own (`--only`), the ones that pass
+  are recorded as **flaky** next to the failure and the run stays red.
+- **Summary** `souhrn.md` and `souhrn.json` can be read without the logs.
+  They contain the revision (`git describe`, subject), start and duration,
+  the host load at the start (other QEMU processes, CPU percent, with a
+  warning), steps with test counts, failures with the log path and line,
+  flaky suites separately, firmware hangs (`bootwatch.rs`), slow tests and
+  the size of `MO_CI_DIR`. The exit code is 0 only for green.
+- **Cleanup:** a green run deletes its logs and keeps the summary; a red
+  run keeps the step logs and serial logs (moved out of the target). The
+  last 20 runs are kept (`--keep`, `MO_CI_KEEP`).
+- **Starting after a change to main:** `cargo xtask ci --install-hook`
+  installs the `post-merge` and `post-commit` hooks (`tools/git-hooks`).
+  They start `ci --queue` only on the `main` branch, not on thread
+  branches. An existing foreign hook is not overwritten.
+- `--only <suites>` and `--arch` are for analysis (a run with `--only` is
+  not full and does not block the full run of the same revision).
+
+**Trap: do not share the target with another checkout.** Build scripts
+remember absolute paths in the target (the kernel: its linker script).
+That is why the CI worktree has the fixed path `wt` and why `MO_CI_TARGET`
+must not point into another checkout's target. For the same reason the C
+port cache is not shared with the main target: the first CI run is a full
+build.
 
 ## Documentation as a website
 

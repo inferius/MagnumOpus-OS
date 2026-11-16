@@ -296,7 +296,9 @@ All **[designed]**.
    boot attempt counter and a return to the previous slot after 3 failed
    starts. Source `cargo xtask serve-update` on the local network, the
    `update` command on the machine. No signatures (development mode, off by
-   default), only SHA-256 against corruption. **[designed]**
+   default), only SHA-256 against corruption. **[designed]** Changed on
+   16 Nov: an Ed25519-signed manifest right away, design in
+   [System updates](system-updates.md).
 2. **Once the system outgrows the initfs** (apps after the Rust std port,
    libraries): the system as an **immutable read-only dataset with
    versions**. An update creates a new version (only changed blocks are

@@ -2,7 +2,9 @@
 //!
 //! Postup:
 //! 0. hned po prevzeti rizeni vykresli startovni obraz (GOP, `splash.rs`),
-//! 1. nacte `\os\kernel.elf` ze stejneho svazku, ze ktereho byl spusten,
+//! 1. vybere slot A/B podle stavu na ESP (`slots.rs`; zkusebni start nejdriv
+//!    zapise odecteny pokus) a nacte jeho jadro a initfs ze stejneho svazku,
+//!    ze ktereho byl spusten (bez slotu stare `\os\kernel.elf`),
 //! 2. pripravi tabulky stranek (identita, prima mapa fyzicke pameti, kernel),
 //! 3. zjisti framebuffer (GOP) a ACPI RSDP,
 //! 4. ukonci boot services, prelozi mapu pameti do formatu `boot_info`,
@@ -18,6 +20,7 @@ mod arch;
 mod logger;
 mod nvram;
 mod pci_id;
+mod slots;
 mod splash;
 
 use alloc::vec::Vec;
@@ -99,7 +102,10 @@ fn main() -> Status {
     let framebuffer = find_framebuffer();
     let splash = splash::show(&framebuffer);
 
-    let kernel_file = read_kernel();
+    // Slot pred nactenim jadra: zkusebni start zapise odecteny pokus drive,
+    // nez cokoli z nove verze bezi.
+    let choice = slots::choose();
+    let kernel_file = read_kernel(choice.kernel);
     let elf = ElfFile::parse(&kernel_file).expect("kernel neni platny ELF");
 
     let nx = arch::enable_nx();
@@ -116,7 +122,7 @@ fn main() -> Status {
     // Ladici linka (aarch64: z ACPI SPCR, loader ji identicky namapuje jako
     // zarizeni, aby jadro mohlo psat hned od startu).
     let debug_serial = arch::debug_serial(acpi_rsdp, &mut tables);
-    let (initfs_phys, initfs_len) = load_initfs();
+    let (initfs_phys, initfs_len) = load_initfs(choice.initfs);
     let (pstore_phys, pstore_len) = alloc_pstore();
     let mut boot_flags = ask_boot_mode();
     // Po instalaci: polozka MagnumOpus v nabidce firmwaru (jen jednou).
@@ -124,6 +130,11 @@ fn main() -> Status {
     if verbose_file() {
         boot_flags |= boot_info::boot_flags::VERBOSE;
     }
+    if choice.trial {
+        boot_flags |= boot_info::boot_flags::TRIAL;
+    }
+    let esp_part_guid = slots::esp_partition_guid();
+    log::info!("sloty: ESP oddil GUID {:02x?}", esp_part_guid);
     if splash && boot_flags & boot_info::boot_flags::VERBOSE == 0 {
         boot_flags |= boot_info::boot_flags::SPLASH;
     }
@@ -187,6 +198,9 @@ fn main() -> Status {
         pstore_phys,
         pstore_len,
         boot_flags,
+        boot_slot: choice.slot,
+        loader_version: slots::LOADER_VERSION,
+        esp_part_guid,
     };
     // SAFETY: `boot_info_phys` je cela stranka alokovana pro BootInfo,
     // zarovnana na 4 KiB (vic nez zarovnani BootInfo).
@@ -282,8 +296,8 @@ fn boot_fs() -> uefi::fs::FileSystem {
 
 /// Nahraje initfs do stranek typu MEM_INITFS (jadro je po prevzeti uvolni).
 /// Vraci (fyzicka adresa, delka), (0, 0) pokud soubor chybi.
-fn load_initfs() -> (u64, u64) {
-    let data = match boot_fs().read(INITFS_PATH) {
+fn load_initfs(path: &CStr16) -> (u64, u64) {
+    let data = match boot_fs().read(path) {
         Ok(d) => d,
         Err(e) => {
             log::warn!("initfs nenalezen ({e:?}), jadro nespusti zadny proces");
@@ -299,10 +313,11 @@ fn load_initfs() -> (u64, u64) {
     (phys, len)
 }
 
-fn read_kernel() -> Vec<u8> {
-    boot_fs()
-        .read(KERNEL_PATH)
-        .expect("nelze nacist \\os\\kernel.elf")
+fn read_kernel(path: &CStr16) -> Vec<u8> {
+    match boot_fs().read(path) {
+        Ok(d) => d,
+        Err(e) => panic!("nelze nacist jadro {path}: {e:?}"),
+    }
 }
 
 fn alloc_pages(count: u64, ty: MemoryType) -> u64 {

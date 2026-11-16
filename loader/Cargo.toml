@@ -10,5 +10,7 @@ boot-info.workspace = true
 crashrec.workspace = true
 elf.workspace = true
 bootsplash = { path = "../libs/bootsplash" }
+# Stav slotu A/B na ESP (bez kryptografie).
+updateproto = { path = "../libs/updateproto", default-features = false }
 uefi = { version = "0.41", features = ["panic_handler", "logger", "global_allocator", "alloc"] }
 log = "0.4"
