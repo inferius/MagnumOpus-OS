@@ -15,6 +15,7 @@
 
 pub mod acpi;
 pub mod auxv;
+pub mod bootslot;
 pub mod bootstrap;
 pub mod error;
 pub mod exception;
@@ -45,3 +46,5 @@ mod time_tests;
 mod fence_tests;
 #[cfg(test)]
 mod dma_tests;
+#[cfg(test)]
+mod bootslot_tests;

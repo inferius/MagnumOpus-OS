@@ -52,6 +52,9 @@ pub struct Startup {
     /// Udaje o ACPI od jadra (`kind::ACPI`, [`abi::acpi::Info`]; dostava jen
     /// init, ten je preda sluzbe ACPI).
     pub acpi: Option<Vmo>,
+    /// Spusteny slot aktualizaci (`kind::BOOT_SLOT`,
+    /// [`abi::bootslot::SlotInfo`]; dostava jen init).
+    pub boot_slot: Option<Vmo>,
     /// Bootstrap kanal: spojeni s rodicem.
     pub bootstrap: Channel,
     /// Priznaky startu (`abi::bootstrap::flags`; nastavuje je jen jadro
@@ -89,6 +92,7 @@ struct Received {
     initfs: Option<u32>,
     framebuffer: Option<u32>,
     acpi: Option<u32>,
+    boot_slot: Option<u32>,
     params: Option<u32>,
     resource: Option<u32>,
     ecam: [(u32, u32); 4],
@@ -125,6 +129,7 @@ pub fn startup(bootstrap: u64, init_heap: impl FnOnce(u32)) -> Startup {
         initfs: None,
         framebuffer: None,
         acpi: None,
+        boot_slot: None,
         params: None,
         resource: None,
         ecam: [(0, 0); 4],
@@ -149,6 +154,7 @@ pub fn startup(bootstrap: u64, init_heap: impl FnOnce(u32)) -> Startup {
             bootstrap::kind::INITFS => got.initfs = Some(handle),
             bootstrap::kind::FRAMEBUFFER => got.framebuffer = Some(handle),
             bootstrap::kind::ACPI => got.acpi = Some(handle),
+            bootstrap::kind::BOOT_SLOT => got.boot_slot = Some(handle),
             bootstrap::kind::PARAMS => got.params = Some(handle),
             #[cfg(feature = "libd")]
             bootstrap::kind::LIBD if arg == 0 => crate::libd::set_connection(Channel::from_handle(Handle::from_raw(handle)), None),
@@ -203,6 +209,7 @@ pub fn startup(bootstrap: u64, init_heap: impl FnOnce(u32)) -> Startup {
             .map(|&(h, arg)| (Vmo::from_handle(Handle::from_raw(h)), arg))
             .collect(),
         acpi: got.acpi.map(|h| Vmo::from_handle(Handle::from_raw(h))),
+        boot_slot: got.boot_slot.map(|h| Vmo::from_handle(Handle::from_raw(h))),
         bootstrap,
         flags: got.flags,
         params: got.params.map(|h| Vmo::from_handle(Handle::from_raw(h))),

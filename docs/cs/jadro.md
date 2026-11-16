@@ -366,6 +366,15 @@ Záznam:
   `AcpiNvs`). Init je předá službě `acpid`, která v nich smí mapovat
   (`VMO_CREATE_PHYSICAL` s cache) - viz [ACPI](acpi.md). Jádro samo čte jen
   MADT, MCFG, HPET a tabulky IOMMU.
+- **Spuštěný slot aktualizací** **[implementováno]**: init dostane objekt
+  paměti `bootstrap::kind::BOOT_SLOT` (12, jen pro čtení, formát
+  `abi::bootslot::SlotInfo`: pevných 64 B, verze na začátku, nová pole jen
+  do rezervy na konci): slot (0 = staré rozložení bez slotů, 1 = a,
+  2 = b), příznak zkušebního startu, verze zavaděče a GUID oddílu ESP,
+  ze kterého se startovalo. Jádro ho vyplní z `BootInfo` verze 6 (pole
+  `boot_slot`, `loader_version`, `esp_part_guid`, `boot_flags::TRIAL`);
+  jiná verze `BootInfo` = jádro se zastaví s hláškou „zavaděč a jádro nejsou
+  ze stejného sestavení“. Viz [Aktualizace systému](aktualizace.md).
 - Filtr: globální úroveň (`log::set_level`), úroveň pro modul a jeho
   podmoduly (`log::set_target_level("sched", Level::Trace)`). Release build
   vůbec nepřeloží Trace (feature `log-trace` ho vrátí). Vypnutá úroveň stojí

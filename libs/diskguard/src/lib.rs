@@ -130,6 +130,10 @@ pub enum Kind {
     /// Oddil vymenneho media s cizim FS ([`media::media_partitions`]);
     /// `index` = poradi v tabulce, [`media::WHOLE`] = cele zarizeni.
     Media { index: u32, fs: MediaFs },
+    /// Nase ESP (typ ESP, jmeno [`install::OUR_ESP_LABEL`]) na disku
+    /// s nasim oddilem ([`boot_esp`]): jen pro sluzbu aktualizaci, kterou
+    /// init vybere podle GUID oddilu, ze ktereho zavadec startoval.
+    BootEsp { index: u32 },
 }
 
 impl Kind {
@@ -147,6 +151,7 @@ impl Kind {
             Kind::LogPartition { .. } => "oddil pro logy (FAT32 MO-LOGY)",
             Kind::Installer => "cely disk pro instalator",
             Kind::Media { .. } => "oddil media (cizi FS)",
+            Kind::BootEsp { .. } => "nase ESP (aktualizace)",
         }
     }
 
@@ -271,6 +276,51 @@ pub fn log_partition(sectors: u64, ss: usize, mut read: impl FnMut(u64, &mut [u8
         });
     }
     None
+}
+
+/// Pohled na nasi ESP pro aktualizace (`docs/cs/aktualizace.md`): oddil
+/// typu ESP se jmenem [`install::OUR_ESP_LABEL`] na disku, ktery ma platny
+/// nas oddil, cely v pouzitelne oblasti a bez prekryvu. Vraci pohled
+/// a jedinecny GUID oddilu (init podle nej vybere ESP, ze ktere se
+/// startovalo; nase ESP jineho disku ani cizi ESP se tak nezapisuje).
+pub fn boot_esp(sectors: u64, ss: usize, mut read: impl FnMut(u64, &mut [u8]) -> bool) -> Option<(Decision, Guid)> {
+    if !valid_sector_size(ss) {
+        return None;
+    }
+    let gpt::Read::Table(t) = gpt::read_table(sectors, ss, &mut read) else {
+        return None;
+    };
+    if !choose(&t, sectors, ss).kind.is_ours() {
+        return None;
+    }
+    let mut found = None;
+    for (i, e) in t.entries().enumerate() {
+        if e.is_empty() || e.type_guid != ESP_TYPE || !e.name_is(install::OUR_ESP_LABEL) {
+            continue;
+        }
+        // Dve nase ESP na jednom disku: nejednoznacne, zadny pohled.
+        if found.is_some() {
+            return None;
+        }
+        let in_bounds = e.first <= e.last && e.first >= t.first_usable && e.last <= t.last_usable && e.last < sectors;
+        let overlaps = t
+            .entries()
+            .enumerate()
+            .any(|(j, o)| j != i && !o.is_empty() && o.first <= e.last && e.first <= o.last)
+            || t.reserved.iter().any(|&(a, b)| a <= e.last && e.first <= b);
+        if !in_bounds || overlaps {
+            return None;
+        }
+        let d = Decision {
+            kind: Kind::BootEsp { index: i as u32 },
+            start: e.first,
+            sectors: e.last - e.first + 1,
+            sector_size: ss,
+            writable: e.attrs & ATTR_READ_ONLY == 0,
+        };
+        found = Some((d, e.guid));
+    }
+    found
 }
 
 /// Je oddil nas (typ nebo jmeno)?

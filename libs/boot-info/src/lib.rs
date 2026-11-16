@@ -18,7 +18,7 @@
 pub const BOOT_INFO_MAGIC: u64 = u64::from_le_bytes(*b"OSBOOTIF");
 
 /// Verze rozhrani. Zvysit pri kazde nekompatibilni zmene struktur.
-pub const BOOT_INFO_VERSION: u32 = 5;
+pub const BOOT_INFO_VERSION: u32 = 6;
 
 /// Zacatek prime mapy fyzicke pameti (zacatek horni poloviny adresniho prostoru).
 pub const PHYS_MAP_BASE: u64 = 0xFFFF_8000_0000_0000;
@@ -71,6 +71,14 @@ pub struct BootInfo {
     pub pstore_len: u64,
     /// Volby startu z nabidky zavadece ([`boot_flags`]).
     pub boot_flags: u64,
+    /// Spusteny slot aktualizaci (`docs/cs/aktualizace.md`): 0 = stare
+    /// rozlozeni bez slotu, 1 = a, 2 = b. Zkusebni start = `boot_flags::TRIAL`.
+    pub boot_slot: u32,
+    /// Verze zavadece (manifest aktualizace `min_loader`).
+    pub loader_version: u32,
+    /// Jedinecny GUID oddilu ESP (GPT), ze ktereho se zavadec spustil
+    /// (bajty jak lezi v GPT); nuly = nezjisteno.
+    pub esp_part_guid: [u8; 16],
 }
 
 /// Volby startu (`BootInfo::boot_flags`).
@@ -83,6 +91,9 @@ pub mod boot_flags {
     /// Ladici start: textovy vypis logu na obrazovce jako driv (klavesa D
     /// v nabidce zavadece nebo soubor `\osootlog` na ESP).
     pub const VERBOSE: u64 = 1 << 2;
+    /// Zkusebni start nove verze ze slotu aktualizace (pokus uz je
+    /// odecteny ve stavu na ESP); potvrdi ho bezici system.
+    pub const TRIAL: u64 = 1 << 3;
 }
 
 /// Ladici seriova linka zjistena loaderem (aarch64: z ACPI SPCR).
