@@ -181,7 +181,7 @@ against our sshd over loopback).
 
 | Command | What it does |
 |---|---|
-| `ssh [--port N] [user@]server [command...]` | a command on the server (output, exit code); without a command the server's shell line by line (no raw terminal yet) |
+| `ssh [--port N] [user@]server [command...]` | a command on the server (output, exit code); without a command an interactive server shell with a PTY in a raw terminal ([Shell design](shell-design.md#raw-terminal-for-programs)), without a terminal (pipe) line by line |
 | `scp [--port N] file server:[path]` / `scp server:path [file]` | one file there or back, over SFTP only (like OpenSSH 9, not the old scp protocol) |
 | `sftp [--port N] [user@]server` | commands from input: `ls`, `cd`, `pwd`, `get`, `put`, `rm`, `mkdir`, `quit` |
 | `ssh-keygen [comment]` | a new client key right in the account service; prints the public key for the server's `authorized_keys` |
@@ -227,8 +227,14 @@ to the program's hidden prompt: `ssh` turns ECHO off through the terminal
 control channel (`ttyproto`) and the shell masks the prompt; it goes
 neither to the block nor to the log **[implemented]**.
 
-v1 limitations: the server's shell without a command runs line by line
-(raw terminal for programs **[designed]**), an encrypted OpenSSH private
+**Interactive `ssh`** (no command) requests a PTY of the window size,
+puts its terminal into raw mode (Ctrl+C goes to the server) and passes
+bytes both ways; it sends window size changes to the server
+(`window-change`). The shell block switches to a raw terminal
+**[verified in QEMU]**. Our sshd sends a program's raw terminal to the
+client unchanged (VT window).
+
+v1 limitations: an encrypted OpenSSH private
 key cannot be imported (bcrypt-pbkdf), the client's interoperability with
 an OpenSSH server is not tested automatically (our sshd over loopback; an
 OpenSSH server in WSL is a question for the user).
@@ -241,7 +247,7 @@ OpenSSH server in WSL is a question for the user).
 | `cargo test -p accounts remote` | keys in the account, signature check, throttling, repeated session identifier |
 | `cargo test -p ssh` (client) | the client against our server (exec, output, exit code, EOF, foreign server key, wrong key), the SFTP client, OpenSSH private key, client fuzzing |
 | `cargo test -p accounts client` | client keys: creation, import, unlocking, password change, reset, approved servers |
-| `cargo xtask test --only ssh` (client) | `ssh`, `scp`, `sftp` in the system against our sshd: known_hosts, the Účty prompt, scp there and back, sftp, an impostor in `/system/bin`, a changed server key, the Agent role without `INITFS_ONLY` **[verified in QEMU]** |
+| `cargo xtask test --only ssh` (client) | `ssh`, `scp`, `sftp` in the system against our sshd: known_hosts, the Účty prompt, scp there and back, sftp, interactive `ssh` with a raw terminal (command, resize, `exit`, output measurement), an impostor in `/system/bin`, a changed server key, the Agent role without `INITFS_ONLY` **[verified in QEMU]** |
 | `cargo xtask test --only ssh` | OpenSSH client from the host: key login, command and exit code, PTY, foreign key and password refused, scp there and back (70 KB), sftp, writing and reading a file with the shell, disabled server refuses the connection **[verified in QEMU]** |
 
 Deviation from the brief: the host test uses the OpenSSH client (system
@@ -250,8 +256,8 @@ ring/aws-lc into xtask, OpenSSH checks real interoperability.
 
 ## Plan
 
-- interactive `ssh` with a raw terminal for programs **[designed]** (`ping`,
-  `nc` and `resolve` are done, [Network](network.md#network-commands-of-the-shell)),
+- `ping`, `nc` and `resolve` are done ([Network](network.md#network-commands-of-the-shell)),
+  interactive `ssh` with a raw terminal too (chapter Client),
 - password with a second factor (TOTP via accountd) **[designed]**,
 - key exchange signing in a separate service (host key outside the
   connection process) **[designed]**,

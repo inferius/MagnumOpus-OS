@@ -41,6 +41,7 @@ pub mod theme;
 pub mod ui;
 pub mod vt;
 pub mod vtkeys;
+pub mod vtwire;
 
 #[cfg(test)]
 mod tests;
@@ -78,3 +79,5 @@ mod tests_ui;
 mod tests_wrap;
 #[cfg(test)]
 mod tests_vtkeys;
+#[cfg(test)]
+mod tests_vt;

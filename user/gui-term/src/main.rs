@@ -27,6 +27,7 @@ mod motion;
 mod panel;
 mod rows;
 mod tabs;
+mod vtmouse;
 
 use alloc::string::String;
 use alloc::vec;
@@ -242,6 +243,8 @@ struct Term {
     regions_sent: Vec<(Rect, RegionKind)>,
     /// Rozlozeni radku posledniho snimku (klik, vyber, pristupnost).
     grid: rows::Grid,
+    /// Mys suroveho terminalu programu (vtmouse.rs).
+    vt_mouse: vtmouse::State,
 }
 
 /// Mrizka v okne `w` x `h`; s panelem uloh je o jeho sirku uzsi.
@@ -287,6 +290,7 @@ impl Term {
             more: false,
             hover: None,
             select: term::select::Selector::new(Some(ui::text::word_at), ui::MULTI_CLICK),
+            vt_mouse: vtmouse::State::default(),
             compl: None,
             place: Rect::default(),
             regions_sent: Vec::new(),
@@ -709,6 +713,10 @@ impl Term {
 
     /// Udalost okna; `Some(true)` = prekreslit, `None` = konec aplikace.
     fn event(&mut self, ev: Event) -> Option<bool> {
+        // Surovy terminal programu, ktery chce mys: udalosti mysi jemu.
+        if let Some(redraw) = self.vt_pointer(&ev) {
+            return Some(redraw);
+        }
         // Otevreny seznam navrhu dostane vstup prvni.
         let mut pre = false;
         if let Event::Input(r) = &ev {

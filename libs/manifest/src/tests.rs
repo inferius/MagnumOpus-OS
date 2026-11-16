@@ -92,6 +92,10 @@ fn minimal_manifest_has_no_network() {
     assert!(m.network.is_none());
     assert_eq!(m.limits.memory, None);
     assert!(!m.jit, "JIT jen kdyz ho manifest vyslovne chce");
+    assert!(!m.terminal_vt);
+    assert!(Manifest::parse("[app]\nid = \"org.x\"\nterminal = \"vt\"\n").unwrap().terminal_vt);
+    assert!(!Manifest::parse("[app]\nid = \"org.x\"\nterminal = \"line\"\n").unwrap().terminal_vt);
+    assert!(Manifest::parse("[app]\nid = \"org.x\"\nterminal = \"xterm\"\n").is_err());
     let j = Manifest::parse("[app]\nid = \"org.x\"\njit = true\n").unwrap();
     assert!(j.jit);
     assert_eq!(m.static_tls_reserve, None);

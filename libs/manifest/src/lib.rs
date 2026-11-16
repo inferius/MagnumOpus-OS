@@ -11,6 +11,7 @@
 //! jit = true                       # smi spoustet pamet bez pecete (JIT); vychozi ne
 //! static_tls_reserve = "8K"        # rezerva statickeho TLS pro dlopen (vychozi 2K, nejvys 64K)
 //! reserve = ["0x10000-0x7fff0000"] # rozsahy adres rezervovane pred zavedenim (nejvys 8, Windows vrstva)
+//! terminal = "vt"                  # program ze shellu dostane hned surovy terminal (vychozi "line")
 //!
 //! [limits]                         # rozpocet jobu (bez sekce = bez limitu)
 //! memory = "64M"                   # uzivatelska pamet
@@ -106,6 +107,10 @@ pub struct Manifest {
     /// `[audio] capture = true`: program smi pozadat o nahravani zvuku
     /// (rozhodne uzivatel pri prvnim pouziti, docs/cs/zvuk.md).
     pub audio_capture: bool,
+    /// `[app] terminal = "vt"`: blok terminalu se prepne na surovy
+    /// terminal hned po startu (ne az po vypnuti ICANON nebo zapnuti
+    /// alternativni obrazovky). Vychozi `"line"`.
+    pub terminal_vt: bool,
 }
 
 /// Prikaz terminalu z `[[command]]`.
@@ -159,6 +164,11 @@ impl Manifest {
                 out
             }
         };
+        let terminal_vt = match t.get_str("app.terminal") {
+            None | Some("line") => false,
+            Some("vt") => true,
+            Some(_) => return Err(err("app.terminal: \"line\" nebo \"vt\"")),
+        };
         let network = match t.get_table("network") {
             None => None,
             Some(n) => Some(network(n, id)?),
@@ -188,6 +198,7 @@ impl Manifest {
             reserve,
             commands,
             audio_capture: t.get_bool("audio.capture").unwrap_or(false),
+            terminal_vt,
         })
     }
 }

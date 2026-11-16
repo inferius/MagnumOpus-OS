@@ -12,5 +12,7 @@ test = false
 bench = false
 
 # Jen std. Sestavuje `cargo xtask build` (stdsys::STD_PROGRAMS); v initfs
-# i jako `std-exec-bez` (bez manifestu, xtask STD_ALIASES).
+# i jako `std-exec-bez` (bez manifestu) a `std-exec-vt` (surovy terminal
+# z manifestu), xtask STD_ALIASES.
 [dependencies]
+ttyproto = { path = "../../libs/ttyproto" }

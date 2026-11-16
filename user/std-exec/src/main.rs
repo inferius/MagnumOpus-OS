@@ -5,7 +5,14 @@
 //! - `std-exec echo`: stdin na stdout po radcich az do konce vstupu,
 //! - `std-exec exit <n>`: vypise `konec <n>` (stderr) a skonci s kodem n,
 //! - `std-exec cwd`: pracovni slozka,
-//! - `std-exec write <soubor>`: zapise `std-exec` do souboru (identita FS).
+//! - `std-exec write <soubor>`: zapise `std-exec` do souboru (identita FS),
+//! - `std-exec tui`, `std-exec lines <n>`: surovy terminal (`tui.rs`).
+//!
+//! Pod jmenem `std-exec-vt` s manifestem `[app] terminal = "vt"`.
+
+#![feature(magnumopus_runtime, rustc_private)]
+
+mod tui;
 
 use std::io::{BufRead, Write};
 
@@ -47,8 +54,10 @@ fn main() {
             }
             None => 2,
         },
+        Some("tui") => tui::tui(),
+        Some("lines") => tui::lines(args.get(1).and_then(|s| s.parse().ok()).unwrap_or(1000)),
         _ => {
-            eprintln!("std-exec: net | echo | exit <n> | cwd | write <soubor>");
+            eprintln!("std-exec: net | echo | exit <n> | cwd | write <soubor> | tui | lines <n>");
             2
         }
     };

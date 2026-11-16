@@ -90,7 +90,7 @@ fn protocol_roundtrip() {
         assert_eq!(ServerMsg::decode(&m.encode()).unwrap(), m);
     }
     let cm = vec![
-        ClientMsg::Hello { version: 1, cols: 80, rows: 25 },
+        ClientMsg::Hello { version: 1, cols: 80, rows: 25, flags: 0 },
         ClientMsg::Run { session: 1, line: "ls | where size > 1KB".into() },
         ClientMsg::Complete { session: 1, line: "l".into(), cursor: 1, seq: 2 },
         ClientMsg::Answer { prompt: 1, yes: true },

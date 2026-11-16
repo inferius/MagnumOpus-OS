@@ -91,6 +91,33 @@ pub struct LineState {
     pub done: Option<LineDone>,
 }
 
+/// Vstup pro program v surovem terminalu (od okna pres hlavni vlakno).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VtIn {
+    Key(crate::ui::Key),
+    Mouse(crate::emu::input::MouseEv),
+    Paste(String),
+    /// Hotove bajty (okno VT pres SSH).
+    Raw(Vec<u8>),
+}
+
+/// Surovy terminal radku: udalosti okna, velikost, schopnosti okna.
+#[derive(Debug, Clone)]
+pub struct VtShared {
+    pub input: Vec<VtIn>,
+    pub size: (u16, u16),
+    /// Okno je terminal VT: bajty programu misto bunek.
+    pub raw: bool,
+    /// Okno se znovu pripojilo: poslat celou obrazovku.
+    pub snapshot: bool,
+}
+
+impl Default for VtShared {
+    fn default() -> Self {
+        VtShared { input: Vec::new(), size: (80, 24), raw: false, snapshot: false }
+    }
+}
+
 /// Sdileny stav radku (hlavni vlakno a vlakno radku).
 pub struct LineShared {
     pub cancel: AtomicBool,
@@ -100,11 +127,19 @@ pub struct LineShared {
     /// Probouzeni hlavniho vlakna (zprava, pozadavek, konec).
     main: Arc<dyn Notify>,
     pub st: Mutex<LineState>,
+    pub vt: Mutex<VtShared>,
 }
 
 impl LineShared {
     pub fn new(main: Arc<dyn Notify>, wake: Option<Arc<dyn Notify>>) -> Arc<Self> {
-        Arc::new(Self { cancel: AtomicBool::new(false), detached: AtomicBool::new(false), wake, main, st: Mutex::new(LineState::default()) })
+        Arc::new(Self {
+            cancel: AtomicBool::new(false),
+            detached: AtomicBool::new(false),
+            wake,
+            main,
+            st: Mutex::new(LineState::default()),
+            vt: Mutex::new(VtShared::default()),
+        })
     }
 
     /// Ctrl+C (nebo `kill`, konec relace).
@@ -153,6 +188,9 @@ struct LineHost {
     items: usize,
     bars: Vec<(u32, usize)>,
 }
+
+/// Nad tolik zprav ve fronte pro okno vlakno radku necte vystup programu.
+const OUTBOX_HIGH: usize = 64;
 
 impl LineHost {
     fn send(&mut self, m: ServerMsg) {
@@ -248,6 +286,11 @@ const STDIN_PROMPT_NS: i64 = 300_000_000;
 
 impl LineHost {
     /// Obsluha beziciho programu az do jeho konce (viz `crate::program`).
+    ///
+    /// Vystup jde vzdy i do emulatoru terminalu (`crate::emu`): kdyz
+    /// program vypne kanonicky rezim, zapne alternativni obrazovku nebo to
+    /// vynuti manifest, blok se prepne na surovy terminal (`VtStart`,
+    /// zmenene useky `VtCells`, pro okno VT bajty `VtRaw`).
     fn drive(&mut self, mut p: Box<dyn crate::program::Running>, name: &str, input: Value) -> Result<Value, ShError> {
         // Vstup z roury, jinak interaktivni: textova vyzva behem behu, ale
         // az po `STDIN_PROMPT_NS` (rychle programy ji neukazou vubec) nebo
@@ -263,6 +306,11 @@ impl LineHost {
             p.write_stdin(&data);
             p.close_stdin();
         }
+        let mut size = self.sh.vt.lock().size;
+        p.resize(size.0, size.1);
+        let mut emu = crate::emu::Emu::new(size.0, size.1);
+        let mut vt_on = false;
+        let mut cursor_sent: Option<(u16, u16, bool, bool)> = None;
         let mut bufs = [Vec::new(), Vec::new()];
         let mut killed = false;
         // Zobrazena vyzva vstupu programu: skryta? (`None` = zadna)
@@ -275,10 +323,96 @@ impl LineHost {
                 killed = true;
             }
             p.poll_control();
-            for o in p.output() {
-                let i = o.stderr as usize;
-                for line in crate::program::lines(&mut bufs[i], &o.data) {
-                    self.out_line(o.stderr, line);
+            let mut raw = Vec::new();
+            // Zpetny tlak: okno nestiha -> vystup programu ted necist (jeho
+            // stdout se zaplni a program pocka), fronta relace neroste.
+            let backlog = self.sh.st.lock().outbox.len();
+            let out = if backlog < OUTBOX_HIGH { p.output() } else { Vec::new() };
+            let onlcr = p.onlcr();
+            for o in out {
+                let data = if onlcr { crate::emu::onlcr(&o.data) } else { alloc::borrow::Cow::Borrowed(&o.data[..]) };
+                emu.feed(&data);
+                if vt_on {
+                    raw.extend_from_slice(&data);
+                } else {
+                    let i = o.stderr as usize;
+                    for line in crate::program::lines(&mut bufs[i], &o.data) {
+                        self.out_line(o.stderr, line);
+                    }
+                }
+            }
+            let replies = emu.take_replies();
+            if !replies.is_empty() {
+                p.write_stdin(&replies);
+            }
+            // Prepnuti rezimu.
+            let want = !p.canonical() || emu.modes().alt_screen || p.vt_forced();
+            let (new_size, snapshot) = {
+                let mut v = self.sh.vt.lock();
+                (v.size, core::mem::take(&mut v.snapshot))
+            };
+            if new_size != size {
+                size = new_size;
+                emu.resize(size.0, size.1);
+                p.resize(size.0, size.1);
+                if vt_on {
+                    self.vt_start(&mut emu, size);
+                    cursor_sent = None;
+                }
+            }
+            if want && !vt_on {
+                vt_on = true;
+                for (i, b) in bufs.iter_mut().enumerate() {
+                    if !b.is_empty() {
+                        let line = String::from_utf8_lossy(b).into_owned();
+                        b.clear();
+                        self.out_line(i == 1, line);
+                    }
+                }
+                if shown.take().is_some() {
+                    self.sh.st.lock().prompt = None;
+                }
+                self.vt_start(&mut emu, size);
+                cursor_sent = None;
+                raw.clear();
+            } else if !want && vt_on {
+                vt_on = false;
+                self.send(ServerMsg::VtEnd { session: self.session, block: self.block });
+            } else if vt_on && snapshot {
+                self.vt_start(&mut emu, size);
+                cursor_sent = None;
+                raw.clear();
+            }
+            if vt_on {
+                self.vt_frame(&mut emu, &mut cursor_sent, raw);
+                // Vstup okna jen v surovem terminalu (pred nim ho okno
+                // posila jako radky vyzvy); prijaty driv ceka.
+                let input = core::mem::take(&mut self.sh.vt.lock().input);
+                for ev in input {
+                    let m = emu.modes();
+                    let bytes = match ev {
+                        crate::fg::VtIn::Key(crate::ui::Key::Ctrl('c')) if p.isig() => {
+                            if !killed {
+                                p.kill();
+                                killed = true;
+                            }
+                            continue;
+                        }
+                        crate::fg::VtIn::Key(k) => crate::emu::input::key(&k, &m),
+                        crate::fg::VtIn::Mouse(e) => crate::emu::input::mouse(e, &m),
+                        crate::fg::VtIn::Paste(t) => crate::emu::input::paste(&t, &m),
+                        crate::fg::VtIn::Raw(b) => {
+                            if p.isig() && b.contains(&0x03) && !killed {
+                                p.kill();
+                                killed = true;
+                                continue;
+                            }
+                            b
+                        }
+                    };
+                    if !bytes.is_empty() {
+                        p.write_stdin(&bytes);
+                    }
                 }
             }
             // Systemova vyzva ma prednost (vstup programu ceka pod ni).
@@ -312,7 +446,7 @@ impl LineHost {
                     self.sh.st.lock().prompt = None;
                     system = None;
                 }
-            } else if interactive {
+            } else if interactive && !vt_on {
                 let secret = !p.echo();
                 let due = prompt_at.is_none_or(|at| secret || (self.clock.now)().is_none_or(|t| t >= at));
                 if due && shown != Some(secret) {
@@ -346,6 +480,11 @@ impl LineHost {
             }
             self.nap(20_000_000);
         };
+        if vt_on {
+            // Zbytek vystupu (posledni snimek) a konec suroveho terminalu.
+            self.vt_frame(&mut emu, &mut cursor_sent, Vec::new());
+            self.send(ServerMsg::VtEnd { session: self.session, block: self.block });
+        }
         if shown.is_some() || system.is_some() {
             self.sh.st.lock().prompt = None;
         }
@@ -363,6 +502,50 @@ impl LineHost {
             return Err(ShError::new(code::EXIT, alloc::format!("{name} skončil s kódem {code}")));
         }
         Ok(Value::Nothing)
+    }
+
+    /// Zacatek (nebo znovu cela obrazovka) suroveho terminalu: rozmer,
+    /// vsechny bunky, pro okno VT obrazovka jako sekvence.
+    fn vt_start(&mut self, emu: &mut crate::emu::Emu, size: (u16, u16)) {
+        self.send(ServerMsg::VtStart { session: self.session, block: self.block, cols: size.0, rows: size.1 });
+        let spans = emu.snapshot();
+        self.vt_cells(emu, spans);
+        self.send(ServerMsg::VtRaw { session: self.session, block: self.block, data: emu.ansi() });
+    }
+
+    /// Zmeny od posledniho snimku: useky bunek (okno GUI) a bajty programu
+    /// (okno VT); hlavni vlakno posle oknu jen to, co umi.
+    fn vt_frame(&mut self, emu: &mut crate::emu::Emu, sent: &mut Option<(u16, u16, bool, bool)>, raw: Vec<u8>) {
+        let spans = emu.take_changes();
+        let m = emu.modes();
+        let (r, c) = emu.cursor();
+        let now = (r, c, m.cursor_visible, m.mouse != crate::emu::Mouse::Off);
+        if !spans.is_empty() || *sent != Some(now) {
+            *sent = Some(now);
+            self.vt_cells(emu, spans);
+        }
+        for chunk in raw.chunks(32 * 1024) {
+            self.send(ServerMsg::VtRaw { session: self.session, block: self.block, data: chunk.to_vec() });
+        }
+    }
+
+    /// Useky po davkach (zprava kanalu ma limit; 200x60 = vic zprav).
+    fn vt_cells(&mut self, emu: &crate::emu::Emu, spans: Vec<crate::emu::Span>) {
+        let m = emu.modes();
+        let cursor = emu.cursor();
+        let mouse = m.mouse != crate::emu::Mouse::Off;
+        let mut batch: Vec<crate::emu::Span> = Vec::new();
+        let mut cells = 0;
+        for s in spans {
+            if cells + s.cells.len() > 1000 && !batch.is_empty() {
+                let b = core::mem::take(&mut batch);
+                self.send(ServerMsg::VtCells { session: self.session, block: self.block, spans: b, cursor, cursor_visible: m.cursor_visible, mouse });
+                cells = 0;
+            }
+            cells += s.cells.len();
+            batch.push(s);
+        }
+        self.send(ServerMsg::VtCells { session: self.session, block: self.block, spans: batch, cursor, cursor_visible: m.cursor_visible, mouse });
     }
 
     /// Radek vystupu programu: stdout jako text, stderr jako poznamka.

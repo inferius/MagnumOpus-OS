@@ -161,6 +161,8 @@ fn in_session(s: &Startup, session: u64, name: &str, own_line: &str) -> TestResu
         check!(back == data, format!("scp obsah: {} B tam, {} B zpet", data.len(), back.len()));
         let r = run(s, &w, id, "\"ls\\nrm scp-cil.bin\\n\" | sftp 127.0.0.1", &[], false)?;
         check!(r.ok && r.texts().iter().any(|t| t.starts_with("scp-cil.bin")), format!("sftp: {:?}", r.texts()));
+        // Interaktivni ssh se surovym terminalem a mereni vypisu.
+        super::ssh_vt::interactive(s, &w, id)?;
         // Program jmenem ssh v /system/bin: jmeno si nevezme (INITFS_ONLY),
         // pobezi systemovy klient.
         let sys = super::devices().and_then(|d| d.fs.as_ref()).ok_or("FS nebezi")?;

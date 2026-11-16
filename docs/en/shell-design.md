@@ -1040,6 +1040,94 @@ together with GUI 6c.
 | keyboard input | done: the console gets the focus from `inputd` (the test in init types with synthetic input) |
 | drawing into the framebuffer | done: `user/console`, framebuffer from the kernel (`kind::FRAMEBUFFER`, `FB_CONTROL`); the QEMU test types `echo ahoj` and checks the screen; starting the console outside tests belongs in the supervisor |
 | starting programs with their own fsd session | done: init's exec service, programs by name through launchd, network by manifest, stdio and Ctrl+C (`user/init/src/tests/exec.rs`); permission mapping `term::perm` (also from clones for `preview`) |
+| raw terminal for programs | done: emulator in the session, cells for the GUI window, bytes for sshd, keys, mouse, size, manifest `terminal = "vt"`, interactive `ssh` (`user/init/src/tests/exec_vt.rs`, `ssh_vt.rs`) |
+
+### Raw terminal for programs
+
+A program started from the shell (exec service, [above](#integration-status))
+runs in a block line by line. Full-screen programs (an editor, `less`,
+`top`, a server shell over `ssh`) need a VT terminal: cursor, colors, the
+alternate screen, keys as soon as they are pressed. So a block can switch to
+a **raw terminal** **[verified in QEMU]**.
+
+<figure class="diagram">
+<svg viewBox="0 0 760 250" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Raw terminal">
+<defs><marker id="vt1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="arrow" d="M0,0 L10,5 L0,10 z"/></marker></defs>
+<rect class="box" x="10" y="90" width="140" height="60" rx="6"/><text class="t b" x="80" y="114" text-anchor="middle">program</text><text class="m" x="80" y="133" text-anchor="middle">stdout, tty (ICANON)</text>
+<path class="ln" d="M150 120 L238 120" marker-end="url(#vt1)"/>
+<text class="m" x="156" y="110">bytes</text>
+<rect class="acc" x="240" y="70" width="200" height="100" rx="6"/><text class="t b" x="340" y="94" text-anchor="middle">shsess: line thread</text><text class="m" x="340" y="114" text-anchor="middle">emulator (grid, changes)</text><text class="m" x="340" y="132" text-anchor="middle">switching, key encoding</text><text class="m" x="340" y="150" text-anchor="middle">back-pressure</text>
+<path class="ln" d="M440 95 L558 50" marker-end="url(#vt1)"/>
+<text class="m" x="455" y="58">VtCells (changed spans)</text>
+<path class="ln" d="M440 145 L558 190" marker-end="url(#vt1)"/>
+<text class="m" x="455" y="196">VtRaw (bytes)</text>
+<rect class="box" x="560" y="20" width="190" height="56" rx="6"/><text class="t b" x="655" y="43" text-anchor="middle">GUI window</text><text class="m" x="655" y="62" text-anchor="middle">draws the grid, mouse, paste</text>
+<rect class="box" x="560" y="165" width="190" height="56" rx="6"/><text class="t b" x="655" y="188" text-anchor="middle">sshd (VT window)</text><text class="m" x="655" y="207" text-anchor="middle">bytes to the SSH client</text>
+<path class="ln dash" d="M560 60 L442 105" marker-end="url(#vt1)"/>
+<path class="ln dash" d="M560 180 L442 140" marker-end="url(#vt1)"/>
+<text class="m" x="10" y="240">Dashed: input. GUI window sends typed keys and mouse, VT window bytes; the session writes them to stdin by the program's mode.</text>
+</svg>
+<figcaption>The emulator runs in the session; a window gets cells or bytes depending on what it can do.</figcaption>
+</figure>
+
+- **The emulator lives in the session** (`libs/term/src/emu/`, the `vte`
+  parser, an xterm subset: 256 colors and truecolor, alternate screen
+  1049, cursor movement, scroll regions, line insert and delete, bracketed
+  paste, mouse reporting 1000/1002/1003 in SGR 1006 encoding). Program
+  output always goes to the emulator, so switching in the middle of a run
+  loses nothing.
+- **When the block switches:** the program turns canonical mode off
+  (`ICANON` via `ttyproto`), turns the alternate screen on, or the
+  manifest asks for it (`[app] terminal = "vt"`, for programs that do not
+  turn the alternate screen on right away). Back when both end, at the
+  latest when the program ends. Partial output lines are written into the
+  block before the switch.
+- **A GUI window** gets only changed cells: the emulator marks changed
+  rows and the session sends spans (`VtCells`, at most about 1000 cells
+  per message so that 200x60 fits into channel messages) with the cursor
+  position. The whole screen is sent only on the switch, a resize and when
+  another window attaches.
+- **A VT window** (sshd, `Hello` with the `VT_RAW` flag) gets the
+  program's bytes unchanged (`VtRaw`) and the client's terminal draws
+  them; a window attaching mid-run gets the screen as sequences
+  (`Emu::ansi`).
+- **Input:** a GUI window sends typed keys, mouse and pasted text; the
+  session encodes them by the program's mode (cursor keys, bracketed paste,
+  mouse only when the program enabled it). A VT window sends bytes. Ctrl+C
+  with `ISIG` ends the program, in raw mode it is byte 0x03. The text input
+  prompt is not shown in a raw terminal.
+- **Size** = the window size (`Hello`, `Resize`); the program reads it with
+  `GET_SIZE` and a change is signalled by the event from `WATCH_SIZE`
+  (`SIGWINCH`).
+- **Back-pressure:** when the window cannot keep up (more than 64 messages
+  queued in the session), the line thread does not read program output;
+  sshd does not read session messages until 256 KiB went to the client. Fast
+  output delays the program and memory does not grow.
+
+**Interactive `ssh`** (no command, with a terminal) requests a PTY of the
+window size, puts its terminal into raw mode and passes bytes both ways; it
+sends size changes to the server (`window-change`). That switches the block
+to a raw terminal with the whole server shell in it **[verified in QEMU]**
+(our sshd over loopback).
+
+**Accessibility** **[designed]**: a screen reader gets the grid content as
+text by rows (`VtView::row_text` exists, the window does not put it into the
+accessibility tree yet).
+
+**Measurements** (QEMU TCG on a Windows host, x86_64, debug, revision
+`REVHASH`, 4 cores):
+
+| Output (100 B per line) | 80x24 | 200x60 |
+|---|---|---|
+| locally in a raw terminal, 20,000 lines (`REVHASH`) | 656 ms; 7 `VtCells` messages, 3,153 cells | 958 ms; 20 messages, 18,195 cells |
+| over `ssh`, server shell line by line, 3,000 lines (`REVHASH`) | 404 ms; 7 messages, 1,888 cells | 451 ms; 25 messages, 20,193 cells |
+| over `ssh`, raw terminal on the server, 3,000 lines (`REVHASH`) | 937 ms; 12 messages, 6,096 cells | 1,022 ms; 26 messages, 19,688 cells |
+
+The window gets only changes since the last frame: 20,000 lines in an 80x24
+window are 1.6 million printed cells, about 3 thousand are sent. Before the
+window drawing fix (a frame at the bottom draws only two screens of
+history, not 2000 lines) output over `ssh` in line mode ran at about 10
+lines per second.
 
 ### Large files: the "file" value
 

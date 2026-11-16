@@ -75,7 +75,7 @@ pub fn ai_command(s: &Startup) -> TestResult {
     if let Some((reply, hs)) = store.handle(msg, m.handles) {
         reg.write(&reply.encode(), hs).map_err(|e| fail("registr", e))?;
     }
-    send(&w, ClientMsg::Hello { version: term::proto::VERSION, cols: 80, rows: 25 })?;
+    send(&w, ClientMsg::Hello { version: term::proto::VERSION, cols: 80, rows: 25, flags: 0 })?;
     check!(matches!(recv(&w)?, ServerMsg::Welcome { .. }), "Welcome");
     send(&w, ClientMsg::Attach { session: 0 })?;
     let id = match recv(&w)? {

@@ -10,7 +10,11 @@ na 22, žádné spojení ven) a `sshd-conn` (proces na spojení ve vlastním job
   přihlášení (`LOGIN_GRACE`), předávání žádostí accountd a vyzvednutí
   relace lístkem u initu.
 - `src/conn.rs` - spojení: `libs/ssh` server, terminál přes okno `termd`,
-  exec, SFTP nad relací FS účtu (`AccountFs`).
+  exec, SFTP nad relací FS účtu (`AccountFs`). Okno je terminál VT
+  (`App::vt_raw`): surový terminál programu jde klientovi beze změny
+  (`take_vt_bytes`) a vstup klienta programu (`vt_raw_input`); po jeho
+  konci znovu alternativní obrazovka a celé překreslení. `window-change`
+  = `App::resize`.
 - `src/proto.rs` - zprávy `sshd` <-> `sshd-conn` (`Req::Probe/Auth/Claim`).
 
 ## Invarianty
@@ -20,6 +24,8 @@ na 22, žádné spojení ven) a `sshd-conn` (proces na spojení ve vlastním job
   FS účtu (žádný kompozitor, `ELEVATE`).
 - Limit paměti v manifestu pokrývá všechna spojení
   (`MAX_CONNS` x `CONN_MEMORY` + vlastní).
+- Nad `OUT_HIGH` neodeslaných bajtů kanálu se zprávy termd nečtou (pomalý
+  klient brzdí relaci, paměť spojení neroste).
 
 ## Testy
 

@@ -52,11 +52,14 @@ pub struct Broker {
     nonce: u64,
     /// Kolik bloku si relace pamatuje (stejne jako `Service::keep_blocks`).
     pub keep_blocks: u32,
+    /// Posledni `Hello` okna (velikost a schopnosti): relace ho dostane pri
+    /// pripojeni (surovy terminal programu).
+    hello: Option<ClientMsg>,
 }
 
 impl Broker {
     pub fn new(nonce: u64) -> Self {
-        Self { routes: Vec::new(), next_id: 1, nonce, keep_blocks: 200 }
+        Self { routes: Vec::new(), next_id: 1, nonce, keep_blocks: 200, hello: None }
     }
 
     fn route(&mut self, id: u64) -> Option<&mut Route> {
@@ -84,19 +87,37 @@ impl Broker {
     /// Zprava od okna.
     pub fn from_window(&mut self, m: ClientMsg) -> Vec<Out> {
         match m {
-            ClientMsg::Hello { .. } => alloc::vec![Out::Window(ServerMsg::Welcome { version: VERSION })],
+            ClientMsg::Hello { .. } => {
+                self.hello = Some(m);
+                alloc::vec![Out::Window(ServerMsg::Welcome { version: VERSION })]
+            }
             ClientMsg::Attach { session: 0 } => {
                 let id = self.next_id;
                 self.next_id += 1;
                 let tag = format!("{:x}-{id}", self.nonce);
                 self.routes.push(Route { id, tag: tag.clone(), cwd: String::new(), blocks: 0, attached: true });
-                alloc::vec![Out::Spawn { session: id, tag }, Out::Session(id, ClientMsg::Attach { session: id })]
+                let mut out = alloc::vec![Out::Spawn { session: id, tag }];
+                out.extend(self.hello.clone().map(|h| Out::Session(id, h)));
+                out.push(Out::Session(id, ClientMsg::Attach { session: id }));
+                out
             }
             ClientMsg::Attach { session } | ClientMsg::AttachRecent { session } => {
                 let Some(r) = self.route(session) else { return Self::unknown(session) };
                 r.attached = true;
                 r.blocks = 0;
-                alloc::vec![Out::Session(session, m)]
+                let mut out: Vec<Out> = self.hello.clone().map(|h| Out::Session(session, h)).into_iter().collect();
+                out.push(Out::Session(session, m));
+                out
+            }
+            ClientMsg::Resize { session, cols, rows } => {
+                if let Some(ClientMsg::Hello { cols: c, rows: r, .. }) = &mut self.hello {
+                    *c = cols;
+                    *r = rows;
+                }
+                self.route_to(session, m)
+            }
+            ClientMsg::Key { session, .. } | ClientMsg::Mouse { session, .. } | ClientMsg::Paste { session, .. } | ClientMsg::RawInput { session, .. } => {
+                self.route_to(session, m)
             }
             ClientMsg::Detach { session } => {
                 if let Some(r) = self.route(session) {
@@ -124,6 +145,10 @@ impl Broker {
     /// Zprava od relace `id`: zapsat si stav a predat oknu.
     pub fn from_session(&mut self, id: u64, m: ServerMsg) -> Option<ServerMsg> {
         let keep = self.keep_blocks;
+        // Odpoved relace na preposlane `Hello`: okno uz `Welcome` ma.
+        if matches!(m, ServerMsg::Welcome { .. }) {
+            return None;
+        }
         let r = self.route(id)?;
         match &m {
             ServerMsg::Attached { cwd, blocks, .. } => {

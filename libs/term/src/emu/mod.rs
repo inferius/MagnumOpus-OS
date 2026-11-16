@@ -16,6 +16,21 @@ use alloc::vec::Vec;
 
 pub use grid::{Cell, Color, Grid, attr};
 
+/// `ONLCR`: LF -> CR LF (terminal v kanonickem rezimu; surovy ho vypne).
+pub fn onlcr(data: &[u8]) -> alloc::borrow::Cow<'_, [u8]> {
+    if !data.contains(&0x0a) {
+        return alloc::borrow::Cow::Borrowed(data);
+    }
+    let mut out = Vec::with_capacity(data.len() + 16);
+    for &b in data {
+        if b == 0x0a {
+            out.push(0x0d);
+        }
+        out.push(b);
+    }
+    alloc::borrow::Cow::Owned(out)
+}
+
 /// Hlaseni mysi (xterm).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Mouse {
@@ -489,6 +504,57 @@ impl Emu {
             was[first..=last].copy_from_slice(&now[first..=last]);
         }
         out
+    }
+
+    /// Cela obrazovka jako sekvence VT (okno VT pripojene uprostred behu:
+    /// smazat, radky s barvami, kurzor, rezimy mysi a kurzoru).
+    pub fn ansi(&self) -> Vec<u8> {
+        use alloc::string::String;
+        let g = self.grid();
+        let mut s = String::from("\x1b[0m\x1b[H\x1b[2J");
+        let color = |c: Color, fg: bool| -> String {
+            match c {
+                Color::Default => String::from(if fg { "39" } else { "49" }),
+                Color::Idx(i) => alloc::format!("{};5;{i}", if fg { 38 } else { 48 }),
+                Color::Rgb(r, gg, b) => alloc::format!("{};2;{r};{gg};{b}", if fg { 38 } else { 48 }),
+            }
+        };
+        for r in 0..g.rows {
+            s.push_str(&alloc::format!("\x1b[{};1H", r + 1));
+            let mut last: Option<(Color, Color, u8)> = None;
+            for c in g.row(r) {
+                let k = (c.fg, c.bg, c.attrs);
+                if last != Some(k) {
+                    s.push_str(&alloc::format!("\x1b[0;{};{}", color(c.fg, true), color(c.bg, false)));
+                    for (bit, code) in [(attr::BOLD, 1), (attr::DIM, 2), (attr::ITALIC, 3), (attr::UNDERLINE, 4), (attr::INVERSE, 7), (attr::HIDDEN, 8), (attr::STRIKE, 9)] {
+                        if c.attrs & bit != 0 {
+                            s.push_str(&alloc::format!(";{code}"));
+                        }
+                    }
+                    s.push('m');
+                    last = Some(k);
+                }
+                s.push(c.ch);
+            }
+        }
+        let m = self.st.modes;
+        s.push_str(&alloc::format!("\x1b[0m\x1b[{};{}H", self.st.row + 1, self.st.col + 1));
+        s.push_str(if m.cursor_visible { "\x1b[?25h" } else { "\x1b[?25l" });
+        s.push_str(if m.app_cursor { "\x1b[?1h" } else { "\x1b[?1l" });
+        let mouse = match m.mouse {
+            Mouse::Off => "\x1b[?1000l",
+            Mouse::Click => "\x1b[?1000h",
+            Mouse::Drag => "\x1b[?1002h",
+            Mouse::Any => "\x1b[?1003h",
+        };
+        s.push_str(mouse);
+        if m.mouse_sgr {
+            s.push_str("\x1b[?1006h");
+        }
+        if m.bracketed_paste {
+            s.push_str("\x1b[?2004h");
+        }
+        s.into_bytes()
     }
 
     /// Cela obrazovka znovu (nove pripojene okno).

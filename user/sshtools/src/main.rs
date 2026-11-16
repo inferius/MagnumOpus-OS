@@ -9,6 +9,7 @@
 
 #![feature(magnumopus_runtime, rustc_private)]
 
+mod interactive;
 mod session;
 mod transfer;
 
@@ -74,7 +75,13 @@ fn ssh(args: &[String]) -> i32 {
             return 2;
         }
     };
-    // Bez prikazu shell serveru po radcich (surovy terminal zatim neni).
+    // Bez prikazu s terminalem: shell serveru s PTY (surovy terminal);
+    // bez terminalu (roura) shell po radcich.
+    if cmd.is_empty()
+        && let Some((mode, size)) = interactive::terminal()
+    {
+        return interactive::run(&t, mode, size);
+    }
     let req = if cmd.is_empty() { Request::Shell { pty: None } } else { Request::Exec(cmd.join(" ")) };
     let mut s = match Sess::open(&t, req) {
         Ok(s) => s,

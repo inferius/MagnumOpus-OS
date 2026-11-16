@@ -224,7 +224,7 @@ pub(super) fn start_termd_fs(s: &Startup, reg: &mut Reg, own: fsproto::FsClient,
     reg.chan = Some(here);
     reg.pump(true)?;
     let w = Window { chan };
-    w.send(ClientMsg::Hello { version: term::proto::VERSION, cols: 80, rows: 25 })?;
+    w.send(ClientMsg::Hello { version: term::proto::VERSION, cols: 80, rows: 25, flags: 0 })?;
     if !matches!(w.recv()?, ServerMsg::Welcome { .. }) {
         return Err("termd neposlal Welcome".into());
     }

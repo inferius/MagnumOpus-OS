@@ -73,7 +73,7 @@ fn serve(session: u64, ch: Channel) {
             Err(e) => Err((e, String::from("neplatny pozadavek"))),
         };
         let _ = match r {
-            Ok(proc_handles) => back.write(&reply(Ok(())), proc_handles),
+            Ok((proc_handles, flags)) => back.write(&reply(Ok(flags)), proc_handles),
             Err((e, msg)) => back.write(&reply(Err((e, &msg))), Vec::new()),
         };
     }
@@ -87,7 +87,7 @@ fn err(e: Error, msg: impl Into<String>) -> Fail {
 }
 
 /// Spusti program; vraci handly pro shell `[proces, kanal k potomkovi]`.
-fn run(session: u64, req: &Exec, stdio: Vec<Handle>, tty: Option<Handle>, prompt: Option<Channel>, launchd: &mut Option<Channel>) -> core::result::Result<Vec<Handle>, Fail> {
+fn run(session: u64, req: &Exec, stdio: Vec<Handle>, tty: Option<Handle>, prompt: Option<Channel>, launchd: &mut Option<Channel>) -> core::result::Result<(Vec<Handle>, u8), Fail> {
     let program = req.program.as_str();
     // v1: jen programy systemu z registru launchd (initfs, /system/bin).
     if !is_bare_name(program) {
@@ -142,9 +142,10 @@ fn run(session: u64, req: &Exec, stdio: Vec<Handle>, tty: Option<Handle>, prompt
     *launchd = Some(ch);
     let (_, r) = parse_reply(&m.data).map_err(|e| err(e, "odpoved spousteci sluzby"))?;
     match r {
-        Ok(_) => {
+        Ok(data) => {
             println!("init: exec {program} v relaci {session} (uzivatel {uid})");
-            Ok(m.handles)
+            // Priznaky z manifestu (surovy terminal) jdou shellu dal.
+            Ok((m.handles, data.first().copied().unwrap_or(0)))
         }
         Err((e, msg)) => Err((e, if msg.is_empty() { alloc::format!("{program}: {e}") } else { msg })),
     }

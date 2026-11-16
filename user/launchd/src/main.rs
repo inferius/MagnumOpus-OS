@@ -83,7 +83,7 @@ impl Launchd {
         };
         match code {
             op::LAUNCH => match launch::launch(self, &mut r, handles) {
-                Ok(hs) => (reply(id, Ok(&[])), hs),
+                Ok((hs, data)) => (reply(id, Ok(&data)), hs),
                 Err((e, msg)) => (reply(id, Err((e, &msg))), Vec::new()),
             },
             op::LOOKUP => match r.str().map_err(|e| (e, alloc::string::String::from("neplatna zprava"))).and_then(|p| launch::lookup(self, &p)) {

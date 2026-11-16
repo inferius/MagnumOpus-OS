@@ -115,7 +115,9 @@ fn exec_roundtrip() {
     assert_eq!(Exec::decode(&[9, 0, 0, 0]), Err(Error::NotSupported));
     let many = Exec { args: vec![String::new(); crate::exec::MAX_ARGS + 1], ..e.clone() };
     assert_eq!(many.encode(), Err(Error::InvalidArgs));
-    assert_eq!(exec_reply_parse(&exec_reply(Ok(()))).unwrap(), Ok(()));
+    assert_eq!(exec_reply_parse(&exec_reply(Ok(0))).unwrap(), Ok(0));
+    let vt = crate::launched::TERMINAL_VT;
+    assert_eq!(exec_reply_parse(&exec_reply(Ok(vt))).unwrap(), Ok(vt));
     assert_eq!(exec_reply_parse(&exec_reply(Err((Error::NotFound, "ping: neni")))).unwrap(), Err((Error::NotFound, String::from("ping: neni"))));
 }
 

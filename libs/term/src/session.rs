@@ -8,6 +8,7 @@
 //! se bezpecne odmitne.
 
 mod line;
+mod vt;
 
 use alloc::boxed::Box;
 use alloc::string::String;
@@ -325,6 +326,8 @@ pub struct Service {
     /// Radky bezi ve vlaknech (Ctrl+Z, `&` na pozadi); zapina proces
     /// relace. Bez toho (testy) radek bezi v hlavnim vlakne.
     pub line_threads: bool,
+    /// Velikost a schopnosti okna (surovy terminal programu, `vt.rs`).
+    pub window: vt::WindowVt,
 }
 
 /// Zvyrazneni jako zprava protokolu.
@@ -807,6 +810,7 @@ impl Service {
             fixed: None,
             board: Board::default(),
             line_threads: false,
+            window: vt::WindowVt::default(),
         }
     }
 
@@ -954,7 +958,13 @@ impl Service {
 
     fn handle_one(&mut self, msg: ClientMsg, link: &mut dyn Link, fs: &mut dyn Fs, env: &mut dyn Env) {
         match msg {
-            ClientMsg::Hello { .. } => link.send(&ServerMsg::Welcome { version: VERSION }),
+            ClientMsg::Hello { cols, rows, flags, .. } => {
+                self.vt_hello(cols, rows, flags);
+                link.send(&ServerMsg::Welcome { version: VERSION })
+            }
+            ref m @ (ClientMsg::Resize { .. } | ClientMsg::Key { .. } | ClientMsg::Mouse { .. } | ClientMsg::Paste { .. } | ClientMsg::RawInput { .. }) => {
+                self.vt_msg(m);
+            }
             ClientMsg::Attach { session } | ClientMsg::AttachRecent { session } => {
                 let recent = matches!(msg, ClientMsg::AttachRecent { .. });
                 let first = self.fixed.is_some_and(|f| f == session) && self.sessions.is_empty();
@@ -981,6 +991,7 @@ impl Service {
                 for chunk in s.blocks[..split].rchunks(REPLAY_BATCH) {
                     chunk.iter().for_each(|b| replay_block(link, id, b));
                 }
+                self.vt_attached(id);
             }
             ClientMsg::Detach { session } => {
                 if let Some(i) = self.session_index(session) {

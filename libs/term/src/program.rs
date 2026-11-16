@@ -92,6 +92,26 @@ pub trait Running: Send {
     }
     /// Odpoved na systemovou vyzvu (jde primo sluzbe uctu, ne programu).
     fn answer_system(&mut self, _id: u32, _ok: bool, _text: String) {}
+    /// Kanonicky rezim terminalu (`ICANON`)? `false` = program cte klavesy
+    /// samy (surovy terminal).
+    fn canonical(&self) -> bool {
+        true
+    }
+    /// Ctrl+C ukonci program (`ISIG`)? Jinak jde programu jako bajt 0x03.
+    fn isig(&self) -> bool {
+        true
+    }
+    /// Prevod LF na CR LF na vystupu (`OPOST` + `ONLCR`; surovy rezim
+    /// ho vypina).
+    fn onlcr(&self) -> bool {
+        true
+    }
+    /// Manifest vynucuje surovy terminal (`[app] terminal = "vt"`).
+    fn vt_forced(&self) -> bool {
+        false
+    }
+    /// Nova velikost terminalu programu (`ttyproto`, udalost zmeny).
+    fn resize(&mut self, _cols: u16, _rows: u16) {}
 }
 
 /// Stitek systemove vyzvy sluzby uctu (odznak v okne).

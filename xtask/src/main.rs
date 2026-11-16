@@ -1034,6 +1034,7 @@ const INITFS_FILES: &[(&str, &str)] = &[
     ("ntpd.manifest.toml", "user/ntpd/ntpd.manifest.toml"),
     ("sshd.manifest.toml", "user/sshd/sshd.manifest.toml"),
     ("std-exec.manifest.toml", "user/std-exec/std-exec.manifest.toml"),
+    ("std-exec-vt.manifest.toml", "user/std-exec/std-exec-vt.manifest.toml"),
     ("ping.manifest.toml", "user/nettools/ping.manifest.toml"),
     ("nc.manifest.toml", "user/nettools/nc.manifest.toml"),
     ("resolve.manifest.toml", "user/nettools/resolve.manifest.toml"),
