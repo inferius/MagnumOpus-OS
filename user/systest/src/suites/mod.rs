@@ -5,6 +5,7 @@
 mod basic;
 mod fences;
 mod fs;
+mod fs_data;
 mod fs_datasets;
 mod fs_hist;
 mod fs_links;
@@ -59,6 +60,7 @@ const SUITES: &[(&str, &[Test])] = &[
     ("souborovy system", fs::TESTS),
     ("souborovy system", fs_links::TESTS),
     ("historie FS", fs_hist::TESTS),
+    ("data FS", fs_data::TESTS),
 ];
 
 /// Pusti vsechny testy sady `suite`; `None` = systest ji nema.

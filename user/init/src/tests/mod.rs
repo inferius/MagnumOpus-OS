@@ -22,7 +22,6 @@ mod download;
 mod notify;
 mod removable;
 pub(crate) mod restore;
-mod fs_data;
 mod fs_perf;
 mod state;
 mod systest;
@@ -146,7 +145,7 @@ const SUITES: &[(&str, Where)] = &[
     // Pri bezne sade jeden start (pocitadlo 1); xtask boottest ji pousti
     // opakovane nad stejnym diskem.
     ("opakovany-start", Where::Init(reboot::TESTS)),
-    ("data FS", Where::Init(fs_data::TESTS)),
+    ("data FS", Where::Systest),
     ("cas", Where::Init(time::TESTS)),
     ("synchronizace casu", Where::Init(clock_sync::TESTS)),
     ("firewall", Where::Init(firewall::TESTS)),
