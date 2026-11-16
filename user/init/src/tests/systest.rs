@@ -3,9 +3,10 @@
 //! (`libs/testctl`). Radky `[ok]` / `[SELHAL]` vypisuje systest sam.
 //!
 //! - Systest dostane vyslovne jen: bootstrap kanal (`testctl`), initfs
-//!   (programy testu), ridici relaci FS (`testctl::tag::FS`), klientsky
-//!   kanal launchd (`testctl::tag::LAUNCH`) a relaci libd jako kazdy
-//!   spoustec (`Options::libd`). Nic "pro jistotu" (zadny root resource,
+//!   (programy testu), ridici relaci FS (`testctl::tag::FS`), relaci site
+//!   jen ke hostiteli slirp (`testctl::tag::NET`) a relaci libd
+//!   jako kazdy spoustec (`Options::libd`); klientske kanaly launchd na
+//!   pozadani (`hook launch`). Nic "pro jistotu" (zadny root resource,
 //!   koren site, kanaly sluzeb).
 //! - Behem sady init ridi supervisor (listky `NARROW`/`RECONNECT`, restart
 //!   sluzeb), pokud systest nerekl `hook hold`, a obsluhuje hacky
@@ -51,10 +52,15 @@ fn spawn(startup: &Startup) -> Result<Systest, Error> {
         // Korenova relace FS pro sady FS (duvod: `testctl::tag::FS`).
         StartHandle::tagged(testctl::tag::FS, fs.connect_control()?.into_channel().into_handle()),
     ];
-    // Kanal launchd (sada procesy); bez launchd systest bezi a sada selze.
-    match crate::launch::client() {
-        Ok(ch) => handles.push(StartHandle::tagged(testctl::tag::LAUNCH, ch.into_handle())),
-        Err(e) => println!("init: systest bez kanalu launchd: {e}"),
+    // Relace site jen ke hostiteli slirp (duvod: `testctl::tag::NET`).
+    if let Some(n) = super::net_service() {
+        use netproto::{Policy, Rule, Target, proto, rights};
+        let host = Target::Net { addr: testkit::nettest::HOST, prefix: 32 };
+        let policy = Policy::only(alloc::vec![Rule::any_port(proto::TCP | proto::UDP, host)]);
+        match n.root.restrict(rights::CLIENT, &policy).map(|s| s.into_channel()) {
+            Ok(Ok(ch)) => handles.push(StartHandle::tagged(testctl::tag::NET, ch.into_handle())),
+            _ => println!("init: systest bez relace site"),
+        }
     }
     // Relace libd jako kazdy spoustec (programy se zavadecem).
     let opts = libos::spawn::Options { libd: true, ..Default::default() };
@@ -83,10 +89,16 @@ pub fn stop() {
     }
 }
 
-/// Odpoved na hacek systestu (`testctl::Hook`).
-fn hook(startup: &Startup, h: Hook, held: &mut bool) -> Request {
+/// Odpoved na hacek systestu (`testctl::Hook`) a handly k ni.
+fn hook(startup: &Startup, h: Hook, held: &mut bool) -> (Request, Vec<libos::Handle>) {
+    if let Hook::Launch = h {
+        return match crate::launch::client() {
+            Ok(ch) => (Request::HookOk(String::new()), alloc::vec![ch.into_handle()]),
+            Err(e) => (Request::HookErr(String::from(e.name())), Vec::new()),
+        };
+    }
     let mut sup = SUPERVISOR.lock();
-    match h {
+    let r = match h {
         Hook::Generation(name) => match sup.generation(&name) {
             Some(g) => Request::HookOk(format!("{g} {}", if sup.is_running(&name) { "running" } else { "stopped" })),
             None => Request::HookOk(String::from("none")),
@@ -109,7 +121,10 @@ fn hook(startup: &Startup, h: Hook, held: &mut bool) -> Request {
             sup.step(startup, Some(time::deadline_after(Duration::from_millis(2))));
             Request::HookOk(String::new())
         }
-    }
+        // Vyrizeno vyse (odpoved s handlem).
+        Hook::Launch => Request::HookErr(String::from("BAD_STATE")),
+    };
+    (r, Vec::new())
 }
 
 /// Pusti sadu v systestu; vraci (proslo, selhalo). Chyba systestu se
@@ -134,8 +149,8 @@ pub fn run(startup: &Startup, suite: &str) -> (u32, u32) {
                 Some(Reply::Done { passed, failed }) => return (passed, failed),
                 Some(Reply::Unknown(_)) => break String::from("systest sadu nema"),
                 Some(Reply::Hook(h)) => {
-                    let r = hook(startup, h, &mut held);
-                    if let Err(e) = s.ch.write(&r.encode(), Vec::new()) {
+                    let (r, hs) = hook(startup, h, &mut held);
+                    if let Err(e) = s.ch.write(&r.encode(), hs) {
                         break format!("odpoved na hacek: {e}");
                     }
                 }

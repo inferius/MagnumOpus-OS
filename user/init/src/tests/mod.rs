@@ -22,6 +22,7 @@ mod download;
 mod notify;
 mod removable;
 pub(crate) mod restore;
+mod cstd_net;
 mod state;
 mod systest;
 mod removable_copy;
@@ -65,13 +66,6 @@ mod recovery;
 mod recovery_kit;
 mod console;
 mod shell;
-mod cports;
-mod cpp;
-mod cstd;
-mod std_app;
-mod std_net;
-mod std_proc;
-mod std_ports;
 mod supervisor;
 mod tasks;
 mod time;
@@ -113,7 +107,7 @@ const SUITES: &[(&str, Where)] = &[
     ("acpi", Where::Init(power::TESTS)),
     ("diagnostika", Where::Init(diag::TESTS)),
     ("souborovy system", Where::Systest),
-    ("std", Where::Init(std_app::TESTS)),
+    ("std", Where::Systest),
     ("ucty", Where::Init(accounts::TESTS)),
     ("vstup", Where::Init(input::TESTS)),
     ("usb", Where::Init(usb::TESTS)),
@@ -129,15 +123,15 @@ const SUITES: &[(&str, Where)] = &[
     ("synchronizace casu", Where::Init(clock_sync::TESTS)),
     ("firewall", Where::Init(firewall::TESTS)),
     ("sit", Where::Init(net::TESTS)),
-    ("std sit", Where::Init(std_net::TESTS)),
-    ("std procesy", Where::Init(std_proc::TESTS)),
+    ("std sit", Where::Systest),
+    ("std procesy", Where::Systest),
     ("wine", Where::Init(wine::TESTS)),
-    ("std porty", Where::Init(std_ports::TESTS)),
-    ("cstd", Where::Init(cstd::TESTS)),
-    ("cstd sit", Where::Init(cstd::NET_TESTS)),
-    ("cstd porty", Where::Init(cports::TESTS)),
-    ("cstd dyn", Where::Init(cports::DYN_TESTS)),
-    ("cpp", Where::Init(cpp::TESTS)),
+    ("std porty", Where::Systest),
+    ("cstd", Where::Systest),
+    ("cstd sit", Where::Init(cstd_net::TESTS)),
+    ("cstd porty", Where::Systest),
+    ("cstd dyn", Where::Systest),
+    ("cpp", Where::Systest),
     ("sit soubeh", Where::Init(net_v2::TESTS)),
     ("sit pripravenost", Where::Init(net_ready::TESTS)),
     ("sit loopback", Where::Init(net_lo::TESTS)),

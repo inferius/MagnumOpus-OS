@@ -141,8 +141,8 @@ fn launchd_jit_gate(s: &Startup) -> TestResult {
 /// volajiciho; vrati kod programu nebo chybu launchd. Supervisor se pri
 /// cekani ridi (launchd muze po restartu libd obnovovat relaci pres
 /// listek, testovaci beh ho jinak neobsluhuje).
-fn launch(_s: &Startup, fs: &FsClient, job: &Job) -> Result<Result<i64, (Error, String)>, String> {
-    let launch = super::devices().and_then(|d| d.launch.as_ref()).ok_or("kanal launchd chybi (testctl::tag::LAUNCH)")?;
+fn launch(s: &Startup, fs: &FsClient, job: &Job) -> Result<Result<i64, (Error, String)>, String> {
+    let launch = crate::ctl::launch(s)?;
     let params = libos::params::Params { cwd: b"/".to_vec(), args: vec![PROGRAM.as_bytes().to_vec()], env: Vec::new(), flags: 0, fds: Vec::new() }
         .encode()
         .map_err(|e| fail("blok parametru", e))?;

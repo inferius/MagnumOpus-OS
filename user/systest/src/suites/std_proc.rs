@@ -43,7 +43,7 @@ fn std_proc(s: &Startup) -> TestResult {
     let session = root
         .restrict(rights::CLIENT, &Policy::only(vec![Rule::port(proto::TCP, target, p.echo)]))
         .map_err(|e| fail("restrict", e))?;
-    let launch = crate::launch::client().map_err(|e| fail("kanal ke launchd", e))?;
+    let launch = crate::ctl::launch(s)?;
     let own_fs = fs.connect().map_err(|e| fail("relace fsd", e))?;
     let env = [format!("ECHO={}", host(p.echo))];
     let env: Vec<&str> = env.iter().map(|e| e.as_str()).collect();

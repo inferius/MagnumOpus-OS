@@ -9,13 +9,17 @@ use libos::{Startup, time};
 use testctl::{Hook, Reply, Request};
 
 fn call(s: &Startup, h: Hook) -> Result<String, String> {
+    call_h(s, h).map(|(t, _)| t)
+}
+
+fn call_h(s: &Startup, h: Hook) -> Result<(String, Vec<libos::Handle>), String> {
     s.bootstrap.write(&Reply::Hook(h).encode(), Vec::new()).map_err(|e| alloc::format!("testctl: {e}"))?;
     let m = s
         .bootstrap
         .read(Some(time::deadline_after(core::time::Duration::from_secs(30))))
         .map_err(|e| alloc::format!("testctl: odpoved na hacek: {e}"))?;
     match Request::decode(&m.data) {
-        Some(Request::HookOk(t)) => Ok(t),
+        Some(Request::HookOk(t)) => Ok((t, m.handles)),
         Some(Request::HookErr(e)) => Err(alloc::format!("init odmitl hacek: {e}")),
         _ => Err(String::from("testctl: neocekavana odpoved na hacek")),
     }
@@ -44,4 +48,10 @@ pub fn hold(s: &Startup) -> Result<(), String> {
 
 pub fn release(s: &Startup) -> Result<(), String> {
     call(s, Hook::Release).map(|_| ())
+}
+
+/// Novy klientsky kanal launchd (kazdy program testu vlastni).
+pub fn launch(s: &Startup) -> Result<libos::Channel, String> {
+    let (_, mut hs) = call_h(s, Hook::Launch)?;
+    hs.pop().map(libos::Channel::from_handle).ok_or_else(|| String::from("testctl: launch bez kanalu"))
 }

@@ -198,21 +198,26 @@ v xtask). Init dál řídí pořadí sad (`SUITES`: `Where::Init` nebo
 v systestu předá testovacím kanálem (`libs/testctl`); systest vypisuje
 řádky `[ok]` / `[SELHAL]` sám ve stejném tvaru **[ověřeno v QEMU]**
 (x86_64 i aarch64: `zaklad`, `pamet`, `ipc`, `ploty`, `joby`,
-`souborovy system`, `historie FS`, `data FS`, `vykon FS`, `procesy`). Pomůcky
-„obnov po sobě“ (`Restore`, `Reap`) sdílí init i systest v `libs/testkit`.
+`souborovy system`, `historie FS`, `data FS`, `vykon FS`, `procesy`, `std`, `std sit`, `std procesy`, `std porty`, `cstd`, `cstd porty`, `cstd dyn`, `cpp`). Pomůcky
+„obnov po sobě“ (`Restore`, `Reap`), spouštění programů se std
+(`stdapp`) a pomocné servery sítě (`nettest`) sdílí init i systest
+v `libs/testkit`.
 
 - **Capability systestu** (předané výslovně, nic „pro jistotu“):
   bootstrap kanál = `testctl`, initfs (programy testů), řídicí relace FS
   (štítek `testctl::tag::FS`: sady FS testují oprávnění `/`, datasety,
-  scrub a historii celého svazku), klientský kanál launchd
-  (`testctl::tag::LAUNCH`) a relace libd jako každý spouštěč. Bez root
+  scrub a historii celého svazku), relace sítě jen s právy klienta
+  a cílem hostitel slirp (`testctl::tag::NET`: sady std/cstd/cpp mluví
+  s pomocnými servery) a relace libd jako každý spouštěč. Bez root
   resource, kořene sítě a kanálů služeb; další přibudou s konkrétní sadou
   a budou tady.
 - **Operace `testctl`**: `run <sada>` → `done <prošlo> <selhalo>` nebo
   `unknown <sada>`, `quit` (řízení běhu, ne služba systému). Háčky do
   stavu initu během sady (důvod u každého v `libs/testctl`):
   `generation <služba>`, `kill <služba>` (jen `KILLABLE`: `libd`),
-  `hold`/`release` (zastavení řízení supervisoru pro test pořadí `ADOPT`).
+  `hold`/`release` (zastavení řízení supervisoru pro test pořadí `ADOPT`),
+  `launch` (nový klientský kanál launchd s handlem v odpovědi; každý
+  program testu dostane vlastní).
 - **Supervisor během sady:** běží jen v initu, takže ho init krokuje,
   zatímco čeká na odpověď systestu (lístky `NARROW`/`RECONNECT` dětí
   systestu, restart služeb), dokud systest nechce `hold`.

@@ -20,7 +20,7 @@ fn replies_round_trip() {
 
 #[test]
 fn hooks_round_trip() {
-    for h in [Hook::Generation(String::from("libd")), Hook::Kill(String::from("libd")), Hook::Hold, Hook::Release] {
+    for h in [Hook::Generation(String::from("libd")), Hook::Kill(String::from("libd")), Hook::Hold, Hook::Release, Hook::Launch] {
         let r = Reply::Hook(h);
         assert_eq!(Reply::decode(&r.encode()), Some(r));
     }

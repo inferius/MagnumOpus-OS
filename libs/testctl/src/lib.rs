@@ -8,7 +8,8 @@
 //! nemeni) a vrati pocty ([`Reply::Done`]).
 //!
 //! Protokol je zamerne rucni a jednoduchy (kandidat na prevod do IDL): jedna
-//! zprava kanalu = jeden textovy prikaz, bez handlu.
+//! zprava kanalu = jeden textovy prikaz; handle nese jen odpoved na
+//! `hook launch`.
 //!
 //! Operace a proc nejdou verejnym protokolem:
 //! - `run <sada>` / `done <proslo> <selhalo>` / `unknown <sada>`: rizeni
@@ -27,6 +28,11 @@
 //!   (`Supervisor::kill_for_test`, nepocita se do limitu restartu). Jen
 //!   sluzby ze seznamu initu (`systest.rs`, `KILLABLE`: `libd`) - verejny
 //!   protokol zabijeni sluzeb nema a mit nebude.
+//! - `hook launch` -> `hookok` + handle: novy klientsky kanal sluzby
+//!   spousteni `launchd` (`launch::client` initu). Programy testu (ctest,
+//!   std-proc) ho dostavaji jako svuj kanal ke spousteni, kazdy vlastni;
+//!   klientsky kanal launchd neumi vytvorit dalsi (to umi jen init pres
+//!   ridici kanal launchd, ktery systest nedostane).
 //! - `hook hold` / `hook release`: init prestane / zacne ridit supervisor.
 //!   Test poradi "pad libd driv, nez supervisor zpracuje `ADOPT`" potrebuje
 //!   chvili, kdy supervisor nebezi; mimo testy ho nikdo nezastavuje.
@@ -49,10 +55,11 @@ pub mod tag {
     /// relace by je nevidela. Uzsi relace pro sady, ktere ji nepotrebuji,
     /// az pribudou.
     pub const FS: u32 = 1;
-    /// Klientsky kanal sluzby spousteni `launchd` (`launch::client` initu):
-    /// sada `procesy` overuje predani relace FS a JIT pres launchd. Bezny
-    /// kanal aplikace, zadna prava navic.
-    pub const LAUNCH: u32 = 2;
+    /// Relace site jen s pravy klienta (`rights::CLIENT`) a cilem hostitel
+    /// slirp (10.0.2.2, TCP i UDP): sady std, cstd a cpp mluvi s pomocnymi
+    /// servery hostitele (`xtask/src/nethelper.rs`). Zadny koren site,
+    /// zadne naslouchani; testy si z ni delaji jeste uzsi relace.
+    pub const NET: u32 = 2;
 }
 
 /// Init -> systest.
@@ -74,6 +81,7 @@ pub enum Hook {
     Kill(String),
     Hold,
     Release,
+    Launch,
 }
 
 /// Systest -> init.
@@ -119,6 +127,7 @@ impl Reply {
             Reply::Hook(Hook::Kill(s)) => format!("hook kill {s}").into_bytes(),
             Reply::Hook(Hook::Hold) => b"hook hold".to_vec(),
             Reply::Hook(Hook::Release) => b"hook release".to_vec(),
+            Reply::Hook(Hook::Launch) => b"hook launch".to_vec(),
         }
     }
 
@@ -136,6 +145,7 @@ impl Reply {
                 Some(("kill", s)) if !s.is_empty() => Hook::Kill(s.to_string()),
                 None if rest == "hold" => Hook::Hold,
                 None if rest == "release" => Hook::Release,
+                None if rest == "launch" => Hook::Launch,
                 _ => return None,
             })),
             _ => None,

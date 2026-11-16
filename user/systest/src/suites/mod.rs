@@ -3,6 +3,9 @@
 //! vic modulu (pamet).
 
 mod basic;
+mod cports;
+mod cpp;
+mod cstd;
 mod dynlink;
 mod dynlink_disk;
 mod exceptions;
@@ -29,7 +32,12 @@ mod memory_lazy;
 mod memory_regions;
 mod memory_seal;
 mod memory_wx;
+mod std_app;
+mod std_net;
+mod std_ports;
+mod std_proc;
 
+mod net;
 mod restore;
 
 use fsproto::FsClient;
@@ -43,8 +51,8 @@ pub type Test = (&'static str, fn(&Startup) -> TestResult);
 pub struct Devices {
     /// Ridici relace FS (`testctl::tag::FS`).
     pub fs: Option<FsClient>,
-    /// Klientsky kanal launchd (`testctl::tag::LAUNCH`).
-    pub launch: Option<Channel>,
+    /// Relace site jen ke hostiteli slirp (`testctl::tag::NET`).
+    pub net: Option<netproto::Net>,
 }
 
 static DEVICES: spin::Once<Devices> = spin::Once::new();
@@ -52,8 +60,8 @@ static DEVICES: spin::Once<Devices> = spin::Once::new();
 /// Prevezme capability od initu (pred prvni sadou).
 pub fn init(startup: &mut Startup) {
     let fs = startup.take_tagged(testctl::tag::FS).map(|h| FsClient::new(Channel::from_handle(h)));
-    let launch = startup.take_tagged(testctl::tag::LAUNCH).map(Channel::from_handle);
-    DEVICES.call_once(|| Devices { fs, launch });
+    let net = startup.take_tagged(testctl::tag::NET).map(|h| netproto::Net::new(Channel::from_handle(h)));
+    DEVICES.call_once(|| Devices { fs, net });
 }
 
 pub fn devices() -> Option<&'static Devices> {
@@ -87,6 +95,14 @@ const SUITES: &[(&str, &[Test])] = &[
     ("historie FS", fs_hist::TESTS),
     ("data FS", fs_data::TESTS),
     ("vykon FS", fs_perf::TESTS),
+    ("std", std_app::TESTS),
+    ("std sit", std_net::TESTS),
+    ("std procesy", std_proc::TESTS),
+    ("std porty", std_ports::TESTS),
+    ("cstd", cstd::TESTS),
+    ("cstd porty", cports::TESTS),
+    ("cstd dyn", cports::DYN_TESTS),
+    ("cpp", cpp::TESTS),
 ];
 
 /// Pusti vsechny testy sady `suite`; `None` = systest ji nema.
