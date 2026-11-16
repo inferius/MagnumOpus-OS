@@ -410,9 +410,15 @@ zone = Europe/Prague   # table name, or UTC+2, UTC-03:30
 rtc = local            # utc (default, Linux) | local (Windows)
 ```
 
-For now they are fixed in `init` (`system::TIME_SETTINGS`, `rtc = utc` for
-QEMU). Once there is a system configuration on disk they will be read from
-there. At boot `init` sends them to the time service as its first message.
+The default is fixed in `init` (`system::TIME_SETTINGS`, `rtc = utc` for
+QEMU) and at boot `init` sends it to the time service as its first message.
+Once the FS is mounted it reads `/system/config/system.toml` (written by the
+installer, keys `pasmo` and `rtc`) and sends the time service `settings
+<settings>`; from then on these settings (`system::time_settings`) apply to
+a **time service restart**, the **bar clock** (`DISPLAY <zone>` for the
+compositor) and the **apps' `TZ`** **[verified in QEMU]** (test `supervisor:
+pasmo ze system.toml: lista, TZ a restart sluzby casu`). The time service
+reports the current zone in its status (`status` -> `... pasmo=<name>`).
 
 Windows keeps **local time** in the RTC. Without zone information the kernel
 takes it as UTC, so real time is off by the zone offset. With `rtc = local`

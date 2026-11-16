@@ -77,10 +77,16 @@ pub fn apply_settings(devices: &crate::system::Devices) {
     let Ok(st) = fs.stat(config::PATH) else { return };
     let Ok(data) = fs.read(config::PATH, 0, st.size.min(16 << 10) as usize) else { return };
     let s = Settings::parse(&String::from_utf8_lossy(&data));
+    // Pamatovat pro restart sluzby casu, hodiny v liste a `TZ` aplikaci.
+    crate::system::set_time_settings(s.time_settings());
     if let Some(t) = crate::system::TIME.lock().as_ref() {
         let msg = format!("settings {}", s.time_settings());
         if t.channel.write(msg.as_bytes(), Vec::new()).is_ok() {
-            let _ = t.channel.read(Some(time::deadline_after(Duration::from_secs(5))));
+            match t.channel.read(Some(time::deadline_after(Duration::from_secs(5)))) {
+                Ok(m) if m.data.starts_with(b"ok") => {}
+                Ok(m) => println!("init: sluzba casu odmitla nastaveni: {}", String::from_utf8_lossy(&m.data)),
+                Err(e) => println!("init: sluzba casu na nastaveni neodpovedela: {e}"),
+            }
         }
     }
     if let Some(i) = devices.input.as_ref()
