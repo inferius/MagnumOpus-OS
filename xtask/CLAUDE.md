@@ -6,6 +6,7 @@
 
 - `src/main.rs` - parsování voleb, `host_tests` (seznam crate pro host testy), `check_kernel`, dispatch příkazů.
 - `src/qemu.rs`, `qmp.rs`, `testdisks.rs`, `datadisk.rs`, `image.rs` - QEMU, disky, vkládání vstupu přes QMP. `datadisk.rs` s `--wine`: Wine (`target/wine/<arch>/tree` z `cargo xtask wine`, `tools/wsl/build_wine.sh`) do `/apps/org.winehq.wine`, disk 512 MiB jako šablona podle obsahu stromu (kopie pro každý běh); testovací programy Windows (`target/wine/<arch>/tests`, `user/wintest`) do `/apps/org.magnumopus.wintest`.
+- `src/mediadisks.rs` - flash disky pro sadu `vymenna media` (FAT32, exFAT, NTFS z `third_party/test-images/ntfs`, superfloppy FAT pro QMP `device_add`) a kontrola zápisu systému na hostiteli po testu (`fatfs`, nezávislý `exfat-fs`; příprava exFAT přes crate `volfs`).
 - `src/boottest.rs`, `crashtest.rs`, `powertest.rs` - zvláštní testovací běhy (`--only release|zaznam-padu|opakovany-start|napajeni|zive-usb`).
 - `src/docs.rs`, `docs_books.rs`, `docs_check.rs`, `docs_tests.rs`, `highlight.rs` - generátor webu dokumentace a kontrola odkazů, kotev a značek stavu.
 - `src/usb/install_test.rs` - test instalátoru (`--only instalace`): instalace ze živého USB na prázdný NVMe a vedle "Windows", start bez flashky, kontrola disku na hostiteli (`image::open_fs`); `--only instalace-gui` totéž přes grafický instalátor se snímkem každého kroku (QMP `screendump`, háček `usb::boot::boot_with`).
@@ -39,4 +40,5 @@
 - `git apply` záplat portů běží v `target/` uvnitř repozitáře: bez `GIT_CEILING_DIRECTORIES` by git našel náš repozitář a záplatu tiše přeskočil (`cports/fetch.rs`).
 - Běžící `cargo xtask run` zamyká `xtask.exe`; jiný xtask se nepřeloží, nejdřív zavři QEMU.
 - Restart v okně QEMU s WHPX se zasekne (chyba QEMU/WHPX).
+- Porty USB na `xhci.0` přiděluje jen `src/usbports.rs` (řadič 8 portů: 1..4 test usb a klávesnice, 5..8 média); nové zařízení testu dostane pevný port odtud, jinak zabere port, který test připojuje za běhu (`usb port N not found`). Po `device_del` injektor čeká na `DEVICE_DELETED`; chyba QMP v úseku přeskočí jen ten úsek.
 - QMP (`qmp.rs`): značky testů se v logu hledají jen za poslední nalezenou (`Log::pos`), jinak by `--repeat` v dalších kolech spouštěl úseky hned nebo vůbec. Nová značka začátku úseku patří do `STARTS` a nesmí být podřetězcem jiné (test `qmp_tests.rs`); chybějící značka uvnitř úseku úsek vzdá, ne celé vkládání.

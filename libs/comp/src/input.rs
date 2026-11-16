@@ -190,6 +190,12 @@ impl Comp {
         }
     }
 
+    /// Je ukazatel nad systemovou vrstvou (lista, paleta a spoustec, panel
+    /// listy)? Tam vzdy sipka, ne kurzor okna pod ni (O12).
+    pub(crate) fn over_system(&self, x: i32, y: i32) -> bool {
+        self.panel_rect().contains(x, y) || self.palette_rect().is_some_and(|r| r.contains(x, y)) || self.bar_panel_rect().is_some_and(|r| r.contains(x, y))
+    }
+
     /// Zmena tvaru kurzoru: poskodit stare i nove misto.
     pub(crate) fn set_cursor(&mut self, k: Cursor) {
         if self.input.cursor == k {
@@ -650,7 +656,7 @@ impl Comp {
         let now = self.input_now;
         self.max_hover(over, px, py, now);
         let k = match hit {
-            _ if self.panel_rect().contains(px, py) => Cursor::Arrow,
+            _ if self.over_system(px, py) => Cursor::Arrow,
             // Nad obsahem okna kurzor aplikace (jen bez dialogu systemu).
             Some((g, Zone::Content(..))) if self.dialogs.active().is_none() && self.windows.get(&g).is_some_and(|w| w.app_cursor.is_some()) => Cursor::App(g),
             h => h.map_or(Cursor::Arrow, |(_, z)| z.cursor()),
@@ -905,6 +911,12 @@ impl Comp {
         if pressed && self.max_menu.is_some() && self.max_menu_click(px, py, now) {
             return;
         }
+        // Vyskakovaci oznameni: jen fyzicky klik (akce oznameni neprovede
+        // umely vstup).
+        if pressed && !syn && button == Button::Left && self.toast_click(px, py, now) {
+            self.trace(time, format_args!("{button:?} {act} na {px},{py}: oznameni"));
+            return;
+        }
         // Cela obrazovka: tlacitko navratu vedle odznaku.
         if pressed
             && let Some(g) = self.focus
@@ -973,6 +985,7 @@ impl Comp {
                 (bar.volume, crate::flyout::Flyout::Volume),
                 (Some(bar.bell), crate::flyout::Flyout::Bell),
                 (Some(bar.look), crate::flyout::Flyout::Look),
+                (bar.clock, crate::flyout::Flyout::Clock),
                 #[cfg(feature = "dev-mode")]
                 (bar.dev, crate::flyout::Flyout::Dev),
             ]

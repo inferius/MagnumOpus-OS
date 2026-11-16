@@ -63,6 +63,7 @@ pub struct Element<M> {
     pub deco: Option<alloc::boxed::Box<crate::panel::Deco>>,
     pub tone: crate::panel::TextTone,
     pub row: Option<alloc::boxed::Box<crate::panel::RowLook>>,
+    pub variant: crate::node::Variant,
 }
 
 impl<M> Element<M> {
@@ -318,7 +319,7 @@ fn place<M>(n: Node<M>, key: Key, r: Rect, space: usize, parent: usize, t: &Look
     let mut menu = n.menu;
     let mut tooltip = n.tooltip;
     let (focus_group, default_focus) = (n.focus_group, n.default_focus);
-    let (mut deco, tone, mut row) = (n.deco, n.tone, n.row);
+    let (mut deco, tone, mut row, variant) = (n.deco, n.tone, n.row, n.variant);
     let [pt, pr, pb, pl] = n.pad;
     let gap = n.gap.unwrap_or(t.gap());
     // Obsah kontejneru uvnitr odsazeni.
@@ -341,6 +342,7 @@ fn place<M>(n: Node<M>, key: Key, r: Rect, space: usize, parent: usize, t: &Look
             deco: deco.take(),
             tone,
             row: row.take(),
+            variant,
         });
         out.len()
     };
@@ -380,6 +382,7 @@ fn place<M>(n: Node<M>, key: Key, r: Rect, space: usize, parent: usize, t: &Look
                     deco: None,
                     tone: crate::panel::TextTone::Normal,
                     row: None,
+                    variant: crate::node::Variant::Secondary,
                 });
             }
         }
@@ -432,10 +435,13 @@ fn place<M>(n: Node<M>, key: Key, r: Rect, space: usize, parent: usize, t: &Look
             let grow = children.iter().filter(|c| c.grow).count() as u32;
             let extra = r.h.saturating_sub(fixed);
             let mut y = r.y;
-            for (c, (_, h)) in children.into_iter().zip(sizes) {
+            for (c, (w, h)) in children.into_iter().zip(sizes) {
                 let h = if c.grow && grow > 0 { h + extra / grow } else { h };
                 let k = child_key(&c, key, &mut counts);
-                place(c, k, Rect::new(r.x, y, r.w, h), space, id, t, out);
+                // Segmentovy prepinac jen tak siroky jako obsah (`.seg`
+                // je inline-flex), ostatni prvky na celou sirku sloupce.
+                let w = if matches!(c.kind, Kind::Segmented { .. }) && !c.grow { w.min(r.w) } else { r.w };
+                place(c, k, Rect::new(r.x, y, w, h), space, id, t, out);
                 y += (h + gap) as i32;
             }
         }

@@ -249,6 +249,7 @@ impl Comp {
     pub fn session_opened(&mut self, id: u64, uid: u64, name: &str, now: u64) {
         self.greeter.sessions.retain(|s| s.id != id);
         self.greeter.sessions.push(Session { id, uid, name: String::from(name), locked: false });
+        self.session_since = Some(now);
         self.greeter_changed(now);
     }
 
@@ -336,6 +337,13 @@ impl Comp {
         self.greeter.sessions.iter().any(|s| !s.locked)
     }
 
+    /// Zobrazovane jmeno uzivatele aktivni relace (pata spoustece):
+    /// ze seznamu uctu, jinak prihlasovaci jmeno.
+    pub(crate) fn session_display(&self) -> Option<String> {
+        let s = self.greeter.sessions.iter().find(|s| !s.locked)?;
+        Some(self.greeter.accounts.iter().find(|a| a.uid == s.uid).map_or_else(|| s.name.clone(), |a| a.display.clone()))
+    }
+
     /// Pozadavky pro sluzbu uctu (vyprazdni frontu).
     pub fn take_login_requests(&mut self) -> Vec<Request> {
         core::mem::take(&mut self.greeter.requests)
@@ -415,6 +423,14 @@ impl Comp {
         }
         let method = g.current_method();
         if g.field.is_empty() && method != Method::Key {
+            // Prazdne pole: rict proc se nic nestalo (O25), bez pokusu
+            // u sluzby (prazdny pokus se nepocita do zpomaleni).
+            g.msg = Some((String::from(match method {
+                Method::Pin => "Zadejte PIN.",
+                Method::Recovery => "Zadejte obnovovací klíč.",
+                _ => "Zadejte heslo.",
+            }), true));
+            self.damage_all();
             return;
         }
         let secret = core::mem::take(&mut g.field);
@@ -646,7 +662,12 @@ impl Comp {
             let clip = c.clip();
             c.draw_image(&img, clip, clip, 255, true);
         }
-        c.blend(self.screen(), col.scrim);
+        // Ztmaveni jen v tmavem rezimu a kontrastu: ve svetlem by `scrim`
+        // udelal stredne tmave pozadi, na kterem `ink` ani `ink_muted` nejsou
+        // citelne (prototyp prihlaseni.html ma zamek primo na plose).
+        if t.mode != theme::Mode::Light {
+            c.blend(self.screen(), col.scrim);
+        }
         let st = &mut self.style;
         let g = &self.greeter;
         let center = |st: &mut Style, c: &mut Canvas<'_>, y: i32, s: &str, ts: TextStyle, color: u32, w: u32| {
