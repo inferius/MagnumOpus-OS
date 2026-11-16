@@ -22,7 +22,6 @@ mod download;
 mod notify;
 mod removable;
 pub(crate) mod restore;
-mod fs_perf;
 mod state;
 mod systest;
 mod removable_copy;
@@ -182,7 +181,7 @@ const SUITES: &[(&str, Where)] = &[
     // Zvuk po padu: ridi hlavni supervisor (jako obnova fsd, pred ni).
     ("obnova zvuku", Where::Init(audio_recovery::TESTS)),
     // Po vsech testech FS: cena radku shellu na plnem svazku.
-    ("vykon FS", Where::Init(fs_perf::TESTS)),
+    ("vykon FS", Where::Systest),
     // Posledni: zabije hlavni fsd (relace s listkem obnovi hlavni supervisor, ktery
     // v testovacim behu ridi jen tato sada).
     ("obnova fsd", Where::Init(fs_recovery::TESTS)),
