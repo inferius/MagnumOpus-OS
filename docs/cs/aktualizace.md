@@ -287,7 +287,11 @@ Init pošle `updated` událost „start zdravý“; ten zapíše `active = trial
 `health`): každé kolo supervisoru se kontroluje FS, `accountd` a `netd`
 bez restartu a s GUI kompozitor bez restartu, který už vykreslil obrazovku
 (stav `presented > 0`, bez startovního obrazu); `HEALTHY_FOR` = 30 s. Bez potvrzení (služba spadla, systém
-restartoval) pokus zůstane spotřebovaný.
+restartoval) pokus zůstane spotřebovaný. V testovacím běhu (jádro
+s `qemu-test`) supervisor neběží stále: init před testy točí kola
+supervisoru se stejnou kontrolou (`update::test_health`), dokud se start
+nepotvrdí (nejdéle 3x lhůta + 30 s); lhůtu jde jen v testovacím běhu
+zkrátit řádkem `zdravi = <s>` v souboru `update-test` v initfs.
 
 ## Výpadek proudu v každém kroku
 
@@ -355,6 +359,15 @@ pohled na každou naši ESP na disku s naším oddílem
 (`diskguard::boot_esp`, zpráva `block-bootesp <sektor> <GUID oddílu hex>
 <model>`); init si nechá jen tu s GUID ze zavaděče (`BOOT_SLOT`), ostatní
 kanály zavře.
+
+**Omezení: spouštěcí disk na `virtio-blk`** **[implementováno]**:
+ovladač `virtio-blk` (jeden kanál od správce zařízení) pohled
+`block-bootesp` nenabízí, nabízí ho jen NVMe, AHCI a USB. Na virtuálním
+disku QEMU `virtio-blk` proto `updated` ESP nemá a `update`
+i `update status` skončí srozumitelnou chybou („aktualizace jdou jen ze
+spouštěcího disku NVMe, SATA (AHCI) nebo USB; na virtio-blk ... ovladač
+pohled na ESP nenabízí“, v shellu kód `IO_ERROR`); ověřeno startem 7 testu
+`--only aktualizace`. Skutečné stroje startují z NVMe, AHCI nebo USB.
 
 ### Zavaděč se síťovou aktualizací nemění
 
@@ -441,26 +454,35 @@ v `user/init/src/tests/update.rs`; běží i v plné sadě): spouštěcí disk
 NVMe jako po instalaci (GPT s naší ESP 512 MiB: zavaděč, slot A = verze 1
 s podepsaným manifestem, oba soubory stavu; náš oddíl s FS), dočasný
 klíč jen pro běh, pomocný server s balíčky `good` (verze 2), `broken`
-(verze 3: initfs bez programu `init`), `badsig`, `old` a `badhash`.
+(verze 3: v initfs je místo `accountd` program `echo`, takže služba účtů
+nenaběhne, a lhůta zdraví 10 s), `badsig`, `old` a `badhash`.
 
 1. Start 1 (slot A): podvržený podpis a stejná verze se odmítnou už při
    kontrole (bez dialogu); správně podepsaný manifest se změněným souborem
-   se po dialogu odmítne otiskem a stav se nezmění; verze 2 se po dialogu
-   (test hraje kompozitor, heslo správce) zapíše do slotu B, stav „zkouší
-   se b, 3 pokusy“.
+   se po dialogu odmítne otiskem a stav se nezmění. Verze 2 se instaluje
+   **příkazem v shellu** (termd a `shsess` s relací uživatele, kanál
+   napájení jako od initu do `power::request_from_shell`): `update status`
+   (aktivní slot a, bez dialogu), `update` se zrušeným dialogem správy
+   (úkon `SYSTEM_UPDATE` neprovedený, chyba `CANCELED`, stav beze změny),
+   `update` s heslem správce (test hraje kompozitor) zapíše slot B, stav
+   „zkouší se b, 3 pokusy“.
 2. Start 2: zavaděč spustí slot B zkušebně (`BOOT_SLOT`, značka verze 2
-   v initfs); potvrzení, pak se nefunkční verze 3 zapíše do slotu A.
-3. Starty 3-5: verze 3 nenastartuje (testovací jádro bez `init` ukončí
-   QEMU), každý start spotřebuje pokus.
-4. Start 6: zavaděč spustil zpět slot B, stav „návrat b“; xtask na hostiteli
-   přečte stav z ESP (aktivní b, soubory stavu pořád 512 B).
+   v initfs); init start **potvrdí sám** podle zdraví služeb
+   (`update::health`) po výchozí lhůtě 30 s, test nic nevolá a ověří jen
+   výsledek (potvrzeno, ne dřív než po 30 s, stav „aktivní slot b“). Pak
+   se nefunkční verze 3 zapíše do slotu A.
+3. Starty 3-5: verze 3 se spustí, ale `accountd` nenaběhne: init start
+   **nepotvrdí** (sada `aktualizace` to ověří), každý start spotřebuje
+   pokus.
+4. Start 6: zavaděč spustil zpět slot B, stav „návrat b“.
+5. Start 7: stejný disk na `virtio-blk`: `status` hlásí srozumitelnou
+   chybu (viz [Přístup na ESP](#přístup-na-esp-diskguard)). xtask pak na
+   hostiteli přečte stav z ESP (aktivní b, „návrat b“, soubory stavu pořád
+   512 B).
 
-Omezení testu: potvrzení startu volá test přímo (`confirm`); pravidlo
-„30 s zdravé základní služby“ (`update::health`) běží jen v supervisoru
-běžného startu a testem ověřené není. Spouštěcí disk je NVMe, protože
-`virtio-blk` (jeden kanál od správce zařízení) pohled na ESP
-(`block-bootesp`) nenabízí; skutečné stroje startují z NVMe, AHCI nebo
-USB, které ho nabízejí.
+Omezení testu: větev zdraví s GUI (kompozitor s vykreslenou obrazovkou)
+testovací běh bez displeje neprochází. Spouštěcí disk startů 1-6 je
+NVMe, protože `virtio-blk` pohled na ESP nenabízí.
 
 ## Rizika
 
@@ -491,6 +513,8 @@ USB, které ho nabízejí.
 | `xtask update-key`, `update-keys` v initfs, balíček a server `xtask serve-update` (`xtask/src/update.rs`) | **[implementováno]**, testy na hostiteli (`cargo test -p xtask update::`) |
 | sloty a stav na ESP, zavaděč (`loader/src/slots.rs`, `BootInfo` 6, `BOOT_SLOT`) | **[ověřeno v QEMU]** (`--only aktualizace`, x86_64 i aarch64); volba R **[navrženo]** |
 | `updated`, pohled `BootEsp` v diskguard, úkon `SYSTEM_UPDATE` | **[ověřeno v QEMU]** (`--only aktualizace`) |
-| příkaz `update` (shell), potvrzení startu v supervisoru (`update::health`) | **[implementováno]**; test volá stejnou cestu initu (`update::from_shell`), ne příkaz v terminálu |
-| instalátor se sloty (slot A, manifest z `xtask usb`, soubory stavu) | **[implementováno]**; `--only instalace` jsem s touto změnou nespouštěl |
+| příkaz `update` (shell: `status`, zrušený a povolený úkon `SYSTEM_UPDATE`) | **[ověřeno v QEMU]** (`--only aktualizace`, start 1) |
+| potvrzení startu podle zdraví služeb (`update::health`, výchozí lhůta 30 s), nepotvrzení při nefunkční základní službě | **[ověřeno v QEMU]** (`--only aktualizace`, starty 2-5); větev s GUI **[implementováno]** |
+| spouštěcí disk na `virtio-blk`: aktualizace nejdou, srozumitelná chyba | **[implementováno]** omezení, hláška **[ověřeno v QEMU]** (start 7) |
+| instalátor se sloty (slot A, manifest z `xtask usb`, soubory stavu) | **[ověřeno v QEMU]** (`--only instalace` x86_64 i aarch64, `--only instalace-gui` x86_64): první start nainstalovaného systému ze slotu A (zavaděč i init), na hostiteli stav „aktivní a, nic se nezkouší, instalace“, s klíčem aktualizací podepsaný manifest slotu A ověřený klíči z instalovaného initfs a nejvyšší verze = verze slotu A |
 | test `--only aktualizace` | **[ověřeno v QEMU]** (x86_64 i aarch64) |

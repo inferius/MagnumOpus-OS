@@ -3,7 +3,10 @@
 //! 1. **cely disk**: zive USB (soubor odpovedi `install-answers` v initfs:
 //!    init nainstaluje bez dotazu) + prazdny disk NVMe -> instalace; pak
 //!    start BEZ flashky z NVMe (nainstalovany zavadec, jadro, initfs bez
-//!    vyvojoveho profilu) az na prihlasovaci obrazovku s polozkou NVRAM;
+//!    vyvojoveho profilu) az na prihlasovaci obrazovku s polozkou NVRAM
+//!    a startem ze slotu A (zavadec i init); na hostiteli stav slotu
+//!    (aktivni a, nic se nezkousi) a s klicem aktualizaci podepsany
+//!    manifest slotu A;
 //!    na hostiteli overi GPT, FS, `system.toml` a heslo zalozeneho uctu
 //!    (stejna kontrola jako sluzba uctu pri prihlaseni: Argon2id),
 //! 2. **vedle Windows**: disk NVMe s "Windows" (ESP a datovy oddil se
@@ -282,7 +285,15 @@ fn whole_disk(opts: &mut Options, gui: bool) -> Result<()> {
         }
         // Start z nainstalovaneho disku bez flashky.
         boot::boot_until(arch, Path::new(""), &nvme(&target), false, "start nainstalovaneho systemu", |t| {
-            ["NVRAM: zapsana polozka", "fsd: pripojeno 'MagnumOpus'", "accountd: bezim (1 uctu", "compd: prihlasovaci obrazovka:"]
+            // Prvni start ze slotu A (zavadec i init), stav z instalace.
+            [
+                "sloty: start slotu a (aktivni a, posledni udalost: instalace)",
+                "init: system ze slotu a, zavadec verze",
+                "NVRAM: zapsana polozka",
+                "fsd: pripojeno 'MagnumOpus'",
+                "accountd: bezim (1 uctu",
+                "compd: prihlasovaci obrazovka:",
+            ]
                 .into_iter()
                 .filter(|m| !t.contains(m))
                 .collect()
@@ -301,6 +312,46 @@ fn ours(t: &Table) -> Result<((u64, u64), (u64, u64))> {
     let esp = t.entries().find(|e| e.type_guid == ESP_TYPE && e.name_is(OUR_ESP_LABEL)).ok_or("chybi ESP MagnumOpus")?;
     let data = t.entries().find(|e| e.type_guid == OUR_TYPE && e.name_is(diskguard::OUR_LABEL)).ok_or("chybi oddil MagnumOpus")?;
     Ok(((esp.first, esp.last), (data.first, data.last)))
+}
+
+/// Stav slotu po instalaci a prvnim startu (co ukaze `update status`):
+/// potvrzeny slot A, nic se nezkousi, udalost `instalace` (zavadec bez
+/// zkusebniho slotu nic nezapisuje); s klicem aktualizaci podepsany
+/// manifest slotu A overeny klici z instalovaneho initfs a nejvyssi verze
+/// = verze slotu A.
+fn verify_slots<T: fatfs::ReadWriteSeek>(fs: &fatfs::FileSystem<T>, initfs: &initfs::Initfs) -> Result<()> {
+    use updateproto::state::{SIZE, Slot};
+    let read = |p: &str| -> Result<Vec<u8>> {
+        let mut b = Vec::new();
+        fs.root_dir().open_file(p).map_err(|e| format!("ESP: {p}: {e}"))?.read_to_end(&mut b)?;
+        Ok(b)
+    };
+    let (c0, c1) = (read("os/stav0.cfg")?, read("os/stav1.cfg")?);
+    if c0.len() != SIZE || c1.len() != SIZE {
+        return Err(format!("soubory stavu: {} a {} B (cekano {SIZE})", c0.len(), c1.len()).into());
+    }
+    let (_, st) = updateproto::state::current(Some(&c0), Some(&c1)).ok_or("stav slotu na ESP je poskozeny")?;
+    if st.active != Slot::A || st.trial.is_some() || st.last != "instalace" {
+        return Err(format!("stav slotu po instalaci: {st:?}").into());
+    }
+    let boot = updateproto::state::decide(&st, |_| true);
+    if boot.slot != Slot::A || boot.trial || boot.write.is_some() {
+        return Err(format!("zavadec by po instalaci nestartoval slot A: {boot:?}").into());
+    }
+    match (fs.root_dir().open_file("os/a/manifest").is_ok(), initfs.find("update-keys")) {
+        (true, Some(k)) => {
+            let keys = updateproto::keys::Keys::parse(k.data).map_err(|e| format!("update-keys: {e:?}"))?;
+            let m = updateproto::manifest::verify(&read("os/a/manifest")?, &read("os/a/manifest.sig")?, &keys)
+                .map_err(|e| format!("manifest slotu A: {e:?}"))?;
+            if st.min_version != m.version {
+                return Err(format!("nejvyssi verze {} != verze slotu A {}", st.min_version, m.version).into());
+            }
+            println!("xtask: slot A po instalaci: verze {} ({}), aktivni a, nic se nezkousi", m.version, m.label);
+        }
+        (false, None) => println!("xtask: slot A po instalaci bez manifestu (bez klice aktualizaci), aktivni a"),
+        (m, k) => return Err(format!("manifest slotu A {m}, klice v initfs {}: nesedi", k.is_some()).into()),
+    }
+    Ok(())
 }
 
 /// GPT, soubory na ESP, FS s nastavenim a heslo uctu.
@@ -335,6 +386,7 @@ fn verify_installed(target: &Path) -> Result<()> {
                 return Err(format!("nainstalovany initfs obsahuje {bad}").into());
             }
         }
+        verify_slots(&fs, &i)?;
     }
     drop(esp);
     // FS: nastaveni a ucet.

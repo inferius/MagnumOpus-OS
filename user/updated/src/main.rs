@@ -142,7 +142,12 @@ fn main(startup: Startup) -> i64 {
 
 impl Svc {
     fn esp(&mut self) -> Result<&mut Volume, String> {
-        self.esp.as_mut().ok_or_else(|| String::from("oddil EFI, ze ktereho system startoval, neni k dispozici"))
+        self.esp.as_mut().ok_or_else(|| {
+            String::from(
+                "oddil EFI, ze ktereho system startoval, neni k dispozici: aktualizace jdou jen ze spousteciho disku \
+                 NVMe, SATA (AHCI) nebo USB; na virtio-blk (virtualni disk QEMU) ovladac pohled na ESP nenabizi",
+            )
+        })
     }
 
     /// Bezici slot (stare rozlozeni = aktualizace nejde).

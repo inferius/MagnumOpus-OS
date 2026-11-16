@@ -193,6 +193,10 @@ pub(super) fn call(it: &mut Interp, host: &mut dyn Host, name: &str, a: Args, _i
                 Some(_) => return Err(a.err(code::ARGS, "update: bez argumentu instalace, nebo status, rollback")),
             };
             match host.update(op) {
+                // Chyba sluzby aktualizaci prijde jako text (proc).
+                Ok(text) if text.starts_with("chyba: ") => Err(Flow::Err(
+                    ShError::sys_because(abi::Error::IoError, "aktualizace se nepovedla", &text["chyba: ".len()..]).at(a.span),
+                )),
                 Ok(text) => Ok(Value::Str(text)),
                 Err(e) => Err(Flow::Err(ShError::sys(e, "aktualizace se nepovedla").at(a.span))),
             }

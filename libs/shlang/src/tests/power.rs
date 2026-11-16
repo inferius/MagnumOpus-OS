@@ -77,3 +77,63 @@ fn chyba_napajeni_je_chyba_prikazu() {
     let (_, r) = run("reboot -y", true, Err(abi::Error::AccessDenied));
     assert_eq!(r, Err(String::from("ACCESS_DENIED")));
 }
+
+/// Hostitel s prikazem `update`: odpoved initu (text nebo kod chyby).
+struct UpdateHost {
+    fs: MemFs,
+    out: Vec<Value>,
+    ops: Vec<String>,
+    reply: Result<String, abi::Error>,
+}
+
+impl Host for UpdateHost {
+    fn fs(&mut self) -> &mut dyn Fs {
+        &mut self.fs
+    }
+    fn emit(&mut self, value: Value) {
+        self.out.push(value);
+    }
+    fn note(&mut self, _text: &str) {}
+    fn now(&mut self) -> Option<i64> {
+        Some(0)
+    }
+    fn sleep(&mut self, _ns: i64) {}
+    fn interrupted(&mut self) -> bool {
+        false
+    }
+    fn confirm(&mut self, _question: &str, _detail: &Value) -> bool {
+        true
+    }
+    fn update(&mut self, op: &str) -> Result<String, abi::Error> {
+        self.ops.push(op.into());
+        self.reply.clone()
+    }
+}
+
+fn update(line: &str, reply: Result<String, abi::Error>) -> (Vec<String>, Result<Value, (String, String)>) {
+    let mut h = UpdateHost { fs: MemFs::new(), out: Vec::new(), ops: Vec::new(), reply };
+    h.fs.mkdir("/home").unwrap();
+    let mut it = Interp::new(Box::new(Builtins), "/home");
+    let r = it.run_line(&mut h, line).result.map(|()| h.out.pop().unwrap_or(Value::Nothing)).map_err(|e| (e.code.clone(), alloc::format!("{e:?}")));
+    (h.ops, r)
+}
+
+#[test]
+fn update_vysledek_a_chyby() {
+    let (ops, r) = update("update status", Ok(String::from("aktivni slot a")));
+    assert_eq!(ops, vec![String::from("status")]);
+    assert_eq!(r.map_err(|e| e.0), Ok(Value::Str(String::from("aktivni slot a"))));
+    // Chyba sluzby aktualizaci prijde jako text: shell z ni udela chybu
+    // s duvodem.
+    let (ops, r) = update("update", Ok(String::from("chyba: oddil EFI neni k dispozici")));
+    assert_eq!(ops, vec![String::new()]);
+    let (code, text) = r.unwrap_err();
+    assert_eq!(code, "IO_ERROR");
+    assert!(text.contains("oddil EFI"), "{text}");
+    // Ukon spravy zrusen nebo odmitnut: kod chyby.
+    let (_, r) = update("update rollback", Err(abi::Error::Canceled));
+    assert_eq!(r.unwrap_err().0, "CANCELED");
+    let (ops, r) = update("update neco", Ok(String::new()));
+    assert!(ops.is_empty());
+    assert_eq!(r.unwrap_err().0, crate::error::code::ARGS);
+}

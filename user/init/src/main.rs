@@ -335,6 +335,9 @@ fn main(startup: Startup) -> i64 {
     }
     // Testovaci beh (jadro s qemu-test): testy userspace, pak konec
     // s vysledkem (jadro ukonci QEMU). Testy supervisor ridi samy.
+    // Zkusebni start po aktualizaci: potvrzeni podle zdravi sluzeb jako
+    // v beznem behu (sada `aktualizace` pak overi vysledek).
+    update::test_health(&startup, &mut sup);
     drop(sup);
     if let Some(mode) = power_test {
         // Zvlastni beh: vypnuti nebo restart (QEMU skonci samo).

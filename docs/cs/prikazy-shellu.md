@@ -2102,7 +2102,7 @@ update status
 
 **Potřebuje:** zapnuté aktualizace, relace uživatele a potvrzení člověka s rolí správy
 
-**Chyby:** `SH_ARGS`, `ACCESS_DENIED`, `CANCELED`, `NOT_SUPPORTED`
+**Chyby:** `SH_ARGS`, `ACCESS_DENIED`, `CANCELED`, `NOT_SUPPORTED`, `IO_ERROR`
 
 **Souvisí:** [`system`](#system)
 

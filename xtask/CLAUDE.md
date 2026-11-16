@@ -17,7 +17,7 @@
 - `src/wine/` - Wine ve WSL (`mod.rs`, `wsl.rs`, skript `tools/wsl/build_wine.sh`, ten exportuje i SDK `target/wine/<arch>/sdk`: hlavičky Wine a importní knihovny PE jako `<dll>.lib`); `putty.rs` PuTTY pro testy na hostiteli (clang `x86_64-pc-windows-msvc` nad SDK, `lld-link`, obálka `rc.cmd` kolem `llvm-rc`, start a TLS v `wincrt.c`), `cargo xtask wine-putty`.
 - `src/sshtest.rs` - sada `ssh`: klient OpenSSH hostitele (`ssh`, `scp`, `sftp`, klíče přes `ssh-keygen`) proti `sshd` v hostu přes hostfwd (`Helper::add_forward`); `run --ssh` přesměruje 2222 -> 22.
 - `src/update.rs` - aktualizace (`docs/cs/aktualizace.md`): vývojový klíč mimo repozitář (`update-key`, `MO_UPDATE_KEY`), `update-keys` do každého initfs (bez klíče systém aktualizace odmítne), balíček verze `target/update/<arch>` (manifest podepsaný `updateproto`, verze = čas sestavení) a HTTP server souborů balíčku (`serve-update`, jen `/<arch>/<soubor balíčku>`).
-- `src/updatetest.rs` - test aktualizací (`--only aktualizace`, i v plné sadě): dočasný klíč, verze 1-3 a podvržené balíčky na pomocném serveru (`update::serve`), spouštěcí disk NVMe (`Options::boot_nvme`) s ESP se sloty a naším FS, 6 startů nad ním, kontrola stavu na ESP na hostiteli.
+- `src/updatetest.rs` - test aktualizací (`--only aktualizace`, i v plné sadě): dočasný klíč, verze 1-3 (3 = `echo` místo `accountd`, lhůta zdraví 10 s) a podvržené balíčky na pomocném serveru (`update::serve`), spouštěcí disk NVMe (`Options::boot_nvme`) s ESP se sloty a naším FS, 6 startů nad ním a 7. na virtio-blk (chyba bez ESP), kontrola stavu na ESP na hostiteli.
 - `src/drivers.rs` - `new-driver` a hledání ovladačů z manifestů; `src/usb/`, `src/venus/`, `*helper.rs` - USB obraz, generátor Venus, pomocné servery pro testy sítě.
 
 ## Invarianty

@@ -21,4 +21,4 @@ Služba aktualizací systému do slotů A/B na ESP (`docs/cs/aktualizace.md`). S
 
 ## Pasti
 
-- `virtio-blk` pohled `block-bootesp` nenabízí (jeden kanál od devmgr): na virtio spouštěcím disku `updated` ESP nemá (test proto startuje z NVMe).
+- `virtio-blk` pohled `block-bootesp` nenabízí (jeden kanál od devmgr): na virtio spouštěcím disku `updated` ESP nemá a každý požadavek na ESP vrátí srozumitelnou chybu (`Svc::esp`, ověřuje start 7 testu); starty 1-6 testu jsou z NVMe.

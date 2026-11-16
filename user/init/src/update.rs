@@ -32,7 +32,15 @@ pub const CONFIG: &str = "/system/config/aktualizace.toml";
 /// Slozka sluzby (nejvyssi znama verze).
 const STATE_DIR: &str = "/system/update";
 /// Jak dlouho musi zakladni sluzby bezet bez padu, nez se start potvrdi.
-const HEALTHY_FOR: Duration = Duration::from_secs(30);
+pub const HEALTHY_FOR: Duration = Duration::from_secs(30);
+
+/// Lhuta zdravi jen v testovacim behu (`zdravi = <s>` v souboru
+/// `update-test` z xtasku); jinak [`HEALTHY_FOR`].
+static TEST_HEALTHY_FOR: spin::Once<Duration> = spin::Once::new();
+
+fn healthy_for() -> Duration {
+    TEST_HEALTHY_FOR.get().copied().unwrap_or(HEALTHY_FOR)
+}
 
 /// Spusteny slot (nacte [`load`] pri startu initu).
 pub static SLOT: spin::Once<SlotInfo> = spin::Once::new();
@@ -50,6 +58,15 @@ static HEALTH: spin::Mutex<(Option<u64>, bool)> = spin::Mutex::new((None, false)
 
 /// Precte udaje o slotu od jadra a zaloguje je.
 pub fn load(startup: &Startup) {
+    if startup.flags & libos::abi::bootstrap::flags::TEST_RUN != 0
+        && let Ok(fs) = libos::initfs::Initfs::open(startup)
+        && let Some(s) = fs
+            .find("update-test")
+            .and_then(|t| core::str::from_utf8(t).ok())
+            .and_then(|t| t.lines().find_map(|l| l.trim().strip_prefix("zdravi = ")?.parse::<u64>().ok()))
+    {
+        TEST_HEALTHY_FOR.call_once(|| Duration::from_secs(s));
+    }
     let mut b = [0u8; libos::abi::bootslot::SIZE];
     let info = startup.boot_slot.as_ref().and_then(|v| v.read(0, &mut b).ok()).and_then(|()| SlotInfo::decode(&b));
     let Some(info) = info else {
@@ -185,18 +202,39 @@ pub(crate) fn call(r: &Request, timeout: Duration) -> core::result::Result<Strin
     parse_reply(&m.data)
 }
 
+/// Proc `update` ze shellu nedopadl: ukon spravy (kod chyby: zruseno,
+/// spatne heslo, bez role) nebo text sluzby aktualizaci.
+pub(crate) enum Failure {
+    Sys(Error),
+    Text(String),
+}
+
+impl From<String> for Failure {
+    fn from(t: String) -> Self {
+        Failure::Text(t)
+    }
+}
+
+impl From<&str> for Failure {
+    fn from(t: &str) -> Self {
+        Failure::Text(String::from(t))
+    }
+}
+
 /// Ukon spravy za relaci shellu: dialog, token grantu.
-fn elevate(session: u64, params: Vec<u8>) -> core::result::Result<[u8; 16], String> {
+fn elevate(session: u64, params: Vec<u8>) -> core::result::Result<[u8; 16], Failure> {
     let own = crate::session::take_self(session).ok_or("relace shellu")?;
     let me = SelfService(own);
     let r = me.elevate(action::SYSTEM_UPDATE, params);
     crate::session::put_self(session, me.0);
-    let token = r.map_err(|e| format!("ukon spravy: {e}"))?;
-    token.as_slice().try_into().map_err(|_| String::from("token grantu"))
+    let token = r.map_err(Failure::Sys)?;
+    Ok(token.as_slice().try_into().map_err(|_| "token grantu")?)
 }
 
 /// Prikaz `update` ze shellu: `op` = "" (instalace), `status`, `rollback`.
 /// Instalace a navrat cekaji na dialog: odpoved prijde na vraceny kanal.
+/// Odpoved: `Text` (vysledek; chyba sluzby jako text s `chyba: `, shell
+/// z ni udela chybu) nebo `Failed` s kodem ukonu spravy.
 pub fn from_shell(session: Option<u64>, op: &str) -> core::result::Result<Channel, powerproto::Reply> {
     use powerproto::Reply;
     if op == "status" {
@@ -213,29 +251,30 @@ pub fn from_shell(session: Option<u64>, op: &str) -> core::result::Result<Channe
     let (mine, theirs) = Channel::create().map_err(Reply::Failed)?;
     libos::thread::spawn("update", move || {
         let r = if rollback { do_rollback(session) } else { do_install(session) };
-        let text = match r {
-            Ok(t) => t,
-            Err(t) => format!("chyba: {t}"),
+        let reply = match r {
+            Ok(t) => Reply::Text(t),
+            Err(Failure::Sys(e)) => Reply::Failed(e),
+            Err(Failure::Text(t)) => Reply::Text(format!("chyba: {t}")),
         };
-        let _ = mine.write(&Reply::Text(text).encode(), Vec::new());
+        let _ = mine.write(&reply.encode(), Vec::new());
     })
     .map_err(Reply::Failed)?;
     Ok(theirs)
 }
 
-pub(crate) fn do_install(session: u64) -> core::result::Result<String, String> {
+pub(crate) fn do_install(session: u64) -> core::result::Result<String, Failure> {
     let s = call(&Request::Check, Duration::from_secs(60))?;
     let sum = Summary::decode(&s).ok_or("odpoved check")?;
     let params = SystemUpdate::Install { version: sum.version, label: sum.label.clone(), size: sum.size, manifest_sha256: sum.manifest_sha256 }.encode();
     let token = elevate(session, params)?;
     // Stazeni a zapis slotu (stovky MiB pod emulaci trvaji minuty).
-    call(&Request::Install { token }, Duration::from_secs(1800))
+    Ok(call(&Request::Install { token }, Duration::from_secs(1800))?)
 }
 
-fn do_rollback(session: u64) -> core::result::Result<String, String> {
+fn do_rollback(session: u64) -> core::result::Result<String, Failure> {
     let label = call(&Request::RollbackInfo, Duration::from_secs(10))?;
     let token = elevate(session, SystemUpdate::Rollback { label }.encode())?;
-    call(&Request::Rollback { token }, Duration::from_secs(30))
+    Ok(call(&Request::Rollback { token }, Duration::from_secs(30))?)
 }
 
 /// Potvrzeni zkusebniho startu (kazde kolo supervisoru): zakladni sluzby
@@ -259,7 +298,7 @@ pub fn health(sup: &Supervisor) {
         return;
     }
     let since = *h.0.get_or_insert(now);
-    if now.saturating_sub(since) < HEALTHY_FOR.as_nanos() as u64 {
+    if now.saturating_sub(since) < healthy_for().as_nanos() as u64 {
         return;
     }
     h.1 = true;
@@ -267,5 +306,66 @@ pub fn health(sup: &Supervisor) {
     match call(&Request::Confirm, Duration::from_secs(10)) {
         Ok(t) => println!("init: start po aktualizaci potvrzen ({t})"),
         Err(e) => println!("init: start po aktualizaci nejde potvrdit: {e}"),
+    }
+}
+
+/// Bezi `updated` (spustil ho [`test_health`] nebo [`start`])?
+pub fn running() -> bool {
+    UPDATED.lock().is_some()
+}
+
+/// Za kolik sekund [`test_health`] skoncil (potvrzenim nebo limitem).
+pub static TEST_SECS: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(0);
+
+/// Lhuta zdravi tohoto behu (vychozi nebo z `update-test`).
+pub fn window() -> Duration {
+    healthy_for()
+}
+
+/// Byl zkusebni start potvrzeny ([`health`])?
+pub fn confirmed() -> bool {
+    HEALTH.lock().1
+}
+
+/// Testovaci beh (supervisor nebezi stale): pri zkusebnim startu spusti
+/// `updated` a toci kola supervisoru s [`health`] jako bezny beh, dokud se
+/// start nepotvrdi, nejdele trojnasobek lhuty + 30 s. Testy pak overi
+/// vysledek (`tests/update.rs`).
+pub fn test_health(startup: &Startup, sup: &mut Supervisor) {
+    if !SLOT.get().is_some_and(SlotInfo::trial) {
+        return;
+    }
+    // Se serverem testu (`update-test`: `port = `) rovnou se siti, aby
+    // sada mohla pouzit stejnou sluzbu (ESP se predava jen jednou).
+    let port = crate::install::STARTUP_INITFS
+        .get()
+        .and_then(|f| f.find("update-test"))
+        .and_then(|t| core::str::from_utf8(t).ok())
+        .and_then(|t| t.lines().find_map(|l| l.trim().strip_prefix("port = ").map(String::from)));
+    if let (Some(d), Some(slot)) = (crate::system::devices(), SLOT.get()) {
+        let r = match &port {
+            Some(p) => spawn(d, None, slot, true, &format!("http://10.0.2.2:{p}/good")),
+            None => {
+                start(d, sup);
+                Ok(())
+            }
+        };
+        if let Err(e) = r {
+            println!("init: zdravi po aktualizaci: updated nejde spustit: {e:?}");
+        }
+    }
+    let limit = healthy_for() * 3 + Duration::from_secs(30);
+    let t0 = time::now();
+    println!("init: zdravi po aktualizaci: cekam na zakladni sluzby (lhuta {} s)", healthy_for().as_secs());
+    while !confirmed() && time::now().saturating_sub(t0) < limit.as_nanos() as u64 {
+        sup.step(startup, Some(time::deadline_after(Duration::from_secs(1))));
+        health(sup);
+    }
+    let secs = time::now().saturating_sub(t0) / 1_000_000_000;
+    TEST_SECS.store(secs, core::sync::atomic::Ordering::Relaxed);
+    if confirmed() {
+        println!("init: zdravi po aktualizaci: start potvrzen po {secs} s");
+    } else {
+        println!("init: zdravi po aktualizaci: start NEpotvrzen ({secs} s, zakladni sluzby nebezi zdrave)");
     }
 }

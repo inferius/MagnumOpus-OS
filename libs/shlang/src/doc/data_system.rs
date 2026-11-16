@@ -247,7 +247,7 @@ pub const DOCS: &[Doc] = &[
         args: &[Arg { name: "action", default: "", cs: "status nebo rollback (bez argumentu instalace)", en: "status or rollback (install without an argument)" }],
         examples: &[Ex { code: "update status", cs: "Stav slotů a verzí.", en: "Slot and version status.", check: Skip }],
         related: &["system"],
-        errors: &["SH_ARGS", "ACCESS_DENIED", "CANCELED", "NOT_SUPPORTED"],
+        errors: &["SH_ARGS", "ACCESS_DENIED", "CANCELED", "NOT_SUPPORTED", "IO_ERROR"],
         needs_cs: "zapnuté aktualizace, relace uživatele a potvrzení člověka s rolí správy",
         needs_en: "updates turned on, a user session and confirmation by a person with the administration role",
     },

@@ -2102,7 +2102,7 @@ update status
 
 **Needs:** updates turned on, a user session and confirmation by a person with the administration role
 
-**Errors:** `SH_ARGS`, `ACCESS_DENIED`, `CANCELED`, `NOT_SUPPORTED`
+**Errors:** `SH_ARGS`, `ACCESS_DENIED`, `CANCELED`, `NOT_SUPPORTED`, `IO_ERROR`
 
 **Related:** [`system`](#system)
 

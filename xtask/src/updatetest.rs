@@ -3,14 +3,17 @@
 //!
 //! Spousteci disk jako po instalaci: GPT s nasi ESP (`MagnumOpus EFI`,
 //! zavadec, slot A = verze 1, stav slotu) a nasim oddilem s FS; pomocny
-//! server podava balicky (`good` = verze 2, `broken` = verze 3 bez init,
+//! server podava balicky (`good` = verze 2, `broken` = verze 3 s `echo`
+//! misto `accountd`,
 //! `badsig`, `old`, `badhash`). Klic je docasny (jen tento beh). Starty
 //! nad stejnym diskem (sada `aktualizace`, `user/init/src/tests/update.rs`):
 //!
 //! 1. slot a: podvrzene balicky odmitnuty, verze 2 do slotu b,
-//! 2. slot b zkusebne: potvrzeni, nefunkcni verze 3 do slotu a,
-//! 3. - 5. verze 3 nenastartuje (testovaci jadro bez init ukonci QEMU),
-//! 6. zavadec se vratil na slot b; overi se i na hostiteli (stav na ESP).
+//! 2. slot b zkusebne: init potvrdi start sam podle zdravi sluzeb
+//!    (vychozi lhuta 30 s), nefunkcni verze 3 do slotu a,
+//! 3. - 5. verze 3: accountd nenabehne, start se nepotvrdi (lhuta 10 s),
+//! 6. zavadec se vratil na slot b; overi se i na hostiteli (stav na ESP),
+//! 7. stejny disk na virtio-blk: `updated` hlasi srozumitelnou chybu.
 
 use std::path::{Path, PathBuf};
 
@@ -89,9 +92,20 @@ fn run_in(opts: &mut Options, key: &Path, root: &Path, disk: &Path) -> Result<()
         opts.extra_initfs.push((String::from("update-marker"), b"2".to_vec()));
         let a2 = build(opts)?;
         let initfs2 = std::fs::read(&a2.initfs)?;
-        // Verze 3: initfs bez programu init (start skonci hned).
+        // Verze 3: `accountd` nahrazen programem `echo` (na konfiguraci
+        // neodpovi, zakladni sluzba nenabehne), kratsi lhuta zdravi.
         let parsed = initfs::Initfs::parse(&initfs2).map_err(|e| format!("initfs: {e:?}"))?;
-        let files: Vec<(&str, &[u8])> = parsed.files().filter(|f| f.name != "init").map(|f| (f.name, f.data)).collect();
+        let echo = parsed.files().find(|f| f.name == "echo").ok_or("initfs bez echo")?.data;
+        let test3 = format!("port = {port}\nzdravi = 10\n");
+        let files: Vec<(&str, &[u8])> = parsed
+            .files()
+            .map(|f| match f.name {
+                "accountd" => (f.name, echo),
+                "update-marker" => (f.name, &b"3"[..]),
+                "update-test" => (f.name, test3.as_bytes()),
+                _ => (f.name, f.data),
+            })
+            .collect();
         let initfs3 = initfs::build(&files);
         let v1 = update::build_version();
         let pkg = |name: &str| root.join(name).join(arch);
@@ -132,19 +146,20 @@ fn run_in(opts: &mut Options, key: &Path, root: &Path, disk: &Path) -> Result<()
     Ok(())
 }
 
-fn boots(opts: &Options, disk: &Path, a: &crate::Artifacts) -> Result<()> {
-    let start = |n: u32| {
+fn boots(opts: &mut Options, disk: &Path, a: &crate::Artifacts) -> Result<()> {
+    let start = |n: u32, opts: &Options| {
         println!("xtask: test aktualizaci: start {n}");
         qemu::run(disk, a, opts)
     };
-    start(1).map_err(|e| format!("start 1 (slot a, instalace verze 2): {e}"))?;
-    start(2).map_err(|e| format!("start 2 (slot b zkusebne, potvrzeni): {e}"))?;
+    start(1, opts).map_err(|e| format!("start 1 (slot a, instalace verze 2): {e}"))?;
+    start(2, opts).map_err(|e| format!("start 2 (slot b zkusebne, potvrzeni): {e}"))?;
     for n in 3..=5 {
-        if start(n).is_ok() {
-            return Err(format!("start {n}: nefunkcni verze 3 nastartovala").into());
-        }
+        start(n, opts).map_err(|e| format!("start {n} (verze 3 se nesmi potvrdit): {e}"))?;
     }
-    start(6).map_err(|e| format!("start 6 (navrat na slot b): {e}"))?;
+    start(6, opts).map_err(|e| format!("start 6 (navrat na slot b): {e}"))?;
+    // Stejny disk na virtio-blk: ESP pohled neni, chyba musi rict proc.
+    opts.boot_nvme = false;
+    start(7, opts).map_err(|e| format!("start 7 (virtio-blk, hlaska bez ESP): {e}"))?;
     Ok(())
 }
 

@@ -300,7 +300,12 @@ Init sends `updated` the event "boot healthy"; it writes `active = trial`,
 without restarts and, with a GUI, the compositor without restarts that
 has already drawn a screen (status `presented > 0`, no boot splash);
 `HEALTHY_FOR` = 30 s. Without a confirmation (the service
-crashed, the system restarted) the attempt stays spent.
+crashed, the system restarted) the attempt stays spent. In a test run (a
+kernel with `qemu-test`) the supervisor does not run continuously: before
+the tests init turns supervisor rounds with the same check
+(`update::test_health`) until the boot is confirmed (at most 3x the
+window + 30 s); only in a test run the window can be shortened with the
+line `zdravi = <s>` in the `update-test` file in the initfs.
 
 ## Power loss at each step
 
@@ -372,6 +377,16 @@ Implementation: the disk driver offers a view of each of our ESPs on a
 disk with our partition (`diskguard::boot_esp`, message `block-bootesp
 <sector> <partition GUID hex> <model>`); init keeps only the one with the
 GUID from the loader (`BOOT_SLOT`) and closes the other channels.
+
+**Limitation: a boot disk on `virtio-blk`** **[implemented]**: the
+`virtio-blk` driver (one channel from the device manager) does not offer
+the `block-bootesp` view; only NVMe, AHCI and USB offer it. On a QEMU
+`virtio-blk` virtual disk `updated` therefore has no ESP and `update` as
+well as `update status` end with a clear error ("updates work only from
+an NVMe, SATA (AHCI) or USB boot disk; on virtio-blk ... the driver does
+not offer the ESP view", code `IO_ERROR` in the shell); verified by boot 7
+of the test `--only aktualizace`. Real machines boot from NVMe, AHCI or
+USB.
 
 ### The network update does not change the loader
 
@@ -461,29 +476,37 @@ aktualizace`, `xtask/src/updatetest.rs` and the suite `aktualizace` in
 boot disk as after an installation (GPT with our 512 MiB ESP: the loader,
 slot A = version 1 with a signed manifest, both state files; our partition
 with the FS), a temporary key only for the run, a helper server with the
-packages `good` (version 2), `broken` (version 3: an initfs without the
-`init` program), `badsig`, `old` and `badhash`.
+packages `good` (version 2), `broken` (version 3: the initfs has the
+`echo` program in place of `accountd`, so the account service does not
+come up, and a 10 s health window), `badsig`, `old` and `badhash`.
 
 1. Boot 1 (slot A): a forged signature and the same version are refused
    already at the check (no dialog); a correctly signed manifest with a
    changed file is refused by the hash after the dialog and the state does
-   not change; version 2 is written into slot B after the dialog (the test
-   plays the compositor, the administrator's password), state "trying b,
-   3 attempts".
+   not change. Version 2 is installed **with the shell command** (termd
+   and `shsess` with a user session, the power channel as from init into
+   `power::request_from_shell`): `update status` (active slot a, no
+   dialog), `update` with a cancelled administration dialog (the
+   `SYSTEM_UPDATE` action not performed, error `CANCELED`, state
+   unchanged), `update` with the administrator's password (the test plays
+   the compositor) writes slot B, state "trying b, 3 attempts".
 2. Boot 2: the loader starts slot B as a trial (`BOOT_SLOT`, the version 2
-   marker in the initfs); confirmation, then the broken version 3 is
-   written into slot A.
-3. Boots 3-5: version 3 does not start (the test kernel without `init`
-   ends QEMU), each boot spends an attempt.
-4. Boot 6: the loader started slot B again, state "return b"; xtask reads
-   the state from the ESP on the host (active b, state files still 512 B).
+   marker in the initfs); init **confirms the boot by itself** by service
+   health (`update::health`) after the default 30 s window, the test calls
+   nothing and checks only the result (confirmed, not before 30 s, state
+   "active slot b"). Then the broken version 3 is written into slot A.
+3. Boots 3-5: version 3 starts but `accountd` does not come up: init does
+   **not** confirm the boot (the suite `aktualizace` checks it), each boot
+   spends an attempt.
+4. Boot 6: the loader started slot B again, state "return b".
+5. Boot 7: the same disk on `virtio-blk`: `status` reports a clear error
+   (see [ESP access](#esp-access-diskguard)). xtask then reads the state
+   from the ESP on the host (active b, "return b", state files still
+   512 B).
 
-Test limits: the test calls the boot confirmation directly (`confirm`);
-the "core services healthy for 30 s" rule (`update::health`) runs only in
-the supervisor of a normal boot and is not verified by the test. The boot
-disk is NVMe because `virtio-blk` (one channel from the device manager)
-does not offer the ESP view (`block-bootesp`); real machines boot from
-NVMe, AHCI or USB, which offer it.
+Test limits: the health branch with a GUI (the compositor with a drawn
+screen) is not exercised by the test run without a display. The boot disk
+of boots 1-6 is NVMe because `virtio-blk` does not offer the ESP view.
 
 ## Risks
 
@@ -518,6 +541,8 @@ NVMe, AHCI or USB, which offer it.
 | `xtask update-key`, `update-keys` in the initfs, the package and server `xtask serve-update` (`xtask/src/update.rs`) | **[implemented]**, host tests (`cargo test -p xtask update::`) |
 | slots and state on the ESP, loader (`loader/src/slots.rs`, `BootInfo` 6, `BOOT_SLOT`) | **[verified in QEMU]** (`--only aktualizace`, x86_64 and aarch64); option R **[designed]** |
 | `updated`, `BootEsp` view in diskguard, the `SYSTEM_UPDATE` action | **[verified in QEMU]** (`--only aktualizace`) |
-| the `update` command (shell), boot confirmation in the supervisor (`update::health`) | **[implemented]**; the test calls the same init path (`update::from_shell`), not the command in a terminal |
-| installer with slots (slot A, manifest from `xtask usb`, state files) | **[implemented]**; `--only instalace` not run with this change |
+| the `update` command (shell: `status`, cancelled and allowed `SYSTEM_UPDATE` action) | **[verified in QEMU]** (`--only aktualizace`, boot 1) |
+| boot confirmation by service health (`update::health`, default 30 s window), no confirmation with a broken core service | **[verified in QEMU]** (`--only aktualizace`, boots 2-5); the GUI branch **[implemented]** |
+| a boot disk on `virtio-blk`: updates do not work, a clear error | **[implemented]** limitation, the message **[verified in QEMU]** (boot 7) |
+| installer with slots (slot A, manifest from `xtask usb`, state files) | **[verified in QEMU]** (`--only instalace` x86_64 and aarch64, `--only instalace-gui` x86_64): the first boot of the installed system from slot A (loader and init), on the host the state "active a, nothing on trial, installation", with an update key the signed slot A manifest verified with the keys from the installed initfs and the highest version = the slot A version |
 | test `--only aktualizace` | **[verified in QEMU]** (x86_64 and aarch64) |

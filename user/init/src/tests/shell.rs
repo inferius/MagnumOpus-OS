@@ -215,6 +215,19 @@ pub(super) fn start_termd_with(s: &Startup, reg: &mut Reg, audio: Option<Channel
 /// Jako `start_termd_with`, s danou relaci FS (napr. relace prihlaseneho
 /// uzivatele; domov relaci shellu nastavi `reg.store.home`).
 pub(super) fn start_termd_fs(s: &Startup, reg: &mut Reg, own: fsproto::FsClient, audio: Option<Channel>, exec: Option<Channel>) -> Result<(Process, Window), String> {
+    start_termd_power(s, reg, own, audio, exec, None)
+}
+
+/// Jako [`start_termd_fs`], navic kanal napajeni (`powerproto`, jako od
+/// initu): termd na nem pro kazdou relaci posle `session` s kanalem relace.
+pub(super) fn start_termd_power(
+    s: &Startup,
+    reg: &mut Reg,
+    own: fsproto::FsClient,
+    audio: Option<Channel>,
+    exec: Option<Channel>,
+    power: Option<Channel>,
+) -> Result<(Process, Window), String> {
     let initfs = Initfs::open(s).map_err(|e| fail("initfs", e))?;
     let image = initfs.find("termd").ok_or("termd neni v initfs")?;
     let vmo = s.initfs.as_ref().ok_or("initfs chybi")?;
@@ -222,8 +235,11 @@ pub(super) fn start_termd_fs(s: &Startup, reg: &mut Reg, own: fsproto::FsClient,
     let mut handles = alloc::vec![
         StartHandle::user(own.into_channel().into_handle()),
         StartHandle::user(there.into_handle()),
-        StartHandle::new(kind::INITFS, 0, vmo.handle().duplicate(None).map_err(|e| fail("initfs", e))?),
     ];
+    if let Some(p) = power {
+        handles.push(StartHandle::user(p.into_handle()));
+    }
+    handles.push(StartHandle::new(kind::INITFS, 0, vmo.handle().duplicate(None).map_err(|e| fail("initfs", e))?));
     if let Some(a) = audio {
         // Zvuk je volitelny handle se stitkem (poradi nehraje roli).
         handles.push(StartHandle::tagged(term::ctl::tag::AUDIO, a.into_handle()));
