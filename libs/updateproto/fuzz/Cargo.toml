@@ -1,0 +1,30 @@
+# Fuzz cile pro cargo-fuzz (libFuzzer; Linux nebo WSL):
+#   cd libs/updateproto/fuzz && cargo +nightly fuzz run manifest -- -max_total_time=600
+# Samostatny workspace (neni v hlavnim). Manifest, podpis, seznam klicu
+# a stav slotu jsou vstup ze site a z ESP: zadny vstup nesmi spadnout.
+[package]
+name = "updateproto-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+updateproto = { path = ".." }
+
+[[bin]]
+name = "manifest"
+path = "fuzz_targets/manifest.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "state"
+path = "fuzz_targets/state.rs"
+test = false
+doc = false
+
+[workspace]

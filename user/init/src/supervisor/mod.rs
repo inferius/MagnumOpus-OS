@@ -279,6 +279,8 @@ impl Supervisor {
             // Kolo nejdyl 2 s: prehled uloh (stav sluzeb, ikona v liste).
             let happened = self.step(startup, Some(time::deadline_after(core::time::Duration::from_secs(2))));
             crate::tasks::sync(self);
+            // Potvrzeni zkusebniho startu po aktualizaci.
+            crate::update::health(self);
             // Snimek stavu pro systemove nastroje agenta (jen cteni).
             crate::agent::publish(&self.status(), &happened);
         }
@@ -471,7 +473,6 @@ impl Supervisor {
     }
 
     /// Bezi sluzba (proces existuje: bezi, nebo ceka na potvrzeni)?
-    #[cfg(feature = "tests")]
     pub fn is_running(&self, name: &str) -> bool {
         self.entries
             .iter()
@@ -519,7 +520,6 @@ impl Supervisor {
     }
 
     /// Stav jedne sluzby.
-    #[cfg(feature = "tests")]
     pub fn status_of(&self, name: &str) -> Option<ServiceStatus> {
         self.status().into_iter().find(|s| s.name == name)
     }

@@ -190,7 +190,7 @@ fn command(
             "if=none,id=osdisk,format=raw,file={}",
             image.display()
         ))
-        .args(["-device", &blk("osdisk")])
+        .args(["-device", &if opts.boot_nvme { String::from("nvme,drive=osdisk,serial=MO-BOOT,bootindex=0") } else { blk("osdisk") }])
         // Maly disk pro test ovladace (GPT s nasim oddilem 1 MiB, testy do
         // nej zapisuji).
         .arg("-drive")

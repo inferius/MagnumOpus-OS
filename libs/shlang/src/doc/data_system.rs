@@ -240,6 +240,18 @@ pub const DOCS: &[Doc] = &[
         needs_en: "a signed-in session (decisions belong to the session's user)",
     },
     Doc {
+        name: "update",
+        short_en: "system update from the server in the settings (an administration action): `update`, `update status`, `update rollback`",
+        long_cs: "Bez argumentu zkontroluje server z `/system/config/aktualizace.toml`, ověří podpis a verzi a po potvrzení člověkem s rolí správy (systémový dialog) stáhne novou verzi do druhého slotu na oddílu EFI. Použije se po restartu; když třikrát nenastartuje, zavaděč vrátí současnou verzi. `update status` ukáže sloty, verze, zbývající pokusy a místo; `update rollback` vrátí při dalším startu předchozí verzi, pokud to ochrana proti návratu dovolí.",
+        long_en: "Without arguments it checks the server from `/system/config/aktualizace.toml`, verifies the signature and version and after confirmation by a person with the administration role (a system dialog) downloads the new version into the other slot on the EFI partition. It is used after a restart; if it fails to start three times, the loader returns the current version. `update status` shows the slots, versions, remaining attempts and space; `update rollback` returns the previous version at the next boot if rollback protection allows it.",
+        args: &[Arg { name: "action", default: "", cs: "status nebo rollback (bez argumentu instalace)", en: "status or rollback (install without an argument)" }],
+        examples: &[Ex { code: "update status", cs: "Stav slotů a verzí.", en: "Slot and version status.", check: Skip }],
+        related: &["system"],
+        errors: &["SH_ARGS", "ACCESS_DENIED", "CANCELED", "NOT_SUPPORTED", "IO_ERROR"],
+        needs_cs: "zapnuté aktualizace, relace uživatele a potvrzení člověka s rolí správy",
+        needs_en: "updates turned on, a user session and confirmation by a person with the administration role",
+    },
+    Doc {
         name: "system",
         short_en: "change in /system (an administration action): `system write <target> <source>`, `system rm <path>`, `system mkdir <path>`",
         long_cs: "Změní systémový soubor nebo složku v `/system`: `write` zapíše obsah souboru `zdroj` (nejvýš 60 KiB) do `cíl`, `rm` smaže soubor nebo prázdnou složku, `mkdir` založí složku. Lidé do `/system` jinak nesmí; tohle je úkon správy a potvrdí ho člověk s rolí správy v systémovém dialogu (stejně ve vydání i ve vývoji). `/system/accounts` (databáze účtů) nejde změnit nikdy.",

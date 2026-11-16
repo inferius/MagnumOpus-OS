@@ -1,0 +1,18 @@
+[package]
+name = "updateproto"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Aktualizace systemu A/B: podepsany manifest, klice, stav slotu na ESP (docs/cs/aktualizace.md)"
+
+[features]
+default = ["verify"]
+# Rozbor manifestu a overeni podpisu (updated, instalator). Zavadec
+# potrebuje jen stav slotu (`state`) a bere crate bez vychozich funkci.
+verify = ["dep:ed25519-dalek", "dep:sha2"]
+# Podpis manifestu (jen xtask na vyvojovem PC).
+sign = ["verify"]
+
+[dependencies]
+ed25519-dalek = { version = "3", default-features = false, optional = true }
+sha2 = { version = "0.11", default-features = false, optional = true }

@@ -2092,6 +2092,7 @@ dependencies = [
  "fileops",
  "fsproto",
  "guiproto",
+ "httpc",
  "inputproto",
  "installplan",
  "launchproto",
@@ -2113,6 +2114,7 @@ dependencies = [
  "testkit",
  "theme",
  "ttyproto",
+ "updateproto",
  "wire",
  "xxhash-rust",
  "yuv",
@@ -2168,11 +2170,13 @@ dependencies = [
  "diskguard",
  "fatw",
  "fs",
+ "initfs",
  "installplan",
  "keymap",
  "libos",
  "rand_core 0.6.4",
  "taskproto",
+ "updateproto",
  "xxhash-rust",
 ]
 
@@ -2407,6 +2411,7 @@ dependencies = [
  "elf",
  "log",
  "uefi",
+ "updateproto",
 ]
 
 [[package]]
@@ -4288,6 +4293,28 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
 
 [[package]]
+name = "updated"
+version = "0.1.0"
+dependencies = [
+ "accountproto",
+ "blockproto",
+ "fatw",
+ "fsproto",
+ "httpc",
+ "libos",
+ "netproto",
+ "updateproto",
+]
+
+[[package]]
+name = "updateproto"
+version = "0.1.0"
+dependencies = [
+ "ed25519-dalek 3.0.0",
+ "sha2 0.11.0",
+]
+
+[[package]]
 name = "ureq"
 version = "3.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4782,6 +4809,7 @@ dependencies = [
  "driverkit",
  "exfat-fs",
  "fatfs",
+ "fatw",
  "fs",
  "http-body-util",
  "hyper",
@@ -4799,6 +4827,7 @@ dependencies = [
  "tls",
  "tokio",
  "tokio-rustls",
+ "updateproto",
  "volfs",
  "volproto",
  "webpki-root-certs",

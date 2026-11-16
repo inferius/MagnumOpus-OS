@@ -163,3 +163,75 @@ fn big_file_in_runs_and_overwrite() {
     let mut f = fs.root_dir().create_file("DALSI.TXT").unwrap();
     f.write_all(&[5u8; 100_000]).unwrap();
 }
+
+// --- upravy pro aktualizace (edit.rs) ---
+
+#[test]
+fn prepis_na_miste_nemeni_velikost_ani_cluster() {
+    let t = Stamp::new(2026, 11, 16, 10, 0, 0);
+    let mut v = Volume::open(Mem(image())).unwrap();
+    v.write_file("os", "STAV0.CFG", &[b'a'; 512], t).unwrap();
+    let before = v.file_info("os/STAV0.CFG").unwrap().unwrap();
+    let mut img_before = v.into_device().0;
+    let mut v = Volume::open(Mem(img_before.clone())).unwrap();
+    v.overwrite_in_place("os/stav0.cfg", &[b'b'; 512]).unwrap();
+    assert_eq!(v.file_info("os/STAV0.CFG").unwrap().unwrap(), before, "velikost a prvni cluster");
+    // Jina delka = chyba, nic se nezapise.
+    assert_eq!(v.overwrite_in_place("os/stav0.cfg", &[b'c'; 100]), Err(Error::Corrupted));
+    assert_eq!(v.overwrite_in_place("os/neni.cfg", &[b'c'; 512]), Err(Error::BadName));
+    let mut img = v.into_device().0;
+    assert_eq!(read(&mut img, "os/STAV0.CFG"), vec![b'b'; 512]);
+    // Mimo data souboru se nezmenil ani bajt (FAT, adresar, ostatni).
+    let changed: Vec<usize> = (0..img.len()).filter(|&i| img[i] != img_before[i]).collect();
+    assert_eq!(changed.len(), 512, "jen 512 B dat souboru");
+    assert_eq!(read(&mut img_before, "os/STAV0.CFG"), vec![b'a'; 512]);
+}
+
+#[test]
+fn smazani_proud_volne_misto_a_unikle_clustery() {
+    let t = Stamp::new(2026, 11, 16, 10, 0, 0);
+    let mut v = Volume::open(Mem(image())).unwrap();
+    let free0 = v.free_bytes().unwrap();
+    // Zapis proudem po usecich (data se generuji, v pameti cely soubor neni).
+    let size = 3_000_123u64;
+    let mut pos = 0u64;
+    let mut fill = |b: &mut [u8]| {
+        for x in b.iter_mut() {
+            *x = (pos % 241) as u8;
+            pos += 1;
+        }
+        Ok(())
+    };
+    v.write_file_stream("os/b", "INITFS.IMG", size, t, &mut fill).unwrap();
+    assert!(v.free_bytes().unwrap() < free0 - size);
+    // Cteni po usecich da totez.
+    let mut n = 0u64;
+    let mut ok = true;
+    assert!(v.read_file_with("os/b/initfs.img", &mut |b| {
+        ok &= b.iter().all(|&x| { let e = (n % 241) as u8; n += 1; x == e });
+        Ok(())
+    }).unwrap());
+    assert!(ok && n == size);
+    assert!(!v.read_file_with("os/b/neni.img", &mut |_| Ok(())).unwrap());
+    assert!(v.total_bytes() > free0);
+    let mut img = v.into_device().0;
+    let got = read(&mut img, "os/b/INITFS.IMG");
+    assert_eq!(got.len() as u64, size);
+    assert!(got.iter().enumerate().all(|(i, &x)| x == (i as u64 % 241) as u8));
+    // Smazani vrati misto (az na slozky os a os/b).
+    let mut v = Volume::open(Mem(img)).unwrap();
+    assert!(v.remove_file("os/b/initfs.img").unwrap());
+    assert!(!v.remove_file("os/b/initfs.img").unwrap());
+    assert!(v.free_bytes().unwrap() >= free0 - 2 * v.cluster_size());
+    assert_eq!(v.reclaim().unwrap(), 0, "po cistem smazani nic neuniklo");
+    // Preruseny zapis: clustery obsazene ve FAT bez polozky -> reclaim.
+    let free1 = v.free_bytes().unwrap();
+    let cs = v.find_free(5).unwrap();
+    v.link(&cs).unwrap();
+    assert_eq!(v.free_bytes().unwrap(), free1 - 5 * v.cluster_size());
+    assert_eq!(v.reclaim().unwrap(), 5);
+    assert_eq!(v.free_bytes().unwrap(), free1);
+    // Cizi soubor prezil vsechno.
+    let mut img = v.into_device().0;
+    assert_eq!(read(&mut img, "cizi.txt"), b"cizi data");
+}

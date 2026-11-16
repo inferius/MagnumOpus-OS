@@ -22,10 +22,35 @@ use libos::{Error, Result, println};
 use crate::disks::{Disk, FsPart, Part};
 
 /// Soubory systemu z ESP zive flashky: (cesta na flashce, cesta na cili).
-/// Instaluje se `os/instfs.img` (jmeno 8.3 kvuli fatw) (bez vyvojoveho autoprihlaseni).
+/// Instaluje se `os/instfs.img` (jmeno 8.3 kvuli fatw) (bez vyvojoveho
+/// autoprihlaseni) do slotu A (`docs/cs/aktualizace.md`).
 fn files() -> [(&'static str, &'static str); 3] {
     let boot = if cfg!(target_arch = "aarch64") { "EFI/BOOT/BOOTAA64.EFI" } else { "EFI/BOOT/BOOTX64.EFI" };
-    [(boot, boot), ("os/kernel.elf", "os/kernel.elf"), ("os/instfs.img", "os/initfs.img")]
+    [(boot, boot), ("os/kernel.elf", "os/a/kernel.elf"), ("os/instfs.img", "os/a/initfs.img")]
+}
+
+/// Podepsany manifest instalovane verze na flashce (`xtask usb`, jen s
+/// klicem aktualizaci): jde do slotu A, jeho verze je nejvyssi znama.
+const MANIFEST: (&str, &str) = ("os/instfs.man", "os/instfs.sig");
+
+/// Manifest a podpis z flashky, overene klici instalovaneho initfs
+/// (`update-keys`). `None` = neni, nebo neplatny (system pak aktualizace
+/// pouzije az po instalaci s klicem; nejvyssi znama verze 0).
+fn slot_manifest(live: &Disk, instfs: &[u8]) -> Option<(Vec<u8>, Vec<u8>, u64)> {
+    let t = live.table()?;
+    let esp = t.entries().find(|e| !e.is_empty() && e.type_guid == ESP_TYPE)?;
+    let mut vol = fatw::Volume::open(Part { disk: live, first: esp.first, sectors: esp.last - esp.first + 1 }).ok()?;
+    let m = vol.read_file(MANIFEST.0).ok()??;
+    let sig = vol.read_file(MANIFEST.1).ok()??;
+    let keys = initfs::Initfs::parse(instfs).ok().and_then(|f| f.find("update-keys").map(|x| x.data.to_vec())).unwrap_or_default();
+    let keys = updateproto::keys::Keys::parse(&keys).ok()?;
+    match updateproto::manifest::verify(&m, &sig, &keys) {
+        Ok(man) => Some((m, sig, man.version)),
+        Err(e) => {
+            println!("installd: manifest instalovane verze odmitnut ({e}); slot A bez manifestu");
+            None
+        }
+    }
 }
 
 /// Volby zavadece na cilove ESP (`os/boot.cfg`, jmeno 8.3, obsah ve stylu TOML; cte loader): vychozi
@@ -59,6 +84,7 @@ pub fn install(cx: &mut Ctx, plan: &Plan, settings: &Settings, account: &Account
     // Otisk kazdeho souboru hned po precteni: overeni porovna zapsana data
     // s nim (zdroj se z pameti uvolni hned po zapisu).
     let sums: Vec<Sum> = sources.iter().map(|d| Sum::of(d)).collect();
+    let manifest = sources.get(2).and_then(|instfs| slot_manifest(cx.live, instfs));
     let bytes: usize = sources.iter().map(Vec::len).sum();
     println!("installd: cteni zdroje {} MiB za {} ms", bytes >> 20, ms_since(t0));
 
@@ -91,6 +117,20 @@ pub fn install(cx: &mut Ctx, plan: &Plan, settings: &Settings, account: &Account
     }
     vol.write_file("os", "boot.cfg", boot_cfg(settings.default_magnum).as_bytes(), fatw::Stamp::default())
         .map_err(fat_err)?;
+    // Sloty aktualizaci: manifest slotu A a oba soubory stavu v plne
+    // velikosti (zavadec a updated je pak jen prepisuji na miste).
+    let min_version = match &manifest {
+        Some((m, sig, v)) => {
+            vol.write_file("os/a", "manifest", m, fatw::Stamp::default()).map_err(fat_err)?;
+            vol.write_file("os/a", "manifest.sig", sig, fatw::Stamp::default()).map_err(fat_err)?;
+            *v
+        }
+        None => 0,
+    };
+    let st = updateproto::state::SlotState::installed(min_version).encode().map_err(|_| Error::InvalidArgs)?;
+    for name in ["stav0.cfg", "stav1.cfg"] {
+        vol.write_file("os", name, &st, fatw::Stamp::default()).map_err(fat_err)?;
+    }
     println!("installd: kopie na ESP za {} ms", ms_since(t0));
 
     let data_part = || Part { disk: cx.target, first: plan.data.0, sectors: plan.data.1 - plan.data.0 + 1 };

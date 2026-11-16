@@ -59,7 +59,10 @@ výpadku proudu pro testy FS).
    pro aplikace (štítek `LAUNCH`); supervisor ho sleduje, restart zatím
    ne **[implementováno]**,
 9. v běžném běhu GUI (`compd`, okna `gui-term` a `gui-demo`), bez GUI
-   záložní konzoli (viz [Terminál](#terminál)).
+   záložní konzoli (viz [Terminál](#terminál)),
+10. `updated`, jsou-li aktualizace zapnuté nebo je start zkušební (potvrzení
+   startu dělá supervisor v každém kole), viz
+   [Aktualizace systému](aktualizace.md).
 
 Konfiguraci `fsd` (první zpráva řídicího kanálu) posílá init vždy:
 `debug` v testovacím běhu, jinak `normal`. fsd na ni před připojením

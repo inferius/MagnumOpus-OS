@@ -63,7 +63,10 @@ switch `fsd` to debug mode (power-loss simulation for the FS tests).
    it, no restart yet **[implemented]**,
 9. in the normal run the GUI (`compd`, the windows `gui-term` and
    `gui-demo`), without a GUI the fallback console (see
-   [Terminal](#terminal)).
+   [Terminal](#terminal)),
+10. `updated`, when updates are turned on or the boot is a trial (the
+   supervisor confirms the boot in every round), see
+   [System updates](system-updates.md).
 
 init always sends the `fsd` configuration (the first message of the control
 channel): `debug` in the test run, `normal` otherwise. fsd waits for it

@@ -81,6 +81,10 @@ pub struct Devices {
     /// a nasich oddilu - kontroluje ovladac) a model disku. Preda je jen
     /// instalatoru (`installd`).
     pub raw: spin::Mutex<Vec<(Channel, String)>>,
+    /// Nase ESP vsech disku (`block-bootesp`): kanal a GUID oddilu. Init
+    /// z nich vybere ESP, ze ktere zavadec startoval, a preda ji jen sluzbe
+    /// aktualizaci (`docs/cs/aktualizace.md`); ostatni zavre.
+    pub boot_esp: spin::Mutex<Vec<(Channel, [u8; 16])>>,
     /// Kopie initfs: spousteni procesu media za behu (`removable.rs`).
     pub initfs: Option<libos::Vmo>,
 }
@@ -151,7 +155,7 @@ pub fn devmgr_message(d: &Devices, m: libos::Message) -> usize {
             0
         }
         // Raw kanal disku pripojeneho za behu: instalator ho za behu nebere.
-        x if x.starts_with(b"block-raw") || x == b"block-logy" => 0,
+        x if x.starts_with(b"block-raw") || x.starts_with(b"block-bootesp") || x == b"block-logy" => 0,
         // Zvukova karta pripojena nebo jeji ovladac restartovany (devmgr).
         b"audio" => {
             let n = m.handles.len();
@@ -217,6 +221,7 @@ pub fn start_devices(startup: &Startup) -> Result<Devices> {
     let logy = spin::Mutex::new(None);
     let mut stick = None;
     let raw = spin::Mutex::new(Vec::new());
+    let boot_esp = spin::Mutex::new(Vec::new());
     loop {
         // Spravce muze mlcet dlouho: PS/2 (az 5 s) a pruchod USB (az 10 s).
         let msg = control.read(Some(time::deadline_after(DEVMGR_TIMEOUT)))?;
@@ -242,6 +247,13 @@ pub fn start_devices(startup: &Startup) -> Result<Devices> {
                 }
             }
             d if d.starts_with(b"block-media") => crate::removable::offer(None, d, msg.handles),
+            d if d.starts_with(b"block-bootesp") => {
+                // `block-bootesp <ss> <guid hex> <model>`
+                let guid = core::str::from_utf8(d).ok().and_then(|t| t.split(' ').nth(2)).and_then(parse_guid);
+                if let (Some(g), Some(h)) = (guid, msg.handles.into_iter().next()) {
+                    boot_esp.lock().push((Channel::from_handle(h), g));
+                }
+            }
             d if d.starts_with(b"block-raw") => {
                 if let Some(h) = msg.handles.into_iter().next() {
                     let model = core::str::from_utf8(&d[9..]).unwrap_or("").trim();
@@ -283,6 +295,7 @@ pub fn start_devices(startup: &Startup) -> Result<Devices> {
         logy,
         stick,
         raw,
+        boot_esp,
         initfs: crate::removable::initfs_vmo(startup),
     })
 }
@@ -613,4 +626,16 @@ fn start_fwd(startup: &Startup, devices: &Devices, netd: Channel, sup: &mut crat
         return Err(Error::IoError);
     }
     Ok((app.process, app.control, agent))
+}
+
+/// GUID oddilu z hex textu zpravy `block-bootesp` (32 znaku).
+fn parse_guid(h: &str) -> Option<[u8; 16]> {
+    if h.len() != 32 {
+        return None;
+    }
+    let mut g = [0u8; 16];
+    for (i, b) in g.iter_mut().enumerate() {
+        *b = u8::from_str_radix(h.get(2 * i..2 * i + 2)?, 16).ok()?;
+    }
+    Some(g)
 }

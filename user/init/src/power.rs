@@ -171,6 +171,15 @@ pub fn request_from_shell(data: &[u8], chan: Channel, session: Option<u64>) -> O
             Ok(on) => Reply::Text(alloc::string::String::from(if on { "on" } else { "off" })),
             Err(e) => Reply::Failed(e),
         },
+        // Aktualizace (`update`): stav hned, instalace a navrat po dialogu
+        // na kanal z odpovedi.
+        Ok(Request::Update { op }) => match crate::update::from_shell(session, &op) {
+            Ok(ch) => {
+                let _ = chan.write(&Reply::Ok.encode(), alloc::vec![ch.into_handle()]);
+                return Some(chan);
+            }
+            Err(r) => r,
+        },
         Ok(Request::Report) => match crate::logd::report() {
             Ok((path, preview)) => Reply::Text(alloc::format!("{path}
 {preview}")),

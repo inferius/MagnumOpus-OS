@@ -24,7 +24,6 @@ use alloc::vec::Vec;
 use core::time::Duration;
 
 use guiproto::control::{self, ConnectInfo};
-#[cfg(feature = "tests")]
 use guiproto::control::Status;
 use libos::initfs::Initfs;
 use libos::spawn::StartHandle;
@@ -445,7 +444,6 @@ impl Gui {
         Ok(Channel::from_handle(h.remove(0)))
     }
 
-    #[cfg(feature = "tests")]
     pub fn status(&self) -> Result<Status> {
         let (t, _) = self.command(control::STATUS.as_bytes(), Vec::new())?;
         Status::parse(&t).ok_or(Error::Corrupted)

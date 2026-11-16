@@ -57,6 +57,7 @@ mod terminal;
 #[cfg(feature = "tests")]
 mod tests;
 mod testrun;
+mod update;
 
 use libos::{Error, Startup, println};
 
@@ -126,6 +127,8 @@ fn main(startup: Startup) -> i64 {
         }
         Err(e) => println!("init: spousteci sluzbu (launchd) nelze spustit: {e}"),
     }
+    // Spusteny slot aktualizaci (log, potvrzeni startu, vyber ESP).
+    update::load(&startup);
     // Sluzba ACPI (napajeni, tlacitka): co nejdriv, inicializace ACPICA
     // bezi soubezne se startem ostatnich sluzeb.
     match power::start(&startup) {
@@ -326,11 +329,18 @@ fn main(startup: Startup) -> i64 {
         display_native::supervise(&mut sup);
         // Test instalace ze zive flashky (jen se souborem odpovedi v initfs).
         install::test_hook();
+        // Aktualizace (zapnute v nastaveni, nebo potvrzeni zkusebniho startu).
+        if let Some(d) = system::devices() {
+            update::start(d, &mut sup);
+        }
         // Bezny beh: init je supervisor a nekonci.
         sup.run(&startup);
     }
     // Testovaci beh (jadro s qemu-test): testy userspace, pak konec
     // s vysledkem (jadro ukonci QEMU). Testy supervisor ridi samy.
+    // Zkusebni start po aktualizaci: potvrzeni podle zdravi sluzeb jako
+    // v beznem behu (sada `aktualizace` pak overi vysledek).
+    update::test_health(&startup, &mut sup);
     drop(sup);
     testrun::run(&startup, power_test, crash_test)
 }

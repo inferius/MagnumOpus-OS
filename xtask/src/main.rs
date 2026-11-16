@@ -48,6 +48,8 @@ mod symbolize;
 mod testcode;
 mod testdisks;
 mod unicode;
+mod update;
+mod updatetest;
 mod usb;
 mod vmware;
 mod venus;
@@ -89,6 +91,13 @@ prikazy:
   vmware   obraz ziveho USB jako disk VMware: sestavi, prevede na VMDK,
            zazalohuje a nahradi <slozka>/magnumopus.vmdk; --dir <slozka>
            nebo MO_VMWARE_DIR; bezici VM odmitne
+  update-key
+           vyvojovy klic aktualizaci mimo repozitar (jednou; MO_UPDATE_KEY
+           = jina cesta); obrazy pak prijmou aktualizace podepsane jim
+  serve-update [--port 8740]
+           sestavi system bez vyvojoveho profilu, podepise balicek verze
+           (target/update/<arch>) a podava ho po HTTP pro prikaz `update`
+           (docs/cs/aktualizace.md)
   docs     HTML dokumentace z docs/ do target/docs (s kontrolou odkazu)
   wine [--keep-going]
            Wine 11 pro Windows vrstvu ve WSL (LLVM 23, docs/cs/windows-vrstva.md);
@@ -238,6 +247,9 @@ pub struct Options {
     /// Zvlastni beh testu zaznamu padu (`crashtest`): QEMU bez
     /// `-no-reboot` (jadro po panice restartuje).
     crash_test: bool,
+    /// Spousteci disk jako NVMe misto virtio (test aktualizaci: ovladac
+    /// virtio-blk nenabizi pohled na ESP, `block-bootesp`).
+    boot_nvme: bool,
 }
 
 fn main() -> ExitCode {
@@ -353,6 +365,7 @@ fn run_cli() -> Result<()> {
         wine: false,
         share: None,
         crash_test: false,
+        boot_nvme: false,
     };
     let mut gpu_set = false;
     let mut vmware_dir: Option<std::path::PathBuf> = None;
@@ -360,6 +373,7 @@ fn run_cli() -> Result<()> {
     // `--no-host` (test): bez host testu, checku druhe architektury a docs
     // (druha architektura v `xtask ci`, prvni krok je uz udelal).
     let mut no_host = false;
+    let mut serve_port = update::PORT;
     let mut keep_going = false;
     while let Some(arg) = args.next() {
         match arg.to_str() {
@@ -425,6 +439,10 @@ fn run_cli() -> Result<()> {
             }
             Some("--no-power") => no_power = true,
             Some("--no-host") => no_host = true,
+            Some("--port") => {
+                let value = args.next().ok_or("--port ocekava cislo portu")?;
+                serve_port = value.to_string_lossy().parse().map_err(|_| "--port ocekava cislo portu")?;
+            }
             Some("--driver") => {
                 let value = args.next().ok_or("--driver ocekava jmeno ovladace")?;
                 opts.test_driver = Some(value.to_string_lossy().into_owned());
@@ -597,7 +615,8 @@ repeat = {}
             let usb_only = (usb_selected || install_selected || install_gui_selected) && suites.is_empty();
             let release_only = opts.test_only == "release";
             let reboot_only = opts.test_only == "opakovany-start";
-            if !power_only && !usb_only && !release_only && !reboot_only && opts.test_only != "zaznam-padu" {
+            let update_only = opts.test_only == "aktualizace";
+            if !power_only && !usb_only && !release_only && !reboot_only && !update_only && opts.test_only != "zaznam-padu" {
                 let artifacts = build(&opts)?;
                 let image = image_for(&artifacts, &opts)?;
                 qemu::run(&image, &artifacts, &opts)?;
@@ -617,6 +636,11 @@ repeat = {}
             // opakovany-start` jen tento beh): chyby "prvni start vs. dalsi".
             if opts.test_only.is_empty() || reboot_only {
                 boottest::run(&mut opts)?;
+            }
+            // Aktualizace A/B: vic startu nad diskem se sloty, pomocny server
+            // balicku (`--only aktualizace` jen tento beh).
+            if opts.test_only.is_empty() || update_only {
+                updatetest::run(&mut opts)?;
             }
             // Zaznam padu jadra prezije restart (`--only zaznam-padu` jen ten).
             if opts.test_only.is_empty() || opts.test_only == "zaznam-padu" {
@@ -659,6 +683,8 @@ repeat = {}
         Some("check") => check_kernel(opts.arch, &opts),
         Some("usb") => usb::command(&mut opts, usb_args.as_ref().unwrap()),
         Some("vmware") => vmware::command(&mut opts, vmware_dir),
+        Some("update-key") => update::command_key(),
+        Some("serve-update") => update::command_serve(&mut opts, serve_port),
         Some("symbolize") => {
             let file = symbolize_file.ok_or("symbolize ocekava soubor (zaznam padu, balicek, log)")?;
             let a = opts.arch;
@@ -862,6 +888,8 @@ fn host_tests(found: &[drivers::Found], only_driver: Option<&str>) -> Result<()>
             "--package",
             "ssh",
             "--package",
+            "updateproto",
+            "--package",
             "httpc",
             "--package",
             "dns",
@@ -1010,6 +1038,7 @@ const USER_PROGRAMS: &[&str] = &[
     "logd",
     "logrescue",
     "installd",
+    "updated",
     "fsd",
     "timed",
     "termd",
@@ -1067,6 +1096,7 @@ const INITFS_FILES: &[(&str, &str)] = &[
     ("gui-term.manifest.toml", "user/gui-term/gui-term.manifest.toml"),
     ("ntpd.manifest.toml", "user/ntpd/ntpd.manifest.toml"),
     ("sshd.manifest.toml", "user/sshd/sshd.manifest.toml"),
+    ("updated.manifest.toml", "user/updated/updated.manifest.toml"),
     ("std-exec.manifest.toml", "user/std-exec/std-exec.manifest.toml"),
     ("ping.manifest.toml", "user/nettools/ping.manifest.toml"),
     ("nc.manifest.toml", "user/nettools/nc.manifest.toml"),
@@ -1326,6 +1356,10 @@ fn build(opts: &Options) -> Result<Artifacts> {
         files.push((Manifest::file_name(&f.manifest.name), data));
     }
     files.push((String::from("certs.pem"), webhelper::bundle_pem()));
+    // Verejny klic aktualizaci (bez klice system aktualizace odmitne).
+    if let Some(keys) = update::initfs_keys()? {
+        files.push((String::from(update::KEYS_FILE), keys));
+    }
     // Vydani (bez vyvojoveho profilu) nesmi mit kod rezimu vyvojare
     // a sestaveni mimo `xtask test` kod testu (tvrda chyba).
     let dev = devmode::dev_profile(opts);

@@ -49,6 +49,8 @@ thread at libos's `_start` symbol with the bootstrap channel handle in
      `sys::fb_info` / `sys::fb_claim`, see [System calls](syscalls.md#fb_control)),
    - `acpi` - ACPI data from the kernel (`init` only, kind `ACPI`,
      `abi::acpi::Info`; init passes it to the `acpid` service),
+   - `boot_slot` - the booted update slot (`init` only, kind `BOOT_SLOT`,
+     `abi::bootslot::SlotInfo`),
    - `bootstrap` - channel to the parent for further communication,
    - `flags` - start flags from the `SELF_PROCESS` argument
      (`abi::bootstrap::flags`; the kernel sets them only for init, e.g. `TEST_RUN`),

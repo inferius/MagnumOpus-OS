@@ -1,0 +1,16 @@
+# Sluzba aktualizaci systemu (docs/cs/aktualizace.md). Cil site (server
+# z /system/config/aktualizace.toml) urci init; manifest dava jen prava.
+[app]
+id = "org.magnumopus.updated"
+name = "Aktualizace systemu"
+
+[limits]
+# Stahuje proudem primo na ESP (zadny soubor cely v pameti).
+memory = "24M"
+kernel_memory = "2M"
+stack = "256K"
+
+[network]
+rights = ["tcp", "dns"]
+sockets = 4
+buffers = "2M"

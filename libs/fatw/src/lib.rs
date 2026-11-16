@@ -539,6 +539,8 @@ impl<D: Device> Volume<D> {
     }
 }
 
+mod edit;
+pub use edit::Stream;
 pub mod format;
 
 #[cfg(test)]

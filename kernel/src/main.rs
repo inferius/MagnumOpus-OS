@@ -86,7 +86,12 @@ extern "C" fn _start(boot_info: &'static BootInfo) -> ! {
     arch::clear_cpu_local();
     arch::init_early(boot_info);
     if boot_info.magic != BOOT_INFO_MAGIC || boot_info.version != BOOT_INFO_VERSION {
-        let _ = writeln!(arch::debug_serial(), "kernel: neplatny BootInfo od loaderu");
+        let _ = writeln!(
+            arch::debug_serial(),
+            "kernel: neplatny BootInfo od loaderu (verze {}, jadro ceka {}): zavadec a jadro nejsou ze stejneho sestaveni",
+            if boot_info.magic == BOOT_INFO_MAGIC { boot_info.version } else { 0 },
+            BOOT_INFO_VERSION
+        );
         arch::halt_forever();
     }
 
@@ -118,6 +123,23 @@ extern "C" fn _start(boot_info: &'static BootInfo) -> ! {
     if boot_info.boot_flags & boot_info::boot_flags::RESCUE_LOGS != 0 {
         log::info!("rezim: vytahnout logy nainstalovaneho systemu (volba zavadece)");
         userboot::RESCUE_LOGS.store(true, core::sync::atomic::Ordering::Relaxed);
+    }
+    // Slot aktualizaci od zavadece (init ho dostane jako `BOOT_SLOT`).
+    {
+        let trial = boot_info.boot_flags & boot_info::boot_flags::TRIAL != 0;
+        let mut s = userboot::BOOT_SLOT.lock();
+        s.slot = boot_info.boot_slot;
+        s.flags = if trial { abi::bootslot::flags::TRIAL } else { 0 };
+        s.loader_version = boot_info.loader_version;
+        s.esp_part_guid = boot_info.esp_part_guid;
+        if boot_info.boot_slot != 0 {
+            log::info!(
+                "slot aktualizaci {}{} (zavadec verze {})",
+                if boot_info.boot_slot == 1 { "a" } else { "b" },
+                if trial { ", zkusebni start" } else { "" },
+                boot_info.loader_version
+            );
+        }
     }
     sysinfo::log_machine(boot_info);
 

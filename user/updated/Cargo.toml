@@ -1,0 +1,21 @@
+[package]
+name = "updated"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "updated"
+test = false
+bench = false
+
+[dependencies]
+libos = { path = "../../libs/libos" }
+blockproto = { path = "../../libs/blockproto" }
+fatw = { workspace = true }
+fsproto = { path = "../../libs/fsproto" }
+netproto = { path = "../../libs/netproto", features = ["client"] }
+httpc = { path = "../../libs/httpc" }
+accountproto = { path = "../../libs/accountproto" }
+updateproto = { path = "../../libs/updateproto" }

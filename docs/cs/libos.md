@@ -47,6 +47,8 @@ Jádro (u `init`) nebo rodič (u ostatních) spustí první vlákno na symbolu
      `sys::fb_info` / `sys::fb_claim`, viz [Syscally](syscally.md#fb_control)),
    - `acpi` - údaje o ACPI od jádra (jen `init`, druh `ACPI`,
      `abi::acpi::Info`; init je předá službě `acpid`),
+   - `boot_slot` - spuštěný slot aktualizací (jen `init`, druh
+     `BOOT_SLOT`, `abi::bootslot::SlotInfo`),
    - `bootstrap` - kanál k rodiči pro další komunikaci,
    - `flags` - příznaky startu z argumentu `SELF_PROCESS`
      (`abi::bootstrap::flags`; jádro nastavuje jen initu, např. `TEST_RUN`),

@@ -561,3 +561,19 @@ fn klienti_ssh_a_vyzvy() {
     let a = PromptAnswer { id: 7, ok: true, text: Secret::from("tajne") };
     assert_eq!(PromptAnswer::decode(&a.encode()).unwrap(), a);
 }
+
+#[test]
+fn aktualizace_systemu_parametry() {
+    use crate::elevate::SystemUpdate;
+    for u in [
+        SystemUpdate::Install { version: 1_763_290_000, label: "0.1.0 cf963f2".into(), size: 110 << 20, manifest_sha256: [5; 32] },
+        SystemUpdate::Rollback { label: "0.1.0 abc".into() },
+    ] {
+        assert_eq!(SystemUpdate::decode(&u.encode()).unwrap(), u);
+    }
+    let mut b = SystemUpdate::Rollback { label: "x".into() }.encode();
+    b.push(0);
+    assert_eq!(SystemUpdate::decode(&b), Err(Error::InvalidArgs));
+    assert_eq!(SystemUpdate::decode(&[3]), Err(Error::InvalidArgs));
+    assert!(SystemUpdate::decode(&[1, 0, 0]).is_err());
+}

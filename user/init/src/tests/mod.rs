@@ -72,6 +72,7 @@ mod exceptions;
 mod exceptions_fast;
 mod interrupt;
 mod reboot;
+mod update;
 mod recovery;
 mod recovery_kit;
 mod console;
@@ -144,6 +145,8 @@ const SUITES: &[(&str, Where)] = &[
     // Pri bezne sade jeden start (pocitadlo 1); xtask boottest ji pousti
     // opakovane nad stejnym diskem.
     ("opakovany-start", Where::Init(reboot::TESTS)),
+    // Jen z xtasku (vic startu nad diskem se sloty, pomocny server).
+    ("aktualizace", Where::Init(update::TESTS)),
     ("data FS", Where::Systest),
     ("cas", Where::Init(time::TESTS)),
     ("synchronizace casu", Where::Init(clock_sync::TESTS)),
@@ -224,7 +227,7 @@ fn filter(startup: &Startup) -> (Vec<String>, usize) {
 /// Sady jen na vyzadani (`--only`): potrebuji zvlastni beh (`wine` =
 /// datovy disk s Wine, `cargo xtask test --only wine --wine`), plny beh je
 /// preskoci.
-const ON_REQUEST: &[&str] = &["wine"];
+const ON_REQUEST: &[&str] = &["wine", "aktualizace"];
 
 /// Spusti vsechny testy, vraci pocet selhanych.
 pub fn run_all(startup: &Startup) -> usize {
