@@ -26,6 +26,7 @@ pub mod activity;
 pub mod binary;
 pub mod broker;
 pub mod ctl;
+pub mod emu;
 pub mod fg;
 pub mod perm;
 pub mod program;
