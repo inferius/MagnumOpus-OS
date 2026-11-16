@@ -22,7 +22,6 @@ mod download;
 mod notify;
 mod removable;
 pub(crate) mod restore;
-mod jobs;
 mod state;
 mod systest;
 mod removable_copy;
@@ -129,7 +128,7 @@ const SUITES: &[(&str, Where)] = &[
     ("procesy", Where::Init(fpu::TESTS)),
     ("procesy", Where::Init(dynlink::TESTS)),
     ("procesy", Where::Init(dynlink_disk::TESTS)),
-    ("joby", Where::Init(jobs::TESTS)),
+    ("joby", Where::Systest),
     ("ovladace", Where::Init(drivers::TESTS)),
     ("ovladace z manifestu", Where::Init(driverkit::TESTS)),
     ("disky", Where::Init(disks::TESTS)),

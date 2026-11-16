@@ -5,6 +5,7 @@
 mod basic;
 mod fences;
 mod ipc;
+mod jobs;
 mod memory;
 mod memory_cow;
 mod memory_lazy;
@@ -30,6 +31,7 @@ const SUITES: &[(&str, &[Test])] = &[
     ("pamet", memory_wx::TESTS),
     ("ipc", ipc::TESTS),
     ("ploty", fences::TESTS),
+    ("joby", jobs::TESTS),
 ];
 
 /// Pusti vsechny testy sady `suite`; `None` = systest ji nema.
