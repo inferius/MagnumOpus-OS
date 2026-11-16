@@ -444,6 +444,13 @@ pub fn process_memory_write(process: u32, addr: u64, data: &[u8]) -> Result<usiz
     .map(|v| v as usize)
 }
 
+/// `HANDLE_INFO`: druh objektu a prava vlastniho handlu.
+pub fn handle_info(handle: u32) -> Result<(abi::ObjectType, abi::Rights)> {
+    let v = call(nr::HANDLE_INFO, [u64::from(handle), 0, 0, 0, 0, 0])?;
+    let kind = abi::ObjectType::from_raw(v as u32).ok_or(abi::Error::Corrupted)?;
+    Ok((kind, abi::Rights((v >> 32) as u32)))
+}
+
 /// `THREAD_SELF`: handle volajiciho vlakna s pravy `rights` (0 = vychozi).
 pub fn thread_self(rights: u32) -> Result<u32> {
     call(nr::THREAD_SELF, [u64::from(rights), 0, 0, 0, 0, 0]).map(|v| v as u32)

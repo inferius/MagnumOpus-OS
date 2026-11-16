@@ -184,6 +184,30 @@ pub enum ObjectType {
     DmaMap = 13,
 }
 
+impl ObjectType {
+    /// Vsechny druhy (testy, `from_raw`).
+    pub const ALL: &[ObjectType] = &[
+        Self::Event,
+        Self::Thread,
+        Self::Process,
+        Self::Channel,
+        Self::MemoryObject,
+        Self::Resource,
+        Self::Interrupt,
+        Self::Port,
+        Self::Job,
+        Self::SuspendToken,
+        Self::ExceptionToken,
+        Self::Fence,
+        Self::DmaMap,
+    ];
+
+    /// Druh z cisla (`HANDLE_INFO`); neznamy = `None`.
+    pub fn from_raw(v: u32) -> Option<Self> {
+        Self::ALL.iter().copied().find(|k| *k as u32 == v)
+    }
+}
+
 /// Zprava MSI, kterou ovladac zapise do zarizeni (vystup `INTERRUPT_CREATE`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[repr(C)]

@@ -29,7 +29,7 @@ site menu.
 | [libos](cs/libos.md) | [libos](en/libos.md) | knihovna pro programy / program library |
 | [Reálný čas](cs/cas.md) | [Real time](en/time.md) | zdroje (UEFI, RTC), formát, pásmo / sources (UEFI, RTC), format, zone |
 | [Kódy chyb](cs/chyby.md) | [Error codes](en/errors.md) | kódy chyb a návratové kódy procesů / error and exit codes |
-| [IDL: jazyk popisu protokolů](cs/idl.md) | (anglicky při vydání) | návrh: jazyk .idl, metody, evoluce, rámování, handly, limity, generátor / design: .idl language, methods, evolution, framing, handles, limits, generator |
+| [IDL: jazyk popisu protokolů](cs/idl.md) | [IDL: protocol description language](en/idl.md) | návrh: jazyk .idl, metody, evoluce, rámování, handly, limity, generátor / design: .idl language, methods, evolution, framing, handles, limits, generator |
 | [Init a supervisor](cs/init.md) | [Init and supervisor](en/init.md) | start služeb, zařízení za běhu, restart spadlých služeb, testovací běh / service start-up, run-time devices, restarting crashed services, test run |
 | [Hlášky v logu](cs/hlasky.md) | [Log messages](en/messages.md) | co znamenají a co dělat / what they mean and what to do |
 | [Rust std](cs/rust-std.md) | [Rust std](en/rust-std.md) | návrh std pro aplikace: cíle magnumopus, osrt, sestavení sysrootu, mapování na libos, co chybí v jádře / std design for applications: magnumopus targets, osrt, sysroot build, mapping onto libos, what the kernel lacks |
