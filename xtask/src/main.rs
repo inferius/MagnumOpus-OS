@@ -17,6 +17,7 @@
 mod arch;
 mod audio;
 mod boottest;
+mod ci;
 mod bootwatch;
 mod crashtest;
 mod datadisk;
@@ -75,6 +76,8 @@ prikazy:
   run      image + spusti QEMU (x86_64: q35 + OVMF, aarch64: virt + edk2)
   test     testy knihoven na hostiteli, kontrola prekladu jadra pro ostatni
            architektury, pak jadro a userspace v QEMU bez okna
+  ci       plna sada nad cistou revizi (worktree, vlastni target, zamek,
+           souhrn); --help pro prepinace
   check    jen kontrola prekladu jadra
   symbolize <soubor>  adresy v zaznamu padu, balicku nebo logu na jmena
            funkci (jadro a programy z target/; stejne --arch a --release
@@ -293,6 +296,10 @@ fn run_cli() -> Result<()> {
         eprint!("{USAGE}");
         return Err("chybi prikaz".into());
     };
+    // `ci` ma vlastni prepinace (`ci/mod.rs`).
+    if command == "ci" {
+        return ci::command(args.map(|a| a.to_string_lossy().into_owned()).collect());
+    }
     if command == "new-driver" {
         let rest: Vec<String> = args.map(|a| a.to_string_lossy().into_owned()).collect();
         let d = drivers::parse_new_driver(&rest)?;
