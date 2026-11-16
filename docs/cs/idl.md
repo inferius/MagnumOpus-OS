@@ -105,7 +105,10 @@ oneway quit @2 from init ();
 event progress @3 from systest (done: u32, total: u32);
 ```
 
-- `call` = požadavek -> odpověď | chyba. Generátor udělá pro volající
+- `call` = požadavek -> odpověď | chyba. V `legacy tagged` má odpověď
+  vlastní číslo operace (`-> done @101 (...)`) a chyby jdou jednou
+  zprávou protokolu (`error_message @199 (code: i32);`); v ostatních
+  režimech se odpověď píše bez čísla (`-> (...)`). Generátor udělá pro volající
   stranu funkci, která odpověď spáruje (rámování legacy: odpovědi
   v pořadí požadavků; v1: podle čísla požadavku) a vrátí
   `Result<Odpověď, Chyba>`; pro přijímající stranu výčet příchozích
@@ -113,10 +116,19 @@ event progress @3 from systest (done: u32, total: u32);
 - `oneway` = zpráva bez odpovědi; `event` = zpráva od strany, která
   jinak odpovídá (server), bez vyžádání.
 - `error E` = typ chyby metody: `abi` (systémové `abi::Error`) nebo
-  vlastní `enum` (kódy se kódují jako záporné `i32` za systémovými).
-  Metoda bez `error` vrací jen `abi` chyby přenosu.
+  vlastní `enum` protokolu. Kódy na drátě (`i32` stav odpovědi):
+  `abi::Error` je **-1 až -999** (dnes -1..-40; nová systémová chyba
+  nesmí rozsah opustit - test v `libs/abi`), vlastní chyby protokolu
+  **-1000 až -1999** (`enum E : i32 { neznama_sada = -1000; }`;
+  generátor hodnoty mimo rozsah odmítne). Metoda s vlastní chybou vrací
+  `Result<_, Chyba<E>>` = vlastní nebo systémová. Metoda bez `error`
+  vrací jen `abi` chyby přenosu.
 - `@N` = číslo operace (pevné navždy, generátor hlídá duplicity).
-- `since N` u metody nebo pole: od které verze protokolu existuje.
+- `since N` u metody nebo pole: od které verze protokolu existuje. Pole
+  se `since` **musí mít výchozí hodnotu zapsanou v `.idl`** (pro
+  příjemce od starší strany): `gesture: u64 = 0 since 4;`,
+  `title: str(max 64) = "" since 3;`, `parent: opt<u64> = none since 2;`,
+  `mode: Mode = Mode.normal since 5;`. Implicitní nula není.
 
 ### Handly
 
@@ -142,7 +154,7 @@ call connect @6 from client (h: handle<channel, read|write|transfer>(1))
 
 | Změna | `strict` | `flexible` | Pravidlo |
 |---|---|---|---|
-| nové pole na konci zprávy nebo structu (`since N`) | starý příjemce: chyba (`INVALID_ARGS`) | starý příjemce zbytek přeskočí; nový příjemce od starého odesílatele: výchozí hodnota | jen na konec, vždy s `since` |
+| nové pole na konci zprávy nebo structu (`since N`) | pole na drátě jen při verzi spojení >= N; jinak výchozí hodnota | zpráva: starý příjemce zbytek přeskočí; vnořená struktura: přeskočí podle délky (jen `v1` nebo `sized`); nový příjemce od starého odesílatele: výchozí hodnota | jen na konec, vždy s `since` a výchozí hodnotou z `.idl` |
 | odebrání nebo přejmenování pole | odebrání nikdy (drát); přejmenování ano | totéž | místo odebrání `deprecated` |
 | změna typu pole | nikdy | nikdy | nové pole + `deprecated` |
 | nová varianta `enum` / `union` | neznámá = chyba | neznámá = `Unknown(hodnota)` (union: data přeskočit) | jen s `since` |
@@ -151,6 +163,8 @@ call connect @6 from client (h: handle<channel, read|write|transfer>(1))
 | změna čísla operace `@N` | nikdy | nikdy | |
 | zvýšení limitu `max` | ano, když se vejde do kanálu | ano | snížení = nikdy |
 | `min_version` nahoru | lámavá změna | lámavá změna | jen s přechodem v docs |
+| nová vlastní chyba metody | - | - | jen v rozsahu -1000..-1999; starý volající ji vidí jako `abi` chybu `IO_ERROR` |
+| nová systémová chyba (`abi::Error`) | - | - | jen v rozsahu -1..-999 |
 
 - Verze spojení = menší z verzí stran (dnes dělá ručně `guiproto`
   `HELLO`/`WELCOME`). Generátor dá funkci `negotiate` a odesílatel
@@ -158,24 +172,56 @@ call connect @6 from client (h: handle<channel, read|write|transfer>(1))
   ne na drátě).
 - `flexible` je výchozí pro `struct`, `enum` a `union` ve zprávách od
   aplikací; `strict` pro řídicí protokoly, kde neznámé = chyba volajícího.
+- **Flexible uvnitř zprávy nese délku.** Přeskočit neznámý zbytek umí
+  příjemce jen tam, kde zná jeho konec: na konci celé zprávy. Vnořená
+  `flexible struct` (v `list`, `opt`, jiné struktuře) a `flexible union`
+  s daty se proto kódují s `u32` délkou před obsahem - to **není dnešní
+  drát**.
+- **Pravidlo pro `framing legacy`:** flexible smí být jen zpráva jako
+  celek (pole na konci) a `enum` (neznámá hodnota = `Unknown(n)`, nic se
+  nepřeskakuje). Vnořené struktury a unie jsou v legacy `strict`, dokud
+  protokol nepřejde na `v1` - nebo dokud dnešní kód délku už nenese; pak
+  to popíše atribut `sized` (`struct S flexible sized`), aby převod
+  zůstal bajtově shodný. Generátor jiné kombinace odmítne.
+- **`since` ve `strict` struktuře:** pole je na drátě, jen když verze
+  spojení >= N (obě strany verzi znají z vyjednání). Tak dnes ručně roste
+  `guiproto` (`InputRecord.gesture` od verze 4) - vnořená strict
+  struktura se tím dá rozšiřovat i v legacy, bez délky.
 
 ### Rámování
 
 - **`framing legacy`** **[navrženo]**: dnešní drát - požadavek = `u32`
-  číslo operace + pole; odpověď = `i32` stav (0 nebo kód chyby) + pole;
-  událost = `u32` číslo operace + pole. Odpovědi se párují podle pořadí
-  (jeden kanál, odpovědi v pořadí požadavků). Převod existujícího
-  protokolu do `.idl` tak nemění bajty (ověří zlaté vektory proti
-  dnešnímu kódu).
+  číslo operace + pole. Jak příjemce odliší odpověď od události, dnes
+  protokoly řeší třemi způsoby (prošlo `fsproto`, `volproto`,
+  `accountproto`, `netproto`, `guiproto`, `notifyproto`, `taskproto`,
+  `audioproto`); legacy je pojmenuje a generátor je hlídá:
+
+  | Režim | Odpověď | Událost | Dnes |
+  |---|---|---|---|
+  | `legacy status` | `i32` stav (0 nebo kód chyby) + pole, v pořadí požadavků | žádná (stejným směrem nesmí jít) | `fsproto`, `volproto` (navíc `id`), `accountproto`, `netproto` relace |
+  | `legacy signed` | `i32` stav **<= 0** + pole | `u32` číslo operace **> 0** (< 2^31) | agent kanál `netproto` / `fwd` |
+  | `legacy tagged` | vlastní zpráva s číslem operace z jiného rozsahu: `call hello @1 -> welcome @100 (...)`, chyba jako zpráva `error_message @112 (code: i32)` | `u32` číslo operace | `guiproto`, `notifyproto`, `taskproto`, `audioproto` |
+
+  Zápis: `framing legacy status;` / `legacy signed;` / `legacy tagged;`.
+  Odpovědi se ve všech režimech párují podle pořadí (jeden kanál,
+  odpovědi v pořadí požadavků; `volproto` nese `id` jako pole).
+  Textové protokoly (řídicí kanál `inputproto`, dřívější testctl)
+  legacy nepopíše - převedou se až s přechodem na `v1`. Převod
+  existujícího protokolu do `.idl` nemění bajty (ověří zlaté vektory
+  proti dnešnímu kódu).
 - **`framing v1`** **[navrženo]**: hlavička před poli -
   `u32` číslo operace, `u16` příznaky (požadavek, odpověď, událost,
   oneway, chyba, zrušení), `u16` délka hlavičky, `u64` číslo požadavku,
   pak kontext operace: `u64` termín (absolutní ns, 0 = bez), `u64` id
   rodiče pro trasování, místo pro další pole kontextu (délka hlavičky).
   Odpovědi se párují podle čísla požadavku: víc souběžných dotazů na
-  jedné relaci (netproto v2). Zrušení = zpráva `cancel` s číslem
-  požadavku. Termín a zrušení předává generovaný kód aplikaci (volitelně
-  obslouží). Klíčové slovo jazyk zná od začátku; implementace přijde
+  jedné relaci (netproto v2). **Termín** je v monotónních hodinách
+  systému (ns od startu, `libos::time::now()`, stejné na obou stranách
+  kanálu); příjemce po termínu smí požadavek zahodit a odpovědět
+  `TIMED_OUT`. **Zrušení** = zpráva `cancel` s číslem požadavku; je to
+  žádost, ne záruka - odpověď ještě může přijít a volající ji podle
+  čísla požadavku zahodí. Termín a zrušení předává generovaný kód
+  aplikaci (volitelně obslouží). Klíčové slovo jazyk zná od začátku; implementace přijde
   s prvním protokolem, který ji potřebuje.
 
 ### Dekódování a testy
@@ -202,7 +248,7 @@ call connect @6 from client (h: handle<channel, read|write|transfer>(1))
 protocol testctl {
     version 1;
     min_version 1;
-    framing legacy;
+    framing legacy tagged;  // obe strany posilaji pozadavky i odpovedi
     unknown_method reply;
     side init;
     side systest;
@@ -210,9 +256,9 @@ protocol testctl {
     const MAX_SUITE = 64;
     const MAX_SERVICE = 32;
 
-    enum RunError : u8 strict {
+    enum RunError : i32 strict {
         /// Systest sadu nemá.
-        unknown_suite = 1;
+        unknown_suite = -1000;
     }
 
     struct ServiceState strict {
@@ -220,9 +266,12 @@ protocol testctl {
         running: bool;
     }
 
+    /// Chybová odpověď (legacy tagged): kód `abi::Error` nebo vlastní.
+    error_message @199 (code: i32);
+
     /// Spusť všechny testy sady (jméno ze SUITES initu).
     call run @1 from init (suite: str(max MAX_SUITE))
-        -> (passed: u32, failed: u32) error RunError;
+        -> done @101 (passed: u32, failed: u32) error RunError;
 
     /// Konec běhu (systest skončí s kódem 0).
     oneway quit @2 from init ();
@@ -230,19 +279,19 @@ protocol testctl {
     /// Generace služby v registru supervisoru (testy obnovy). Veřejný
     /// protokol ji nemá: klienti ji nepotřebují, lístek ji zakryje.
     call generation @10 from systest (service: str(max MAX_SERVICE))
-        -> (state: opt<ServiceState>) error abi;
+        -> generation_ok @110 (state: opt<ServiceState>) error abi;
 
     /// Záměrný pád služby (jen KILLABLE v initu); vrátí generaci před.
     call kill @11 from systest (service: str(max MAX_SERVICE))
-        -> (generation: u64) error abi;
+        -> kill_ok @111 (generation: u64) error abi;
 
     /// Init přestane / začne řídit supervisor (test pořadí ADOPT).
-    call hold @12 from systest () -> () error abi;
-    call release @13 from systest () -> () error abi;
+    call hold @12 from systest () -> hold_ok @112 () error abi;
+    call release @13 from systest () -> release_ok @113 () error abi;
 
     /// Nový klientský kanál launchd (každý program testu vlastní).
     call launch @14 from systest ()
-        -> (client: handle<channel, read|write|transfer>) error abi;
+        -> launch_ok @114 (client: handle<channel, read|write|transfer>) error abi;
 }
 ```
 
@@ -256,7 +305,7 @@ textem není potřeba.
 protocol gui_window {
     version 7;
     min_version 6;
-    framing legacy;
+    framing legacy tagged;  // odpovedi jsou vlastni zpravy (WELCOME 100)
     unknown_method reply;
     side client;      // aplikace
     side compd;       // kompozitor
@@ -264,27 +313,31 @@ protocol gui_window {
     const MAX_PX = 16384;
     const MAX_NODES = 1024;
 
-    union InputEvent : u16 flexible {
+    // Vnorene v seznamu: v legacy strict (bez delky); nove varianty
+    // a pole jen podle verze spojeni (`since`).
+    union InputEvent : u16 strict {
         key = 1 (code: u16, down: bool, mods: u32);
         pointer = 2 (x: i32, y: i32, buttons: u32);
         pointer_relative = 3 (dx: i32, dy: i32) since 5;
     }
 
-    struct InputRecord flexible {
+    struct InputRecord strict {
         window: u64;
         time_ns: u64;
         event: InputEvent;
-        gesture: u64 since 4;
+        gesture: u64 = 0 since 4;
     }
 
-    struct Node flexible {
+    struct Node strict {
         id: u32;
         role: u8;
         name: str(max 256);
         bounds: Rect;
     }
 
-    call hello @1 from client (version: u32) -> (version: u32) error abi;
+    error_message @112 (code: i32);
+    call hello @1 from client (version: u32)
+        -> welcome @100 (version: u32, width: u32, height: u32) error abi;
     call buffer_create @5 from client (width: u32, height: u32,
         pixels: handle<vmo, read|map|transfer>) -> (buffer: u64) error abi;
     /// Strom přístupnosti: generátor spočítá největší zprávu
@@ -296,6 +349,9 @@ protocol gui_window {
     event input @100 from compd (records: list<InputRecord>(max 64));
 }
 ```
+
+S `framing v1` by `InputEvent` a `InputRecord` mohly být `flexible`
+(nesly by délku); v legacy zůstávají strict a rostou přes verzi spojení.
 
 Ověřuje: verze s `since` u pole i metody, události serveru, `union`
 s variantou novější verze, handle s právy, výpočet největší zprávy
