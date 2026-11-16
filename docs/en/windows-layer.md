@@ -558,7 +558,7 @@ wine-putty` builds only PuTTY over a ready SDK.
 | 4 Shortcuts from installers (`winemenubuilder` -> launcher entries with a PNG icon), PuTTY MSI install test | **[designed]** |
 | 5 Raster application icons and window identity by `.exe` | **[designed]** |
 | 6 Uninstall from the launcher | **[designed]** |
-| 7 "Downloaded from the internet" warning (`sys.origin`, `warn_origin`) | **[designed]** |
+| 7 "Downloaded from the internet" warning (`sys.origin`, `warn_origin` for exe, msi, bat; [associations](file-manager.md#opening-files-and-type-associations)) | **[verified in QEMU]** x86_64 and aarch64 (suite `gui`: Esc cancels, Enter runs, the mark stays) |
 | Wine in the USB image and installation (`--wine`, checkbox in the installer) | **[designed]** |
 
 ## Network from Windows programs (W4b)

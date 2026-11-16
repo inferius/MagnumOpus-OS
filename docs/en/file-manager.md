@@ -155,9 +155,23 @@ warn_origin = true                   # a downloaded file only after a prompt
 
 The service starts the application in the session (`appdisk::launch`)
 with these arguments and the working directory in the file's folder; no
-action is called. `warn_origin` (a prompt for a file with an origin mark)
-is **[designed]** (point 3, step 7). A `[[run]]` association of an initfs
-application is an error (`not installed`).
+action is called. A `[[run]]` association of an initfs application is an
+error (`not installed`).
+
+**"Downloaded from the internet" warning** (`warn_origin`) **[verified in
+QEMU]** x86_64 and aarch64 (suite `gui`, the application-from-disk test):
+- The service reads the origin mark
+  [`sys.origin`](downloads.md#the-sysorigin-file-origin) through the user's FS
+  session.
+- A file without the mark starts without a prompt.
+- With the mark init asks through a compositor system dialog (its own
+  `dialog` channel; an application can neither fake it nor confirm it
+  with synthetic input): "The file "setup.exe" was downloaded from the
+  internet (<address>). Run it?", options **Run** (Enter) and **Cancel**
+  (Esc, reply `err spuštění zrušeno`).
+- The decision is not stored and the mark stays, so the dialog shows on
+  every start.
+- Without the compositor a file with the mark does not start.
 
 The **"open a path"** service in init (`user/init/src/open.rs`) has its
 own channel for each session, so it checks the path with the user's

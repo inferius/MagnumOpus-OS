@@ -11,7 +11,11 @@
 //!   adresar slozky souboru,
 //! - spusteni pres `appdisk::launch_with`: okno s identitou z manifestu
 //!   (gui-probe `okno` skonci 0, kdyz okno dostane `CONFIGURE`),
-//! - seznam pro spoustec obsahuje aplikaci z disku.
+//! - seznam pro spoustec obsahuje aplikaci z disku,
+//! - varovani puvodu (`warn_origin`, `sys.origin`): soubor bez znacky se
+//!   spusti bez dotazu, stazeny az po systemovem dialogu; Esc z QEMU =
+//!   zruseno, Enter = spustit (spusteni pak selze na tom, ze testovaci
+//!   relace nema job - dialog tim je ale za nami).
 
 use alloc::format;
 use alloc::string::String;
@@ -20,6 +24,7 @@ use core::time::Duration;
 
 use fsproto::{FsClient, kind};
 use launchproto::Source;
+use openwith::msg::Reply;
 use libos::initfs::Initfs;
 use libos::{Error, Startup, time};
 
@@ -35,6 +40,11 @@ const DIR: &str = "/apps/org.magnumopus.diskprobe";
 const FOREIGN: &str = "/apps/org.magnumopus.podvrh";
 const MISNAMED: &str = "/apps/org.magnumopus.jinejmeno";
 const ESCAPE: &str = "/apps/org.magnumopus.unik";
+/// Znacky pro klavesy z QEMU (musi sedet s `xtask/src/qmp.rs`, `gui`).
+const QEMU_ORIGIN_ESC: &str = "init: test aplikace z disku: dialog puvodu ceka na Esc";
+const QEMU_ORIGIN_ENTER: &str = "init: test aplikace z disku: dialog puvodu ceka na Enter";
+/// Relace testu pro sluzbu "otevri cestu" (bez prihlaseni).
+const TEST_SESSION: u64 = 0x0A11_0001;
 
 fn fs() -> Result<&'static FsClient, String> {
     devices().and_then(|d| d.fs.as_ref()).ok_or_else(|| String::from("sluzba fsd nebezi"))
@@ -55,7 +65,7 @@ fn put(fs: &FsClient, p: &str, data: &[u8]) -> Result<(), String> {
 
 fn manifest(id: &str, program: &str) -> String {
     format!(
-        "[app]\nid = \"{id}\"\nname = \"Sonda z disku\"\nprogram = \"{program}\"\nargs = [\"okno\"]\n\n[limits]\nmemory = \"32M\"\n\n[[command]]\nname = \"diskprobe\"\n\n[[run]]\nextensions = [\"sonda\"]\nargs = [\"okno\", \"{{path}}\"]\n"
+        "[app]\nid = \"{id}\"\nname = \"Sonda z disku\"\nprogram = \"{program}\"\nargs = [\"okno\"]\n\n[limits]\nmemory = \"32M\"\n\n[[command]]\nname = \"diskprobe\"\n\n[[run]]\nextensions = [\"sonda\"]\nargs = [\"okno\", \"{{path}}\"]\nwarn_origin = true\n"
     )
 }
 
@@ -145,7 +155,7 @@ fn run(s: &Startup, fs: &FsClient) -> TestResult {
             match p.wait_exit(Some(time::deadline_after(Duration::from_millis(2)))) {
                 Ok(code) => {
                     check!(code == 0, format!("gui-probe z disku: kod {code} (3 = bez relace okna, 4 = odmitnuto)"));
-                    return Ok(());
+                    return origin_dialog(s, st, &mut sup, fs);
                 }
                 Err(Error::TimedOut) if time::now() <= end => {
                     sup.step(s, Some(time::deadline_after(Duration::from_millis(20))));
@@ -157,4 +167,60 @@ fn run(s: &Startup, fs: &FsClient) -> TestResult {
             }
         }
     })
+}
+
+/// Zadost "otevri cestu" v relaci testu; ridi sluzbu a supervisor, dokud
+/// neprijde odpoved.
+fn open_path(s: &Startup, sup: &mut Supervisor, path: &str, marker: Option<&str>) -> Result<Reply, String> {
+    let ep = crate::open::endpoint(TEST_SESSION).map_err(|e| fail("kanal sluzby", e))?;
+    let (mine, theirs) = libos::Channel::create().map_err(|e| fail("kanal odpovedi", e))?;
+    ep.write(&openwith::msg::request(path), alloc::vec![theirs.into_handle()]).map_err(|e| fail("zadost", e))?;
+    let end = time::deadline_after(Duration::from_secs(60));
+    let mut said = false;
+    loop {
+        crate::open::poll(s, sup);
+        if let Ok(m) = mine.try_read() {
+            return Reply::decode(&m.data).ok_or_else(|| String::from("neplatna odpoved sluzby"));
+        }
+        if let Some(mk) = marker
+            && !said
+        {
+            // Dialog prijima vstup az chvili po zobrazeni (INPUT_DELAY).
+            time::sleep(Duration::from_millis(600));
+            libos::println!("{mk}");
+            said = true;
+        }
+        if time::now() > end {
+            return Err(format!("{path}: sluzba neodpovedela"));
+        }
+        sup.step(s, Some(time::deadline_after(Duration::from_millis(20))));
+    }
+}
+
+/// Varovani puvodu: soubor bez znacky bez dotazu, stazeny po dialogu.
+fn origin_dialog(s: &Startup, st: &mut super::gui::State, sup: &mut Supervisor, fs: &FsClient) -> TestResult {
+    put(fs, "/dokumenty/mistni.sonda", b"x")?;
+    put(fs, "/dokumenty/stazeny.sonda", b"x")?;
+    fs.set_xattr("/dokumenty/stazeny.sonda", fsproto::perm::ORIGIN_XATTR, b"https://example.com/stazeny.sonda\n0")
+        .map_err(|e| fail("znacka puvodu", e))?;
+    crate::open::test_session(TEST_SESSION, fs.connect().map_err(|e| fail("relace FS", e))?).map_err(|e| fail("relace sluzby", e))?;
+    crate::open::set_dialog(st.gui.channel(guiproto::control::DIALOG.as_bytes()).map_err(|e| fail("kanal dialogu", e))?);
+    let r = (|| {
+        // Bez znacky: rovnou spusteni (selze az na jobu testovaci relace).
+        let a = open_path(s, sup, "/dokumenty/mistni.sonda", None)?;
+        check!(matches!(&a, Reply::Failed(m) if m.contains("nejde spustit")), format!("soubor bez znacky: {a:?}"));
+        // Se znackou: dialog, Esc = zruseno.
+        let b = open_path(s, sup, "/dokumenty/stazeny.sonda", Some(QEMU_ORIGIN_ESC))?;
+        check!(matches!(&b, Reply::Failed(m) if m.contains("zrušeno")), format!("stazeny, Esc: {b:?}"));
+        // Znovu, Enter = spustit.
+        let c = open_path(s, sup, "/dokumenty/stazeny.sonda", Some(QEMU_ORIGIN_ENTER))?;
+        check!(matches!(&c, Reply::Failed(m) if m.contains("nejde spustit")), format!("stazeny, Enter: {c:?}"));
+        // Znacka zustala.
+        check!(fs.get_xattr("/dokumenty/stazeny.sonda", fsproto::perm::ORIGIN_XATTR).is_ok(), "znacka puvodu po spusteni zmizela");
+        Ok(())
+    })();
+    crate::open::close_session(TEST_SESSION);
+    let _ = fs.remove("/dokumenty/mistni.sonda");
+    let _ = fs.remove("/dokumenty/stazeny.sonda");
+    r
 }

@@ -527,7 +527,7 @@ nad hotovým SDK.
 | 4 Zástupci z instalátoru (`winemenubuilder` → položky spouštěče s ikonou PNG), test instalace PuTTY MSI | **[navrženo]** |
 | 5 Rastrové ikony aplikací a identita okna podle `.exe` | **[navrženo]** |
 | 6 Odinstalace ze spouštěče | **[navrženo]** |
-| 7 Varování „staženo z internetu“ (`sys.origin`, `warn_origin`) | **[navrženo]** |
+| 7 Varování „staženo z internetu“ (`sys.origin`, `warn_origin` u exe, msi, bat; [asociace](spravce-souboru.md#otevírání-souborů-a-asociace-typů)) | **[ověřeno v QEMU]** x86_64 i aarch64 (sada `gui`: Esc zruší, Enter spustí, značka zůstane) |
 | Wine v obrazu USB a instalace (`--wine`, zatržítko v instalátoru) | **[navrženo]** |
 
 ## Síť z programů Windows (W4b)
