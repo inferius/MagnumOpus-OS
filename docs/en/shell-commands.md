@@ -12,7 +12,7 @@
 - **Session and safety:** [`undo`](#undo), [`preview`](#preview), [`history`](#history), [`run`](#run), [`error`](#error), [`exit`](#exit)
 - **Help:** [`help`](#help), [`explain`](#explain)
 - **Account and permissions:** [`permissions`](#permissions), [`acl`](#acl), [`ssh-key`](#ssh-key), [`ssh-keygen`](#ssh-keygen), [`remote-access`](#remote-access)
-- **System:** [`audio`](#audio), [`theme`](#theme), [`sshd`](#sshd), [`system`](#system), [`loglevel`](#loglevel), [`report`](#report), [`install`](#install), [`shutdown`](#shutdown), [`reboot`](#reboot)
+- **System:** [`audio`](#audio), [`theme`](#theme), [`sshd`](#sshd), [`system`](#system), [`update`](#update), [`loglevel`](#loglevel), [`report`](#report), [`install`](#install), [`shutdown`](#shutdown), [`reboot`](#reboot)
 
 ## Files
 
@@ -2076,6 +2076,35 @@ system write /system/config/ntpd.toml ntpd.toml
 **Errors:** `SH_ARGS`, `ACCESS_DENIED`, `CANCELED`, `NOT_SUPPORTED`
 
 **Related:** [`theme`](#theme)
+
+
+### `update`
+
+system update from the server in the settings (an administration action): `update`, `update status`, `update rollback`
+
+Without arguments it checks the server from `/system/config/aktualizace.toml`, verifies the signature and version and after confirmation by a person with the administration role (a system dialog) downloads the new version into the other slot on the EFI partition. It is used after a restart; if it fails to start three times, the loader returns the current version. `update status` shows the slots, versions, remaining attempts and space; `update rollback` returns the previous version at the next boot if rollback protection allows it.
+
+```shell
+update [action]
+```
+
+Full name `system-update` · input: nothing · output: text
+
+| Argument | Type | Default | Description |
+|---|---|---|---|
+| `[action]` | text |  | status or rollback (install without an argument) |
+
+Slot and version status.
+
+```shell
+update status
+```
+
+**Needs:** updates turned on, a user session and confirmation by a person with the administration role
+
+**Errors:** `SH_ARGS`, `ACCESS_DENIED`, `CANCELED`, `NOT_SUPPORTED`
+
+**Related:** [`system`](#system)
 
 
 ### `loglevel`

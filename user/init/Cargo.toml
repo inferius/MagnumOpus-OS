@@ -36,6 +36,9 @@ netproto = { path = "../../libs/netproto", features = ["client"] }
 ttyproto = { path = "../../libs/ttyproto" }
 manifest = { path = "../../libs/manifest" }
 conf = { workspace = true }
+# Aktualizace: zpravy pro updated (bez kryptografie), URL serveru.
+updateproto = { path = "../../libs/updateproto", default-features = false }
+httpc = { path = "../../libs/httpc" }
 spin = "0.12"
 svcclient = { path = "../../libs/svcclient", features = ["client"] }
 shlang = { path = "../../libs/shlang" }

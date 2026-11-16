@@ -278,6 +278,8 @@ impl Supervisor {
             // Kolo nejdyl 2 s: prehled uloh (stav sluzeb, ikona v liste).
             let happened = self.step(startup, Some(time::deadline_after(core::time::Duration::from_secs(2))));
             crate::tasks::sync(self);
+            // Potvrzeni zkusebniho startu po aktualizaci.
+            crate::update::health(self);
             // Snimek stavu pro systemove nastroje agenta (jen cteni).
             crate::agent::publish(&self.status(), &happened);
         }

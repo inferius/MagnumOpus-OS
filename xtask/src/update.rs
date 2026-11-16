@@ -127,15 +127,21 @@ fn iso(secs: u64) -> String {
 
 /// Balicek verze do `dir`: soubory slotu, manifest a podpis. Vraci manifest.
 pub fn package(artifacts: &Artifacts, arch: &str, version: u64, dir: &Path) -> Result<Manifest> {
-    let (secret, id) = load_key(&key_path())?
+    let kernel = std::fs::read(&artifacts.kernel).map_err(|e| format!("{}: {e}", artifacts.kernel.display()))?;
+    let initfs = std::fs::read(&artifacts.initfs).map_err(|e| format!("{}: {e}", artifacts.initfs.display()))?;
+    let m = manifest_for(arch, version, &kernel, &initfs)?;
+    write_package(dir, &m, &kernel, &initfs)?;
+    Ok(m)
+}
+
+/// Manifest verze pro jadro a initfs (podpis az [`write_package`]).
+pub fn manifest_for(arch: &str, version: u64, kernel: &[u8], initfs: &[u8]) -> Result<Manifest> {
+    let (_, id) = load_key(&key_path())?
         .ok_or_else(|| format!("chybi klic aktualizaci ({}): nejdriv cargo xtask update-key", key_path().display()))?;
-    std::fs::create_dir_all(dir)?;
-    let mut files = Vec::new();
-    for (name, src) in [("kernel.elf", &artifacts.kernel), ("initfs.img", &artifacts.initfs)] {
-        let data = std::fs::read(src).map_err(|e| format!("{}: {e}", src.display()))?;
-        files.push(FileEntry { name: String::from(name), size: data.len() as u64, sha256: Hasher::of(&data) });
-        std::fs::write(dir.join(name), &data)?;
-    }
+    let files: Vec<FileEntry> = [("kernel.elf", kernel), ("initfs.img", initfs)]
+        .iter()
+        .map(|(name, data)| FileEntry { name: String::from(*name), size: data.len() as u64, sha256: Hasher::of(data) })
+        .collect();
     let total: u64 = files.iter().map(|f| f.size).sum();
     if total > SLOT_BYTES {
         return Err(format!(
@@ -145,7 +151,10 @@ pub fn package(artifacts: &Artifacts, arch: &str, version: u64, dir: &Path) -> R
         )
         .into());
     }
-    let m = Manifest {
+    if total * 10 > SLOT_BYTES * 8 {
+        println!("xtask: POZOR: verze zabira {} % mista slotu", total * 100 / SLOT_BYTES);
+    }
+    Ok(Manifest {
         format: updateproto::manifest::FORMAT,
         system: String::from(updateproto::manifest::SYSTEM),
         arch: String::from(arch),
@@ -155,14 +164,26 @@ pub fn package(artifacts: &Artifacts, arch: &str, version: u64, dir: &Path) -> R
         min_loader: updateproto::LOADER_WITH_SLOTS,
         built: iso(version),
         files,
-    };
+    })
+}
+
+/// Podpis manifestu vyvojovym klicem: (text manifestu, podpis).
+pub fn signed(m: &Manifest) -> Result<(String, [u8; 64])> {
+    let (secret, _) = load_key(&key_path())?.ok_or("chybi klic aktualizaci")?;
     let text = m.to_text();
-    std::fs::write(dir.join("manifest"), &text)?;
-    std::fs::write(dir.join("manifest.sig"), sign(text.as_bytes(), &secret))?;
-    if total * 10 > SLOT_BYTES * 8 {
-        println!("xtask: POZOR: verze zabira {} % mista slotu", total * 100 / SLOT_BYTES);
-    }
-    Ok(m)
+    let sig = sign(text.as_bytes(), &secret);
+    Ok((text, sig))
+}
+
+/// Balicek do `dir`: soubory slotu, manifest a podpis.
+pub fn write_package(dir: &Path, m: &Manifest, kernel: &[u8], initfs: &[u8]) -> Result<()> {
+    std::fs::create_dir_all(dir)?;
+    std::fs::write(dir.join("kernel.elf"), kernel)?;
+    std::fs::write(dir.join("initfs.img"), initfs)?;
+    let (text, sig) = signed(m)?;
+    std::fs::write(dir.join("manifest"), text)?;
+    std::fs::write(dir.join("manifest.sig"), sig)?;
+    Ok(())
 }
 
 /// Adresar balicku architektury (`target/update/<arch>`).
@@ -208,6 +229,23 @@ pub fn serve(listener: TcpListener, root: PathBuf) -> Result<()> {
 /// Soubory, ktere server podava.
 const SERVED: [&str; 4] = ["manifest", "manifest.sig", "kernel.elf", "initfs.img"];
 
+/// Soubor pro cestu `/[slozka/...]<arch>/<soubor balicku>` (slozky jen
+/// `[a-z0-9-]`, bez `..`; testy maji pod jednim serverem vic balicku).
+fn served(root: &Path, path: &str) -> Option<PathBuf> {
+    let parts: Vec<&str> = path.strip_prefix('/')?.split('/').collect();
+    let (name, rest) = parts.split_last()?;
+    let (arch, dirs) = rest.split_last()?;
+    let dir_ok = |d: &&str| !d.is_empty() && d.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-');
+    if !SERVED.contains(name) || crate::arch::by_name(arch).is_none() || dirs.len() > 2 || !dirs.iter().all(dir_ok) {
+        return None;
+    }
+    let mut p = root.to_path_buf();
+    for d in dirs {
+        p.push(d);
+    }
+    Some(p.join(arch).join(name))
+}
+
 fn handle(mut stream: TcpStream, root: &Path) -> std::io::Result<()> {
     stream.set_read_timeout(Some(Duration::from_secs(10)))?;
     let mut line = String::new();
@@ -221,12 +259,7 @@ fn handle(mut stream: TcpStream, root: &Path) -> std::io::Result<()> {
         }
     }
     let path = line.split_whitespace().nth(1).unwrap_or("");
-    let file = path
-        .strip_prefix('/')
-        .and_then(|p| p.split_once('/'))
-        .filter(|(arch, name)| crate::arch::by_name(arch).is_some() && SERVED.contains(name))
-        .map(|(arch, name)| root.join(arch).join(name));
-    match file.and_then(|f| std::fs::read(&f).ok()) {
+    match served(root, path).and_then(|f| std::fs::read(&f).ok()) {
         Some(data) if line.starts_with("GET ") => {
             println!("xtask: server aktualizaci: {path} ({} B)", data.len());
             write!(stream, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nContent-Type: application/octet-stream\r\nConnection: close\r\n\r\n", data.len())?;
@@ -269,7 +302,10 @@ mod tests {
         };
         let ok = get("/x86_64/manifest");
         assert!(ok.starts_with("HTTP/1.1 200") && ok.ends_with("format = 1\n"), "{ok}");
-        for bad in ["/tajne", "/x86_64/../tajne", "/x86_64/jiny", "/mips/manifest", "/"] {
+        std::fs::create_dir_all(root.join("good").join("x86_64")).unwrap();
+        std::fs::write(root.join("good").join("x86_64").join("manifest.sig"), b"podpis").unwrap();
+        assert!(get("/good/x86_64/manifest.sig").ends_with("podpis"));
+        for bad in ["/tajne", "/x86_64/../tajne", "/../x86_64/manifest", "/Good/x86_64/manifest", "/x86_64/jiny", "/mips/manifest", "/", "/a/b/c/x86_64/manifest"] {
             assert!(get(bad).starts_with("HTTP/1.1 404"), "{bad}");
         }
         let _ = std::fs::remove_dir_all(&root);

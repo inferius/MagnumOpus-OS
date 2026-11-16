@@ -5,6 +5,7 @@
 //! - [`manifest`]: podepsany manifest verze (text ve tvaru podmnoziny
 //!   TOML), overeni podpisu Ed25519 a kontroly pred stazenim.
 //! - [`keys`]: seznam verejnych klicu v initfs (`update-keys`).
+//! - [`control`]: zpravy init <-> sluzba `updated`.
 //!
 //! Manifest a podpis prichazeji ze site: zadny `unwrap` ani indexace nad
 //! daty, pevne limity ([`limits`]); fuzz cil `fuzz/`.
@@ -13,6 +14,7 @@
 
 extern crate alloc;
 
+pub mod control;
 #[cfg(feature = "verify")]
 pub mod keys;
 #[cfg(feature = "verify")]

@@ -179,8 +179,8 @@ sha256 = "41ab..."
   má klíč, podepíše cokoli. Platí pro vývojový režim; pro vydání se
   číslo změní na číslo vydání.
 - **Nejvyšší známá verze** se drží na dvou místech: ve stavu slotů na ESP
-  (`min_version`) a v `/system/config/aktualizace.toml` (náš FS, mění jen
-  `updated`). Platí vyšší z nich, takže přepsání jednoho místa
+  (`min_version`) a v `/system/update/stav.toml` (náš FS, složka patří
+  jen uživateli služby `updated`, 904). Platí vyšší z nich, takže přepsání jednoho místa
   ochranu nezruší.
 - Návrat zavaděče na předchozí slot po neúspěšných startech **není**
   návrat verze ve smyslu ochrany: předchozí slot byl potvrzený a minimum
@@ -257,7 +257,8 @@ crc = 0x1a2b3c4d          # CRC32 vseho pred timto radkem; doplneno mezerami na 
   `boot_slot`, `boot_flags::TRIAL`), který slot spustil a jestli je
   zkušební. Init to zaloguje a `updated` podle toho potvrzuje.
 - Volba **R** v okně zavaděče (vedle L a D): ručně spustit druhý
-  potvrzený slot jednou, bez změny stavu (záchrana bez flashky).
+  potvrzený slot jednou, bez změny stavu (záchrana bez flashky)
+  **[navrženo]**.
 - ⚠️ **Zaseknutí bez pádu:** pokus je spotřebovaný už při startu, ale
   zaseknutý systém sám nerestartuje (hlídací časovač, watchdog, zatím
   nemáme). Další pokus tedy proběhne, až člověk stroj vypne nebo
@@ -282,7 +283,10 @@ crc = 0x1a2b3c4d          # CRC32 vseho pred timto radkem; doplneno mezerami na 
 
 Init pošle `updated` událost „start zdravý“; ten zapíše `active = trial`,
 `trial = ""`, `min_version = verze slotu` a totéž do
-`/system/config/aktualizace.toml`. Bez potvrzení (služba spadla, systém
+`/system/update/stav.toml`. Implementace (`user/init/src/update.rs`,
+`health`): každé kolo supervisoru se kontroluje FS, `accountd` a `netd`
+bez restartu a s GUI kompozitor bez restartu, který už vykreslil obrazovku
+(stav `presented > 0`, bez startovního obrazu); `HEALTHY_FOR` = 30 s. Bez potvrzení (služba spadla, systém
 restartoval) pokus zůstane spotřebovaný.
 
 ## Výpadek proudu v každém kroku
@@ -315,8 +319,9 @@ ze kterého běží systém, ani zavaděč.
   (`[[network.connect]]` v manifestu; adresu doplní init při spuštění
   z `/system/config/aktualizace.toml`),
 - **ESP:** pohled jen na naši ESP, ze které se startovalo (níže),
-- **FS:** jen `/system/config/aktualizace.toml` (čtení a zápis) - jiné
-  soubory nevidí,
+- **FS:** jen `/system/update` (připojené jako `/stav`, vlastník uživatel
+  `updated` 904; nejvyšší známá verze) - jiné soubory nevidí; nastavení
+  `aktualizace.toml` čte init a pošle ho službě ve startovní zprávě,
 - **kanál `grants`** ke službě účtů (ověření grantu úkonu `SYSTEM_UPDATE`),
 - kanál od initu (příkaz `update` ze shellu, událost „start zdravý“).
 
@@ -328,8 +333,10 @@ zapnuto = false                      # vychozi vypnuto
 server = "http://192.168.1.20:8740"  # vyvojove PC
 ```
 
-S `zapnuto = false` init `updated` vůbec nespustí; `update` hlásí
-„aktualizace jsou vypnuté“.
+S `zapnuto = false` init `updated` nespustí (`update` hlásí
+„aktualizace jsou vypnuté“) - kromě zkušebního startu: tehdy ho spustí bez
+sítě jen kvůli potvrzení startu. Změna adresy bez restartu služby:
+požadavek `server <url>` (síť ale pustí jen host a port ze startu).
 
 ### Přístup na ESP (diskguard)
 
@@ -343,7 +350,11 @@ Zápis na ESP běžný systém nemá ([diskguard](disky.md#riziko-a-ochrana-ciz�
 
 Pravidlo diskguard: cizí ESP (Windows) **nikdy**; naše ESP jiného disku
 (druhá instalace) také ne - jen ta, ze které systém běží. Pohled dostane
-jen init a předá ho jen `updated`.
+jen init a předá ho jen `updated`. Implementace: ovladač disku nabídne
+pohled na každou naši ESP na disku s naším oddílem
+(`diskguard::boot_esp`, zpráva `block-bootesp <sektor> <GUID oddílu hex>
+<model>`); init si nechá jen tu s GUID ze zavaděče (`BOOT_SLOT`), ostatní
+kanály zavře.
 
 ### Zavaděč se síťovou aktualizací nemění
 
@@ -411,33 +422,45 @@ Do rozsahu nepatří; návrh mu nepřekáží:
 
 ## Testy
 
-**Na hostiteli:** `libs/updateproto` (rozbor manifestu, podpis: platný,
-špatný, cizí klíč, změněný bajt, chybějící domény; verze; velikosti),
-stav slotů (dvě kopie, poškozená kopie, `gen` přetečení, CRC) - stejný
-kód použije zavaděč i `updated`; `diskguard` (`BootEsp`: jen naše ESP
-podle GUID, cizí ESP ne).
+**Na hostiteli:** `cargo test -p updateproto` (rozbor manifestu, podpis:
+platný, špatný, cizí klíč, změněný bajt, bez doménového prefixu; verze;
+velikosti a místo; stav slotů: dvě kopie, poškozená kopie, přetečení
+`gen`, CRC, rozhodnutí zavaděče a návrat po 3 pokusech; zprávy init <->
+`updated`), fuzz cíle `libs/updateproto/fuzz` (manifest, stav),
+`cargo test -p fatw` (přepis na místě nezmění velikost, cluster, FAT ani
+adresář - změní se jen 512 B dat; mazání, zápis a čtení proudem, úklid
+uniklých clusterů), `cargo test -p diskguard` (`boot_esp`: jen naše ESP
+na disku s naším oddílem, cizí ESP ani dvě naše ne), `cargo test -p
+accountproto` (parametry `SYSTEM_UPDATE`), `cargo test -p abi`
+(`SlotInfo`), `cargo test -p xtask update::` (klíč, server podává jen
+soubory balíčku).
 
-**V QEMU od konce do konce** (x86_64 i aarch64, nový zvláštní běh
-`cargo xtask test --only aktualizace` po vzoru `opakovany-start`: jeden
-disk NVMe přes víc startů):
+**V QEMU od konce do konce** **[ověřeno v QEMU]** (`cargo xtask test
+--only aktualizace`, `xtask/src/updatetest.rs` a sada `aktualizace`
+v `user/init/src/tests/update.rs`; běží i v plné sadě): spouštěcí disk
+NVMe jako po instalaci (GPT s naší ESP 512 MiB: zavaděč, slot A = verze 1
+s podepsaným manifestem, oba soubory stavu; náš oddíl s FS), dočasný
+klíč jen pro běh, pomocný server s balíčky `good` (verze 2), `broken`
+(verze 3: initfs bez programu `init`), `badsig`, `old` a `badhash`.
 
-1. xtask sestaví instalovaný disk (ESP se slotem A = verze N, náš FS)
-   a vedle pomocný server s verzí N+1 (stejné sestavení, vyšší `version`
-   a značka v initfs).
-2. Start 1: test v initu hraje kompozitor (dialog úkonu jako v testu
-   `ucty`), spustí `update` proti serveru, ověří zápis slotu B a stav,
-   restart.
-3. Start 2: běží slot B (`BootInfo`, značka verze N+1), potvrzení,
-   stav `active = "b"`.
-4. Poškozená aktualizace: server podá manifest se špatným podpisem, pak
-   správně podepsaný se změněným souborem (jiný SHA-256), pak starší
-   verzi -> všechny odmítnuté, slot A se nezměnil.
-5. Nefunkční verze N+2 (initfs, jehož init hned skončí -> jádro
-   restartuje): starty 3, 4, 5 spotřebují pokusy, start 6 spustí zpět
-   slot B a init zaloguje návrat (`last = "navrat a"`).
+1. Start 1 (slot A): podvržený podpis a stejná verze se odmítnou už při
+   kontrole (bez dialogu); správně podepsaný manifest se změněným souborem
+   se po dialogu odmítne otiskem a stav se nezmění; verze 2 se po dialogu
+   (test hraje kompozitor, heslo správce) zapíše do slotu B, stav „zkouší
+   se b, 3 pokusy“.
+2. Start 2: zavaděč spustí slot B zkušebně (`BOOT_SLOT`, značka verze 2
+   v initfs); potvrzení, pak se nefunkční verze 3 zapíše do slotu A.
+3. Starty 3-5: verze 3 nenastartuje (testovací jádro bez `init` ukončí
+   QEMU), každý start spotřebuje pokus.
+4. Start 6: zavaděč spustil zpět slot B, stav „návrat b“; xtask na hostiteli
+   přečte stav z ESP (aktivní b, soubory stavu pořád 512 B).
 
-Test potřebuje vývojový klíč: xtask pro test vytvoří dočasný klíč
-v `target/` (testovací klíč se nikdy nepoužije pro jiné obrazy).
+Omezení testu: potvrzení startu volá test přímo (`confirm`); pravidlo
+„30 s zdravé základní služby“ (`update::health`) běží jen v supervisoru
+běžného startu a testem ověřené není. Spouštěcí disk je NVMe, protože
+`virtio-blk` (jeden kanál od správce zařízení) pohled na ESP
+(`block-bootesp`) nenabízí; skutečné stroje startují z NVMe, AHCI nebo
+USB, které ho nabízejí.
 
 ## Rizika
 
@@ -466,8 +489,8 @@ v `target/` (testovací klíč se nikdy nepoužije pro jiné obrazy).
 | tento návrh | schválen 16. 11. |
 | manifest, podpis, klíče, stav slotů a rozhodnutí zavaděče (`libs/updateproto`) | **[implementováno]**, testy na hostiteli (`cargo test -p updateproto`), fuzz cíle `libs/updateproto/fuzz` |
 | `xtask update-key`, `update-keys` v initfs, balíček a server `xtask serve-update` (`xtask/src/update.rs`) | **[implementováno]**, testy na hostiteli (`cargo test -p xtask update::`) |
-| sloty a stav na ESP, zavaděč (`BootInfo` `boot_slot`, `TRIAL`, ESP GUID) | **[navrženo]** |
-| `updated`, pohled `BootEsp` v diskguard, úkon `SYSTEM_UPDATE` | **[navrženo]** |
-| příkaz `update` | **[navrženo]** |
-| instalátor se sloty | **[navrženo]** |
-| test `--only aktualizace` (x86_64, aarch64) | **[navrženo]** |
+| sloty a stav na ESP, zavaděč (`loader/src/slots.rs`, `BootInfo` 6, `BOOT_SLOT`) | **[ověřeno v QEMU]** (`--only aktualizace`, x86_64 i aarch64); volba R **[navrženo]** |
+| `updated`, pohled `BootEsp` v diskguard, úkon `SYSTEM_UPDATE` | **[ověřeno v QEMU]** (`--only aktualizace`) |
+| příkaz `update` (shell), potvrzení startu v supervisoru (`update::health`) | **[implementováno]**; test volá stejnou cestu initu (`update::from_shell`), ne příkaz v terminálu |
+| instalátor se sloty (slot A, manifest z `xtask usb`, soubory stavu) | **[implementováno]**; `--only instalace` jsem s touto změnou nespouštěl |
+| test `--only aktualizace` | **[ověřeno v QEMU]** (x86_64 i aarch64) |

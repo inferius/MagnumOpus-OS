@@ -318,7 +318,7 @@ fn verify_installed(target: &Path) -> Result<()> {
     }
     {
         let fs = fatfs::FileSystem::new(std::io::Cursor::new(&mut esp[..]), fatfs::FsOptions::new())?;
-        for p in ["os/kernel.elf", "os/initfs.img", "os/boot.cfg"] {
+        for p in ["os/a/kernel.elf", "os/a/initfs.img", "os/boot.cfg", "os/stav0.cfg", "os/stav1.cfg"] {
             fs.root_dir().open_file(p).map_err(|e| format!("ESP: {p}: {e}"))?;
         }
         let mut s = String::new();
@@ -328,7 +328,7 @@ fn verify_installed(target: &Path) -> Result<()> {
         }
         // Instalovany initfs nesmi mit vyvojovy profil ani odpovedi.
         let mut init = Vec::new();
-        fs.root_dir().open_file("os/initfs.img")?.read_to_end(&mut init)?;
+        fs.root_dir().open_file("os/a/initfs.img")?.read_to_end(&mut init)?;
         let i = initfs::Initfs::parse(&init).map_err(|e| format!("initfs: {e:?}"))?;
         for bad in [super::DEV_PROFILE.0, INSTALL_ANSWERS] {
             if i.find(bad).is_some() {

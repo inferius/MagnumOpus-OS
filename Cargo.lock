@@ -2092,6 +2092,7 @@ dependencies = [
  "fileops",
  "fsproto",
  "guiproto",
+ "httpc",
  "inputproto",
  "installplan",
  "launchproto",
@@ -2111,6 +2112,7 @@ dependencies = [
  "term",
  "theme",
  "ttyproto",
+ "updateproto",
  "wire",
  "xxhash-rust",
  "yuv",
@@ -2166,11 +2168,13 @@ dependencies = [
  "diskguard",
  "fatw",
  "fs",
+ "initfs",
  "installplan",
  "keymap",
  "libos",
  "rand_core 0.6.4",
  "taskproto",
+ "updateproto",
  "xxhash-rust",
 ]
 
@@ -2405,6 +2409,7 @@ dependencies = [
  "elf",
  "log",
  "uefi",
+ "updateproto",
 ]
 
 [[package]]
@@ -4263,6 +4268,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
 
 [[package]]
+name = "updated"
+version = "0.1.0"
+dependencies = [
+ "accountproto",
+ "blockproto",
+ "fatw",
+ "fsproto",
+ "httpc",
+ "libos",
+ "netproto",
+ "updateproto",
+]
+
+[[package]]
 name = "updateproto"
 version = "0.1.0"
 dependencies = [
@@ -4765,6 +4784,7 @@ dependencies = [
  "driverkit",
  "exfat-fs",
  "fatfs",
+ "fatw",
  "fs",
  "http-body-util",
  "hyper",

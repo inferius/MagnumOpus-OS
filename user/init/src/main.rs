@@ -54,6 +54,7 @@ mod sysfiles;
 mod tasks;
 mod terminal;
 mod tests;
+mod update;
 
 use libos::{Error, Startup, println};
 
@@ -123,6 +124,8 @@ fn main(startup: Startup) -> i64 {
         }
         Err(e) => println!("init: spousteci sluzbu (launchd) nelze spustit: {e}"),
     }
+    // Spusteny slot aktualizaci (log, potvrzeni startu, vyber ESP).
+    update::load(&startup);
     // Sluzba ACPI (napajeni, tlacitka): co nejdriv, inicializace ACPICA
     // bezi soubezne se startem ostatnich sluzeb.
     match power::start(&startup) {
@@ -323,6 +326,10 @@ fn main(startup: Startup) -> i64 {
         display_native::supervise(&mut sup);
         // Test instalace ze zive flashky (jen se souborem odpovedi v initfs).
         install::test_hook();
+        // Aktualizace (zapnute v nastaveni, nebo potvrzeni zkusebniho startu).
+        if let Some(d) = system::devices() {
+            update::start(d, &mut sup);
+        }
         // Bezny beh: init je supervisor a nekonci.
         sup.run(&startup);
     }

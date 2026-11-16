@@ -12,7 +12,7 @@
 - **Relace a bezpečnost:** [`undo`](#undo), [`preview`](#preview), [`history`](#history), [`run`](#run), [`error`](#error), [`exit`](#exit)
 - **Nápověda:** [`help`](#help), [`explain`](#explain)
 - **Účet a oprávnění:** [`permissions`](#permissions), [`acl`](#acl), [`ssh-key`](#ssh-key), [`ssh-keygen`](#ssh-keygen), [`remote-access`](#remote-access)
-- **Systém:** [`audio`](#audio), [`theme`](#theme), [`sshd`](#sshd), [`system`](#system), [`loglevel`](#loglevel), [`report`](#report), [`install`](#install), [`shutdown`](#shutdown), [`reboot`](#reboot)
+- **Systém:** [`audio`](#audio), [`theme`](#theme), [`sshd`](#sshd), [`system`](#system), [`update`](#update), [`loglevel`](#loglevel), [`report`](#report), [`install`](#install), [`shutdown`](#shutdown), [`reboot`](#reboot)
 
 ## Soubory
 
@@ -2076,6 +2076,35 @@ system write /system/config/ntpd.toml ntpd.toml
 **Chyby:** `SH_ARGS`, `ACCESS_DENIED`, `CANCELED`, `NOT_SUPPORTED`
 
 **Souvisí:** [`theme`](#theme)
+
+
+### `update`
+
+aktualizace systému ze serveru v nastavení (úkon správy): `update`, `update status`, `update rollback`
+
+Bez argumentu zkontroluje server z `/system/config/aktualizace.toml`, ověří podpis a verzi a po potvrzení člověkem s rolí správy (systémový dialog) stáhne novou verzi do druhého slotu na oddílu EFI. Použije se po restartu; když třikrát nenastartuje, zavaděč vrátí současnou verzi. `update status` ukáže sloty, verze, zbývající pokusy a místo; `update rollback` vrátí při dalším startu předchozí verzi, pokud to ochrana proti návratu dovolí.
+
+```shell
+update [action]
+```
+
+Plné jméno `system-update` · vstup: nic · výstup: text
+
+| Argument | Typ | Výchozí | Popis |
+|---|---|---|---|
+| `[action]` | text |  | status nebo rollback (bez argumentu instalace) |
+
+Stav slotů a verzí.
+
+```shell
+update status
+```
+
+**Potřebuje:** zapnuté aktualizace, relace uživatele a potvrzení člověka s rolí správy
+
+**Chyby:** `SH_ARGS`, `ACCESS_DENIED`, `CANCELED`, `NOT_SUPPORTED`
+
+**Souvisí:** [`system`](#system)
 
 
 ### `loglevel`

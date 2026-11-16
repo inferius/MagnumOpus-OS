@@ -95,6 +95,11 @@ pub enum Request {
     /// vyvojove sestaveni, feature `dev-mode`). `set` jako
     /// `accountproto::DEV_QUERY|DEV_OFF|DEV_ON`; odpoved [`Reply::Text`]
     /// `on` / `off` nebo [`Reply::Failed`].
+    /// Jen kanal shell -> init: aktualizace systemu (prikaz `update`,
+    /// `docs/cs/aktualizace.md`). `op` z [`UPDATE_OPS`]. `status` = odpoved
+    /// [`Reply::Text`] hned; instalace a navrat = [`Reply::Ok`] s kanalem,
+    /// na ktery po dialogu prijde [`Reply::Text`] (text vysledku).
+    Update { op: String },
     #[cfg(feature = "dev-mode")]
     DevMode { set: u8 },
     /// Jen kanal shell -> init: vzdaleny pristup (SSH) jmenem uzivatele
@@ -106,6 +111,10 @@ pub enum Request {
     /// odpovi [`Reply::Ok`] s kanalem a vysledek prijde na nej.
     Ssh { op: String, arg: String, password: String },
 }
+
+/// Operace prikazu `update` ([`Request::Update`]): "" = instalace nove
+/// verze, `status`, `rollback`.
+pub const UPDATE_OPS: [&str; 3] = ["", "status", "rollback"];
 
 /// Nejvetsi obsah jednoho zapisu [`Request::SystemFile`] (zprava kanalu
 /// ma 64 KiB vcetne cesty).
@@ -230,6 +239,7 @@ mod op {
     /// Rezim vyvojare; cislo rezervovane i ve vydani (tam neznama zprava).
     #[allow(dead_code)]
     pub const DEV_MODE: u32 = 15;
+    pub const UPDATE: u32 = 17;
 
     pub const R_OK: u32 = 100;
     pub const R_FAILED: u32 = 101;
@@ -258,6 +268,7 @@ impl Request {
             Request::Permissions { .. } => op::PERMISSIONS,
             Request::Accounts => op::ACCOUNTS,
             Request::SystemFile { .. } => op::SYSTEM_FILE,
+            Request::Update { .. } => op::UPDATE,
             #[cfg(feature = "dev-mode")]
             Request::DevMode { .. } => op::DEV_MODE,
             Request::Ssh { .. } => op::SSH,
@@ -277,6 +288,9 @@ impl Request {
         if let Request::SystemFile { op, path, data } = self {
             // Obsah az na konci (bez delky).
             w.u8(*op).str(path).bytes(data);
+        }
+        if let Request::Update { op } = self {
+            w.str(op);
         }
         #[cfg(feature = "dev-mode")]
         if let Request::DevMode { set } = self {
@@ -310,6 +324,13 @@ impl Request {
                     return Err(Error::InvalidArgs);
                 }
                 Request::SystemFile { op, path, data }
+            }
+            op::UPDATE => {
+                let op = r.str()?;
+                if !UPDATE_OPS.contains(&op.as_str()) {
+                    return Err(Error::InvalidArgs);
+                }
+                Request::Update { op }
             }
             #[cfg(feature = "dev-mode")]
             op::DEV_MODE => Request::DevMode { set: r.u8()? },

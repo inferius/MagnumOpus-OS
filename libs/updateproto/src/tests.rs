@@ -255,3 +255,21 @@ fn seznam_klicu() {
     assert_eq!(Keys::parse(b"[[key]]\nid = \"a\"\npublic = \"00\"\n"), Err(Reject::Syntax));
     assert_eq!(Keys::parse(b"id = \"a\"\n"), Err(Reject::Syntax));
 }
+
+// --- kanal init <-> updated ---
+
+#[test]
+fn zpravy_kanalu_updated() {
+    use crate::control::{Request, Summary, parse_reply, reply};
+    for r in [Request::Status, Request::Check, Request::Install { token: [7; 16] }, Request::RollbackInfo, Request::Rollback { token: [1; 16] }, Request::Confirm, Request::Server { url: "http://10.0.2.2:8740/a".into() }] {
+        assert_eq!(Request::decode(&r.encode()), Some(r));
+    }
+    for bad in [&b"install 12"[..], b"status x", b"neco", b"install zz00000000000000000000000000000000"] {
+        assert_eq!(Request::decode(bad), None);
+    }
+    let s = Summary { version: 5, size: 7, manifest_sha256: [3; 32], label: "0.1.0 abc def".into() };
+    assert_eq!(Summary::decode(&s.encode()), Some(s));
+    assert_eq!(parse_reply(&reply(&Ok("x y".into()))), Ok("x y".into()));
+    assert_eq!(parse_reply(&reply(&Ok(String::new()))), Ok(String::new()));
+    assert_eq!(parse_reply(&reply(&Err("spatne".into()))), Err("spatne".into()));
+}

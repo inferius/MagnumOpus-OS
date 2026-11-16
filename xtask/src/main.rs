@@ -46,6 +46,7 @@ mod symbolize;
 mod testdisks;
 mod unicode;
 mod update;
+mod updatetest;
 mod usb;
 mod vmware;
 mod venus;
@@ -238,6 +239,9 @@ pub struct Options {
     /// Zvlastni beh testu zaznamu padu (`crashtest`): QEMU bez
     /// `-no-reboot` (jadro po panice restartuje).
     crash_test: bool,
+    /// Spousteci disk jako NVMe misto virtio (test aktualizaci: ovladac
+    /// virtio-blk nenabizi pohled na ESP, `block-bootesp`).
+    boot_nvme: bool,
 }
 
 fn main() -> ExitCode {
@@ -346,6 +350,7 @@ fn run_cli() -> Result<()> {
         wine: false,
         share: None,
         crash_test: false,
+        boot_nvme: false,
     };
     let mut gpu_set = false;
     let mut vmware_dir: Option<std::path::PathBuf> = None;
@@ -578,7 +583,8 @@ repeat = {}
             let usb_only = (usb_selected || install_selected || install_gui_selected) && suites.is_empty();
             let release_only = opts.test_only == "release";
             let reboot_only = opts.test_only == "opakovany-start";
-            if !power_only && !usb_only && !release_only && !reboot_only && opts.test_only != "zaznam-padu" {
+            let update_only = opts.test_only == "aktualizace";
+            if !power_only && !usb_only && !release_only && !reboot_only && !update_only && opts.test_only != "zaznam-padu" {
                 let artifacts = build(&opts)?;
                 let image = image_for(&artifacts, &opts)?;
                 qemu::run(&image, &artifacts, &opts)?;
@@ -598,6 +604,11 @@ repeat = {}
             // opakovany-start` jen tento beh): chyby "prvni start vs. dalsi".
             if opts.test_only.is_empty() || reboot_only {
                 boottest::run(&mut opts)?;
+            }
+            // Aktualizace A/B: vic startu nad diskem se sloty, pomocny server
+            // balicku (`--only aktualizace` jen tento beh).
+            if opts.test_only.is_empty() || update_only {
+                updatetest::run(&mut opts)?;
             }
             // Zaznam padu jadra prezije restart (`--only zaznam-padu` jen ten).
             if opts.test_only.is_empty() || opts.test_only == "zaznam-padu" {
@@ -993,6 +1004,7 @@ const USER_PROGRAMS: &[&str] = &[
     "logd",
     "logrescue",
     "installd",
+    "updated",
     "fsd",
     "timed",
     "termd",
@@ -1050,6 +1062,7 @@ const INITFS_FILES: &[(&str, &str)] = &[
     ("gui-term.manifest.toml", "user/gui-term/gui-term.manifest.toml"),
     ("ntpd.manifest.toml", "user/ntpd/ntpd.manifest.toml"),
     ("sshd.manifest.toml", "user/sshd/sshd.manifest.toml"),
+    ("updated.manifest.toml", "user/updated/updated.manifest.toml"),
     ("std-exec.manifest.toml", "user/std-exec/std-exec.manifest.toml"),
     ("ping.manifest.toml", "user/nettools/ping.manifest.toml"),
     ("nc.manifest.toml", "user/nettools/nc.manifest.toml"),

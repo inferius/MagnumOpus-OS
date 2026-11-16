@@ -429,6 +429,26 @@ impl Env for SysEnv {
     /// `system`: zmena v /system pres init (ukon spravy). Init odpovi
     /// kanalem, vysledek prijde na nej po potvrzeni (nejdele 2 minuty);
     /// spatna cesta = chyba hned.
+    /// `update`: aktualizace pres init. Stav hned; instalace a navrat
+    /// cekaji na dialog spravy a stazeni (init odpovi kanalem, vysledek
+    /// prijde na nej, nejdele 30 minut).
+    fn update(&mut self, op: &str) -> Result<String, Error> {
+        let guard = POWER.lock();
+        let chan = guard.as_ref().ok_or(Error::NotSupported)?;
+        chan.write(&powerproto::Request::Update { op: String::from(op) }.encode(), Vec::new())?;
+        let mut m = chan.read(Some(time::deadline_after(Duration::from_secs(10))))?;
+        if let Ok(powerproto::Reply::Ok) = powerproto::Reply::decode(&m.data) {
+            let h = m.handles.pop().ok_or(Error::Corrupted)?;
+            drop(guard);
+            m = Channel::from_handle(h).read(Some(time::deadline_after(Duration::from_secs(1800))))?;
+        }
+        match powerproto::Reply::decode(&m.data)? {
+            powerproto::Reply::Text(t) => Ok(t),
+            powerproto::Reply::Failed(e) => Err(e),
+            _ => Err(Error::Corrupted),
+        }
+    }
+
     fn system_file(&mut self, op: u8, path: &str, data: &[u8]) -> Result<(), Error> {
         let guard = POWER.lock();
         let chan = guard.as_ref().ok_or(Error::NotSupported)?;

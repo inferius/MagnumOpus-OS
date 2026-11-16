@@ -173,6 +173,7 @@ pub const GROUPS: &[(&str, &[&str])] = &[
             "theme",
             "sshd",
             "system",
+            "update",
             #[cfg(feature = "dev-mode")]
             "devmode",
             "loglevel",
@@ -312,6 +313,8 @@ pub const BUILTINS: &[Sig] = &[
         &[flag("inherit", 'i', "grant se dědí i do obsahu složky")], IN,
         Io::Records(&["path", "owner", "your_level", "your_label", "inherits", "grants"]),
         "oprávnění souboru: `acl <cesta>` výpis, `acl add <kdo> <view|run|edit|manage> <cesta>`, `acl remove <kdo> <cesta>`"),
+    sig!("update", "system-update", &[opt("action", Kind::Str)], None, NOFLAGS, IN, IT,
+        "aktualizace systému ze serveru v nastavení (úkon správy): `update`, `update status`, `update rollback`"),
     sig!("system", "system-file", &[opt("op", Kind::Str), opt("path", Kind::Path), opt("source", Kind::Path)], None, NOFLAGS, IN, IN,
         "změna v /system (úkon správy, potvrdí člověk s rolí): `system write <cíl> <zdroj>`, `system rm <cesta>`, `system mkdir <cesta>`"),
     #[cfg(feature = "dev-mode")]

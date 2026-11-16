@@ -16,6 +16,9 @@ blockproto = { path = "../../libs/blockproto" }
 diskguard = { path = "../../libs/diskguard" }
 installplan = { workspace = true }
 fatw = { workspace = true }
+# Sloty aktualizaci: stav a overeni manifestu instalovane verze.
+updateproto = { path = "../../libs/updateproto" }
+initfs = { workspace = true }
 fs.workspace = true
 keymap = { path = "../../libs/keymap" }
 taskproto = { path = "../../libs/taskproto" }

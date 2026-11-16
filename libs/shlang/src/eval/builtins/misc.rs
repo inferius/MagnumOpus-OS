@@ -185,6 +185,18 @@ pub(super) fn call(it: &mut Interp, host: &mut dyn Host, name: &str, a: Args, _i
                 )),
             }
         }
+        "update" => {
+            let op = match a.pos(0) {
+                None => "",
+                Some(Value::Str(s)) if s == "status" => "status",
+                Some(Value::Str(s)) if s == "rollback" => "rollback",
+                Some(_) => return Err(a.err(code::ARGS, "update: bez argumentu instalace, nebo status, rollback")),
+            };
+            match host.update(op) {
+                Ok(text) => Ok(Value::Str(text)),
+                Err(e) => Err(Flow::Err(ShError::sys(e, "aktualizace se nepovedla").at(a.span))),
+            }
+        }
         "system" => {
             const USAGE: &str = "system write <cíl> <zdroj>, system rm <cesta> nebo system mkdir <cesta>";
             let op = match a.pos(0) {

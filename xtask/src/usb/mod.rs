@@ -119,7 +119,21 @@ pub fn create_image(opts: &mut Options, artifacts: &Artifacts, path: &Path, size
     std::fs::write(&readme, README)?;
     let install = target_dir().join(format!("initfs-install-{}.img", std::process::id()));
     install_initfs(opts, &install)?;
-    let files = esp_files(opts, artifacts, &readme, &install);
+    let mut files = esp_files(opts, artifacts, &readme, &install);
+    // Podepsany manifest instalovane verze (jen s klicem aktualizaci):
+    // instalator ho zapise do slotu A, jeho verze je nejvyssi znama.
+    let man = target_dir().join(format!("instfs-man-{}.txt", std::process::id()));
+    let sig = target_dir().join(format!("instfs-sig-{}.bin", std::process::id()));
+    if crate::update::load_key(&crate::update::key_path())?.is_some() {
+        let kernel = std::fs::read(&artifacts.kernel)?;
+        let instfs = std::fs::read(&install)?;
+        let m = crate::update::manifest_for(opts.arch.name, crate::update::build_version(), &kernel, &instfs)?;
+        let (text, s) = crate::update::signed(&m)?;
+        std::fs::write(&man, text)?;
+        std::fs::write(&sig, s)?;
+        files.push(("os/instfs.man", man.as_path()));
+        files.push(("os/instfs.sig", sig.as_path()));
+    }
     // ESP podle skutecne velikosti souboru; maly obraz (test) se zvetsi.
     let need = image::min_mib(image::esp_mib(&files)?);
     if size_mib < need {
@@ -127,6 +141,8 @@ pub fn create_image(opts: &mut Options, artifacts: &Artifacts, path: &Path, size
     }
     let layout = image::create(path, size_mib.max(need), &files);
     let _ = std::fs::remove_file(&install);
+    let _ = std::fs::remove_file(&man);
+    let _ = std::fs::remove_file(&sig);
     let layout = layout?;
     println!(
         "xtask: obraz USB {} ({} MiB, ESP {} MiB, datovy oddil {} MiB od {} MiB)",

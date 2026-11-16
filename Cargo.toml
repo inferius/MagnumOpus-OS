@@ -153,6 +153,7 @@ members = [
     "user/logd",
     "user/logrescue",
     "user/installd",
+    "user/updated",
     "user/virtio-net",
     "user/e1000e",
     "user/igc",

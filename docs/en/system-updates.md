@@ -189,8 +189,8 @@ sha256 = "41ab..."
   code** - whoever has the key signs anything. This applies to the
   development mode; for a release the number becomes the release number.
 - **The highest known version** is kept in two places: in the slot state
-  on the ESP (`min_version`) and in `/system/config/aktualizace.toml` (our
-  FS, changed only by `updated`). The higher of them applies, so
+  on the ESP (`min_version`) and in `/system/update/stav.toml` (our FS,
+  the directory belongs only to the `updated` service user, 904). The higher of them applies, so
   overwriting one place does not cancel the protection.
 - The loader returning to the previous slot after failed boots is **not**
   a downgrade in the sense of the protection: the previous slot was
@@ -269,7 +269,8 @@ crc = 0x1a2b3c4d          # CRC32 vseho pred timto radkem; doplneno mezerami na 
   `boot_slot`, `boot_flags::TRIAL`) which slot it started and whether it is
   a trial. Init logs it and `updated` confirms accordingly.
 - Option **R** in the loader window (next to L and D): start the other
-  confirmed slot once, without changing the state (rescue without a stick).
+  confirmed slot once, without changing the state (rescue without a stick)
+  **[designed]**.
 - ⚠️ **A hang without a crash:** the attempt is already spent at boot,
   but a hung system does not restart by itself (we have no watchdog yet).
   The next attempt therefore happens when a person turns the machine off
@@ -294,7 +295,11 @@ crc = 0x1a2b3c4d          # CRC32 vseho pred timto radkem; doplneno mezerami na 
 
 Init sends `updated` the event "boot healthy"; it writes `active = trial`,
 `trial = ""`, `min_version = the slot's version` and the same into
-`/system/config/aktualizace.toml`. Without a confirmation (the service
+`/system/update/stav.toml`. Implementation (`user/init/src/update.rs`,
+`health`): every supervisor round checks the FS, `accountd` and `netd`
+without restarts and, with a GUI, the compositor without restarts that
+has already drawn a screen (status `presented > 0`, no boot splash);
+`HEALTHY_FOR` = 30 s. Without a confirmation (the service
 crashed, the system restarted) the attempt stays spent.
 
 ## Power loss at each step
@@ -327,8 +332,10 @@ overwrites the file the system runs from, nor the loader.
   port from the settings (`[[network.connect]]` in the manifest; init
   fills in the address from `/system/config/aktualizace.toml` at start),
 - **ESP:** a view of only our ESP the system booted from (below),
-- **FS:** only `/system/config/aktualizace.toml` (read and write) - it
-  does not see other files,
+- **FS:** only `/system/update` (mounted as `/stav`, owned by the
+  `updated` user 904; the highest known version) - it does not see other
+  files; init reads the settings `aktualizace.toml` and sends them to the
+  service in the start message,
 - **the `grants` channel** to the accounts service (checking the grant of
   the `SYSTEM_UPDATE` action),
 - a channel from init (the `update` command from the shell, the "boot
@@ -342,8 +349,11 @@ zapnuto = false                      # vychozi vypnuto
 server = "http://192.168.1.20:8740"  # vyvojove PC
 ```
 
-With `zapnuto = false` init does not start `updated` at all; `update`
-reports "updates are turned off".
+With `zapnuto = false` init does not start `updated` (`update` reports
+"updates are turned off") - except for a trial boot: then it starts it
+without network only to confirm the boot. Changing the address without
+restarting the service: the request `server <url>` (the network still
+allows only the host and port from the start).
 
 ### ESP access (diskguard)
 
@@ -358,6 +368,10 @@ The normal system cannot write to the ESP ([diskguard](disks.md#risk-and-foreign
 The diskguard rule: a foreign ESP (Windows) **never**; our ESP on another
 disk (a second installation) also not - only the one the system runs
 from. Only init gets the view and passes it only to `updated`.
+Implementation: the disk driver offers a view of each of our ESPs on a
+disk with our partition (`diskguard::boot_esp`, message `block-bootesp
+<sector> <partition GUID hex> <model>`); init keeps only the one with the
+GUID from the loader (`BOOT_SLOT`) and closes the other channels.
 
 ### The network update does not change the loader
 
@@ -427,33 +441,49 @@ Not in scope; the design does not get in its way:
 
 ## Tests
 
-**On the host:** `libs/updateproto` (manifest parsing, signature: valid,
-bad, foreign key, a changed byte, missing domain; version; sizes), slot
-state (two copies, a damaged copy, `gen` overflow, CRC) - the same code is
-used by the loader and `updated`; `diskguard` (`BootEsp`: only our ESP by
-GUID, not a foreign ESP).
+**On the host:** `cargo test -p updateproto` (manifest parsing, signature:
+valid, bad, foreign key, a changed byte, without the domain prefix;
+version; sizes and space; slot state: two copies, a damaged copy, `gen`
+overflow, CRC, the loader's decision and the return after 3 attempts;
+init <-> `updated` messages), fuzz targets `libs/updateproto/fuzz`
+(manifest, state), `cargo test -p fatw` (overwriting in place changes
+neither the size, the cluster, the FAT nor the directory - only 512 B of
+data change; deleting, streaming write and read, freeing leaked
+clusters), `cargo test -p diskguard` (`boot_esp`: only our ESP on a disk
+with our partition, neither a foreign ESP nor two of ours), `cargo test
+-p accountproto` (`SYSTEM_UPDATE` parameters), `cargo test -p abi`
+(`SlotInfo`), `cargo test -p xtask update::` (key, the server serves only
+package files).
 
-**In QEMU end to end** (x86_64 and aarch64, a new special run
-`cargo xtask test --only aktualizace` modeled on `opakovany-start`: one
-NVMe disk across several boots):
+**In QEMU end to end** **[verified in QEMU]** (`cargo xtask test --only
+aktualizace`, `xtask/src/updatetest.rs` and the suite `aktualizace` in
+`user/init/src/tests/update.rs`; also runs in the full suite): an NVMe
+boot disk as after an installation (GPT with our 512 MiB ESP: the loader,
+slot A = version 1 with a signed manifest, both state files; our partition
+with the FS), a temporary key only for the run, a helper server with the
+packages `good` (version 2), `broken` (version 3: an initfs without the
+`init` program), `badsig`, `old` and `badhash`.
 
-1. xtask builds an installed disk (ESP with slot A = version N, our FS)
-   and next to it a helper server with version N+1 (the same build, a
-   higher `version` and a marker in the initfs).
-2. Boot 1: a test in init plays the compositor (the action dialog as in
-   the `ucty` test), runs `update` against the server, checks the slot B
-   write and the state, restart.
-3. Boot 2: slot B runs (`BootInfo`, marker of version N+1), confirmation,
-   state `active = "b"`.
-4. Damaged update: the server serves a manifest with a bad signature,
-   then a correctly signed one with a changed file (different SHA-256),
-   then an older version -> all refused, slot A unchanged.
-5. A broken version N+2 (an initfs whose init exits at once -> the kernel
-   restarts): boots 3, 4, 5 spend the attempts, boot 6 starts slot B again
-   and init logs the return (`last = "navrat a"`).
+1. Boot 1 (slot A): a forged signature and the same version are refused
+   already at the check (no dialog); a correctly signed manifest with a
+   changed file is refused by the hash after the dialog and the state does
+   not change; version 2 is written into slot B after the dialog (the test
+   plays the compositor, the administrator's password), state "trying b,
+   3 attempts".
+2. Boot 2: the loader starts slot B as a trial (`BOOT_SLOT`, the version 2
+   marker in the initfs); confirmation, then the broken version 3 is
+   written into slot A.
+3. Boots 3-5: version 3 does not start (the test kernel without `init`
+   ends QEMU), each boot spends an attempt.
+4. Boot 6: the loader started slot B again, state "return b"; xtask reads
+   the state from the ESP on the host (active b, state files still 512 B).
 
-The test needs a development key: xtask creates a temporary key in
-`target/` for the test (the test key is never used for other images).
+Test limits: the test calls the boot confirmation directly (`confirm`);
+the "core services healthy for 30 s" rule (`update::health`) runs only in
+the supervisor of a normal boot and is not verified by the test. The boot
+disk is NVMe because `virtio-blk` (one channel from the device manager)
+does not offer the ESP view (`block-bootesp`); real machines boot from
+NVMe, AHCI or USB, which offer it.
 
 ## Risks
 
@@ -486,8 +516,8 @@ The test needs a development key: xtask creates a temporary key in
 | this design | approved on 16 Nov |
 | manifest, signature, keys, slot state and the loader's decision (`libs/updateproto`) | **[implemented]**, host tests (`cargo test -p updateproto`), fuzz targets `libs/updateproto/fuzz` |
 | `xtask update-key`, `update-keys` in the initfs, the package and server `xtask serve-update` (`xtask/src/update.rs`) | **[implemented]**, host tests (`cargo test -p xtask update::`) |
-| slots and state on the ESP, loader (`BootInfo` `boot_slot`, `TRIAL`, ESP GUID) | **[designed]** |
-| `updated`, `BootEsp` view in diskguard, the `SYSTEM_UPDATE` action | **[designed]** |
-| the `update` command | **[designed]** |
-| installer with slots | **[designed]** |
-| test `--only aktualizace` (x86_64, aarch64) | **[designed]** |
+| slots and state on the ESP, loader (`loader/src/slots.rs`, `BootInfo` 6, `BOOT_SLOT`) | **[verified in QEMU]** (`--only aktualizace`, x86_64 and aarch64); option R **[designed]** |
+| `updated`, `BootEsp` view in diskguard, the `SYSTEM_UPDATE` action | **[verified in QEMU]** (`--only aktualizace`) |
+| the `update` command (shell), boot confirmation in the supervisor (`update::health`) | **[implemented]**; the test calls the same init path (`update::from_shell`), not the command in a terminal |
+| installer with slots (slot A, manifest from `xtask usb`, state files) | **[implemented]**; `--only instalace` not run with this change |
+| test `--only aktualizace` | **[verified in QEMU]** (x86_64 and aarch64) |
