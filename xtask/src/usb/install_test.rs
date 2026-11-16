@@ -30,7 +30,7 @@ use crate::arch::Arch;
 use crate::{Options, Result, target_dir};
 
 const GIB: u64 = 1 << 30;
-/// Cilovy disk (instalator chce aspon 512 MiB ESP + 8 GiB dat).
+/// Cilovy disk (instalator chce aspon 1 GiB ESP + 8 GiB dat).
 const TARGET: u64 = 12 * GIB;
 const PASSWORD: &str = "test instalace heslo";
 const MODEL: &str = "QEMU NVMe Ctrl";
@@ -359,7 +359,7 @@ fn verify_installed(target: &Path) -> Result<()> {
     let t = table(target)?;
     let ((esp0, esp1), (d0, d1)) = ours(&t)?;
     if (esp1 - esp0 + 1) * 512 != installplan::ESP_BYTES {
-        return Err("ESP nema 512 MiB".into());
+        return Err(format!("ESP nema {} MiB", installplan::ESP_BYTES >> 20).into());
     }
     // ESP: FAT32 se soubory (nezavisle cteni crate fatfs).
     let mut f = File::open(target)?;

@@ -38,8 +38,12 @@ pub mod limits {
     pub const KEYS_MAX: usize = 16;
     /// Nejdelsi text (label, id klice, system, ...).
     pub const TEXT_MAX: usize = 64;
-    /// Nejvetsi soubor ve slotu (ESP ma 512 MiB).
-    pub const FILE_SIZE_MAX: u64 = 512 << 20;
+    /// Kolik mista ma jeden slot na ESP 1 GiB (`installplan::ESP_BYTES`):
+    /// polovina bez zavadece, stavu a rezervy FAT (16 MiB).
+    pub const SLOT_BYTES: u64 = 504 << 20;
+    /// Nejvetsi soubor ve slotu; soucet souboru manifestu nejvic
+    /// [`SLOT_BYTES`].
+    pub const FILE_SIZE_MAX: u64 = SLOT_BYTES;
     /// Velikost podpisu Ed25519.
     pub const SIGNATURE_LEN: usize = 64;
 }

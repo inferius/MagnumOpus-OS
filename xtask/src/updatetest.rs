@@ -22,8 +22,8 @@ use updateproto::state::{Slot, SlotState};
 
 use crate::{Options, Result, build, qemu, target_dir, update};
 
-/// Velikost ESP (jako instalator) a oddilu FS.
-const ESP_MIB: u64 = 512;
+/// Velikost ESP (jako instalator).
+const ESP_MIB: u64 = installplan::ESP_BYTES >> 20;
 const MIB: u64 = 1 << 20;
 
 /// FAT32 nad casti obrazu v pameti.

@@ -26,8 +26,10 @@ use diskguard::install::{OUR_ESP_LABEL, add_partitions, free_ranges, is_installe
 use diskguard::{ESP_TYPE, Guid, OUR_LABEL, OUR_TYPE};
 
 /// Velikost nasi ESP: zavadec, jadro a initfs ve dvou slotech A/B pro
-/// aktualizace (2 x ~45 MB) a rezerva na rust.
-pub const ESP_BYTES: u64 = 512 << 20;
+/// aktualizace (slot nejvic `updateproto::limits::SLOT_BYTES`, dnes
+/// ~110 MiB) a rezerva na rust initfs. 1 GiB (rozhodnuti 17. 11.; drive
+/// 512 MiB, takove instalace mimo testy nejsou).
+pub const ESP_BYTES: u64 = 1 << 30;
 /// Nejmensi datovy oddil.
 pub const MIN_DATA_BYTES: u64 = 8 << 30;
 /// Zarovnani oddilu (1 MiB, obvykle pro SSD a flash).

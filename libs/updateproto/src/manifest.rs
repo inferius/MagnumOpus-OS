@@ -12,7 +12,7 @@ use ed25519_dalek::{Signature, VerifyingKey};
 use sha2::{Digest, Sha256};
 
 use crate::keys::Keys;
-use crate::limits::{FILE_SIZE_MAX, FILES_MAX, MANIFEST_MAX, SIGNATURE_LEN};
+use crate::limits::{FILE_SIZE_MAX, FILES_MAX, MANIFEST_MAX, SIGNATURE_LEN, SLOT_BYTES};
 use crate::{DOMAIN, Reject, text};
 
 /// Format manifestu.
@@ -73,6 +73,11 @@ impl Manifest {
                 return Err(Reject::Files);
             }
             files.push(FileEntry { name: String::from(f.str("name")?), size, sha256: text::unhex::<32>(f.str("sha256")?)? });
+        }
+        // Verze vetsi nez slot se nikdy nevejde (soucet bez preteceni:
+        // kazdy soubor <= FILE_SIZE_MAX, nejvic FILES_MAX souboru).
+        if files.iter().map(|f| f.size).sum::<u64>() > SLOT_BYTES {
+            return Err(Reject::Files);
         }
         Ok(Manifest {
             format: t.int("format")?,
