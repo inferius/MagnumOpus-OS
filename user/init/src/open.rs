@@ -10,6 +10,9 @@
 //! - Aplikace se vola akci z manifestu pres kompozitor (kanal volajiciho
 //!   `actions system`); kdyz nebezi, init ji spusti v relaci a volani
 //!   zopakuje.
+//! - Asociace `[[run]]` (aplikace z disku, napr. Wine pro `.exe`):
+//!   aplikace se spusti s cestou v argumentech (`appdisk::launch`),
+//!   pracovni adresar = slozka souboru; akce se nevola.
 //! - Omezeni: kompozitor vybira aplikaci podle id, ne podle relace (vic
 //!   prihlasenych uzivatelu soucasne zatim neni).
 
@@ -50,16 +53,42 @@ struct Pending {
     deadline: u64,
 }
 
+/// Spusteni aplikace s cestou (`[[run]]`), ceka na smycku se supervisorem.
+struct RunReq {
+    session: u64,
+    app: String,
+    args: Vec<String>,
+    cwd: String,
+    reply: Channel,
+}
+
 #[derive(Default)]
 struct State {
     sessions: Vec<SessionOpen>,
     caller: Option<Channel>,
     pending: Vec<Pending>,
+    runs: Vec<RunReq>,
     registry: Option<Registry>,
     next_call: u32,
 }
 
-static OPEN: spin::Mutex<State> = spin::Mutex::new(State { sessions: Vec::new(), caller: None, pending: Vec::new(), registry: None, next_call: 1 });
+static OPEN: spin::Mutex<State> = spin::Mutex::new(State { sessions: Vec::new(), caller: None, pending: Vec::new(), runs: Vec::new(), registry: None, next_call: 1 });
+
+/// Asociace `[[run]]` pro soubor `path`: (id aplikace, argumenty, pracovni
+/// adresar, `warn_origin`); `None` = soubor se otevira jinak.
+pub fn run_target(path: &str) -> Option<(String, Vec<String>, String, bool)> {
+    let mut s = OPEN.lock();
+    if s.registry.is_none() {
+        s.registry = Some(registry());
+    }
+    let a = s.registry.as_ref()?.resolve(path, false)?.assoc().clone();
+    let args = a.run_args(path)?;
+    let cwd = match path.rfind('/') {
+        Some(0) | None => String::from("/"),
+        Some(i) => String::from(&path[..i]),
+    };
+    Some((a.app, args, cwd, a.warn_origin))
+}
 
 /// Otevreni relace: novy kanal sluzby.
 pub fn open_session(session: u64) -> Result<()> {
@@ -201,7 +230,18 @@ fn poll_with(mut launcher: Option<(&Startup, &mut Supervisor)>) {
     // Spustit v relaci a zavolat znovu (kompozitor ma klienta hned po
     // spusteni; akci aplikace zpracuje, az se rozbehne). Bez zamku sluzby:
     // spusteni spravce souboru si bere konec kanalu sluzby (`endpoint`).
+    let runs = core::mem::take(&mut s.runs);
     drop(s);
+    for r in runs {
+        let reply_msg = match launcher.as_mut() {
+            Some((_, sup)) => match crate::appdisk::launch(sup, &r.app, Some(r.args), Some(r.cwd), r.session) {
+                Ok(_) => Reply::Opened(r.app.clone()),
+                Err(e) => Reply::Failed(alloc::format!("{} nejde spustit: {e}", r.app)),
+            },
+            None => Reply::Failed(String::from("spouštění programů jen v běžném běhu")),
+        };
+        reply(&r.reply, reply_msg);
+    }
     for mut p in launch {
         let r = match launcher.as_mut() {
             // Aplikace z disku: pres launchd v relaci (`appdisk`).
@@ -240,6 +280,19 @@ fn request(s: &mut State, session: u64, path: String, app_only: bool, reply_ch: 
         let ext = if is_dir { String::new() } else { openwith::extension(&path) };
         return reply(&reply_ch, Reply::NoApp(ext));
     };
+    // `[[run]]`: spustit aplikaci z disku s cestou (jen aplikace z disku;
+    // `warn_origin` = dotaz u stazeneho souboru, krok 7 bodu 3).
+    if let Some(args) = a.run_args(&path) {
+        if crate::appdisk::find(&a.app).is_none() {
+            return reply(&reply_ch, Reply::Failed(alloc::format!("{} není nainstalovaná", a.app)));
+        }
+        let cwd = match path.rfind('/') {
+            Some(0) | None => String::from("/"),
+            Some(i) => String::from(&path[..i]),
+        };
+        s.runs.push(RunReq { session, app: a.app, args, cwd, reply: reply_ch });
+        return;
+    }
     let p = Pending { call: 0, session, program: a.program, app: a.app, action: a.action, path, reveal, reply: reply_ch, launched: false, deadline: time::now() + PENDING_NS };
     send_call(s, p);
 }

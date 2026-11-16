@@ -31,7 +31,7 @@ use crate::gui::{self, Gui};
 use crate::supervisor::Supervisor;
 
 /// Identita vsech programu Windows (2A).
-const WINE_ID: &str = "org.winehq.wine";
+pub(super) const WINE_ID: &str = "org.winehq.wine";
 const LIMIT: Duration = Duration::from_secs(180);
 
 /// Znacky pro fyzicky vstup z QEMU (musi sedet s `xtask/src/qmp.rs`, `wine`).

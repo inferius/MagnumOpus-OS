@@ -35,6 +35,7 @@ pub const TESTS: &[Test] = &[
     ("wine: ton pres WAV, mmdevapi -> audiod (W4)", super::wine_w4::tone_via_audiod),
     ("wine: PuTTY - dialog konfigurace (W4)", super::wine_w4::putty_config),
     // W4b (wine_net.rs).
+    ("wine: otevreni .exe - Wine z registru aplikaci, asociace [[run]] (bod 3)", super::wine_open::open_exe),
     ("wine: Winsock TCP pres loopback (W4b)", super::wine_net::winsock_loopback),
     ("wine: Winsock TCP k echo serveru hostitele (W4b)", super::wine_net::winsock_host),
     ("wine: Winsock naslouchani - loopback ano, sit EACCES (W4b)", super::wine_net::winsock_listen),

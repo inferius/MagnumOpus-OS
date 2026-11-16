@@ -67,6 +67,12 @@ name = "diskprobe"
 - Registr se načte při startu GUI. Načtení po instalaci a při změně
   `/apps` (sledování deníku FS) je **[navrženo]**.
 
+## Otevírání souborů aplikací z disku
+
+Aplikace z disku může otevírat soubory jako argument programu
+(`[[run]]`, viz [asociace typů](spravce-souboru.md#otevírání-souborů-a-asociace-typů))
+**[ověřeno v QEMU]** x86_64 (Wine a `.exe`, sada `wine`).
+
 ## Hledání programu podle jména
 
 Jméno programu hledá **jen launchd** (operace `LOOKUP` a `LAUNCH`,

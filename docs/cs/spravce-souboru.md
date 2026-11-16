@@ -133,6 +133,23 @@ folders = false               # otevírá složky (správce souborů)
 reveal = false                # soubor bez aplikace ukáže (správce)
 ```
 
+Aplikace z disku ([Aplikace](aplikace.md)) může soubor otevírat jako
+argument programu (`[[run]]`, např. Wine pro `.exe`, `.msi`, `.bat`)
+**[ověřeno v QEMU]** x86_64 (sada `wine`, test `otevreni .exe`):
+
+```toml
+[[run]]
+extensions = ["msi"]
+args = ["msiexec", "/i", "{path}"]   # {path} = cesta souboru
+warn_origin = true                   # stažený soubor jen po dotazu
+```
+
+Služba aplikaci spustí v relaci (`appdisk::launch`) s těmito argumenty
+a pracovním adresářem ve složce souboru; akce se nevolá. `warn_origin`
+(dotaz u souboru se značkou původu) je **[navrženo]** (bod 3,
+krok 7). Asociace `[[run]]` aplikace z initfs je chyba (`není
+nainstalovaná`).
+
 Služba **„otevři cestu“** v initu (`user/init/src/open.rs`) má pro
 každou relaci vlastní kanál, takže cestu ověří identitou uživatele
 (`STAT` přes jeho relaci FS) a aplikaci případně spustí v jeho relaci.

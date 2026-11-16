@@ -2,7 +2,7 @@
 
 use alloc::vec;
 
-use crate::{Registry, Target, extension, parse};
+use crate::{Registry, Target, extension, parse, parse_run};
 
 const FILES: &str = r#"
 [app]
@@ -97,4 +97,39 @@ fn messages() {
         assert_eq!(Reply::decode(&r.encode()), Some(r));
     }
     assert_eq!(Reply::decode(b"nesmysl"), None);
+}
+
+const WINE: &str = r#"
+[app]
+id = "org.winehq.wine"
+name = "Programy Windows"
+program = "lib/wine/x86_64-unix/wine"
+
+[[run]]
+extensions = ["exe"]
+args = ["{path}"]
+warn_origin = true
+
+[[run]]
+extensions = ["MSI"]
+args = ["msiexec", "/i", "{path}"]
+"#;
+
+#[test]
+fn run_associations() {
+    let v = parse_run("org.winehq.wine", WINE).unwrap();
+    assert_eq!(v.len(), 2);
+    assert!(v[0].warn_origin && !v[1].warn_origin);
+    assert_eq!(v[1].extensions, vec![alloc::string::String::from("msi")]);
+    assert_eq!(v[1].run_args("/home/a/Stazene/x y.msi").unwrap(), vec!["msiexec", "/i", "/home/a/Stazene/x y.msi"]);
+    let (r, errors) = Registry::build([("gui-files", FILES), ("org.winehq.wine", WINE)]);
+    assert!(errors.is_empty(), "{errors:?}");
+    match r.resolve("/d/setup.EXE", false) {
+        Some(Target::Open(a)) => assert_eq!(a.run_args("/d/setup.EXE").unwrap(), vec!["/d/setup.EXE"]),
+        other => panic!("{other:?}"),
+    }
+    // Bez {path} nebo bez pripon = chyba.
+    for bad in ["[app]\nid = \"a.b\"\n[[run]]\nextensions = [\"x\"]\nargs = [\"y\"]\n", "[app]\nid = \"a.b\"\n[[run]]\nargs = [\"{path}\"]\n"] {
+        assert!(parse_run("a", bad).is_err(), "{bad}");
+    }
 }

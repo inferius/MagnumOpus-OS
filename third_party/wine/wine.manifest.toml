@@ -1,8 +1,11 @@
-# Manifest zavadece Wine (/apps/org.winehq.wine/lib/wine/x86_64-unix/wine).
-# launchd ho najde vedle programu (<cesta>.manifest.toml).
+# Manifest Wine: aplikace z disku (/apps/org.winehq.wine/app.manifest.toml,
+# docs/cs/aplikace.md) i manifest zavadece vedle programu
+# (lib/wine/x86_64-unix/wine.manifest.toml, launchd ho najde u procesu,
+# ktere Wine spousti samo). build_wine.sh ho kopiruje na obe mista.
 [app]
 id = "org.winehq.wine"
-name = "Wine"
+name = "Programy Windows"
+program = "lib/wine/x86_64-unix/wine"
 # Wine nahrava obrazy PE do anonymni pameti a pak je prepina RW -> RX:
 # bez opravneni JIT jadro spusteni nezapecetene pameti odmitne
 # (docs/cs/sprava-pameti.md).
@@ -26,3 +29,21 @@ to = "*"
 
 [[network.listen]]
 ports = "1024-65535"
+
+# Soubory, ktere Wine otevira (dvojklik v Souborech, sluzba "otevri
+# cestu"): cesta jako argument, pracovni adresar = slozka souboru.
+# warn_origin: stazeny soubor (znacka sys.origin) jen po dotazu.
+[[run]]
+extensions = ["exe", "com"]
+args = ["{path}"]
+warn_origin = true
+
+[[run]]
+extensions = ["msi"]
+args = ["msiexec", "/i", "{path}"]
+warn_origin = true
+
+[[run]]
+extensions = ["bat", "cmd"]
+args = ["cmd", "/c", "{path}"]
+warn_origin = true

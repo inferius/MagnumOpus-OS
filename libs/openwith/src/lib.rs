@@ -10,6 +10,16 @@
 //! reveal = true                 # soubor bez jine aplikace ukaze (spravce)
 //! ```
 //!
+//! Aplikace, ktera soubor otevre jako argument programu (Wine: `.exe`,
+//! `.msi`), deklaruje `[[run]]` (jen aplikace z disku, `docs/cs/aplikace.md`):
+//!
+//! ```toml
+//! [[run]]
+//! extensions = ["msi"]
+//! args = ["msiexec", "/i", "{path}"]   # {path} = cesta souboru
+//! warn_origin = true                   # stazeny soubor: dotaz pred spustenim
+//! ```
+//!
 //! [`Registry::resolve`]: slozka -> aplikace s `folders`; soubor -> prvni
 //! aplikace s jeho priponou, jinak aplikace s `reveal` (soubor se ukaze ve
 //! spravci souboru). Akce musi byt v manifestu deklarovana s povinnym
@@ -43,6 +53,55 @@ pub struct Assoc {
     pub extensions: Vec<String>,
     pub folders: bool,
     pub reveal: bool,
+    /// `[[run]]`: spustit aplikaci s temito argumenty (`{path}` = cesta)
+    /// misto volani akce; `action` je pak prazdna.
+    pub run: Option<Vec<String>>,
+    /// `[[run]] warn_origin`: soubor se znackou puvodu (stazeny) jen po
+    /// dotazu uzivateli.
+    pub warn_origin: bool,
+}
+
+/// Zastupny text cesty v argumentech `[[run]]`.
+pub const PATH_ARG: &str = "{path}";
+
+impl Assoc {
+    /// Argumenty `[[run]]` s dosazenou cestou.
+    pub fn run_args(&self, path: &str) -> Option<Vec<String>> {
+        self.run.as_ref().map(|a| a.iter().map(|x| x.replace(PATH_ARG, path)).collect())
+    }
+}
+
+/// Asociace `[[run]]` z manifestu (kazda tabulka = jedna asociace).
+pub fn parse_run(program: &str, manifest: &str) -> Result<Vec<Assoc>, String> {
+    let t = conf::parse(manifest).map_err(|e| alloc::format!("{program}: manifest: {e:?}"))?;
+    let tables = t.tables("run");
+    if tables.is_empty() {
+        return Ok(Vec::new());
+    }
+    let app = t.get_str("app.id").ok_or_else(|| alloc::format!("{program}: [[run]] bez app.id"))?;
+    let mut out = Vec::new();
+    for r in tables {
+        let extensions: Vec<String> =
+            r.get_strs("extensions").unwrap_or_default().into_iter().map(|e| e.trim_start_matches('.').to_ascii_lowercase()).filter(|e| !e.is_empty()).collect();
+        let args: Vec<String> = r.get_strs("args").unwrap_or_default().into_iter().map(String::from).collect();
+        if extensions.is_empty() {
+            return Err(alloc::format!("{program}: [[run]] bez extensions"));
+        }
+        if args.is_empty() || args.len() > 16 || args.iter().any(|a| a.len() > 256) || !args.iter().any(|a| a.contains(PATH_ARG)) {
+            return Err(alloc::format!("{program}: [[run]] args: 1 az 16 argumentu, nektery s {PATH_ARG}"));
+        }
+        out.push(Assoc {
+            program: String::from(program),
+            app: String::from(app),
+            action: String::new(),
+            extensions,
+            folders: false,
+            reveal: false,
+            run: Some(args),
+            warn_origin: r.get_bool("warn_origin").unwrap_or(false),
+        });
+    }
+    Ok(out)
 }
 
 /// Co s cestou udelat.
@@ -89,6 +148,8 @@ pub fn parse(program: &str, manifest: &str) -> Result<Option<Assoc>, String> {
         extensions,
         folders: t.get_bool("open.folders").unwrap_or(false),
         reveal: t.get_bool("open.reveal").unwrap_or(false),
+        run: None,
+        warn_origin: false,
     }))
 }
 
@@ -118,6 +179,10 @@ impl Registry {
             match parse(p, text) {
                 Ok(Some(a)) => list.push(a),
                 Ok(None) => {}
+                Err(e) => errors.push(e),
+            }
+            match parse_run(p, text) {
+                Ok(v) => list.extend(v),
                 Err(e) => errors.push(e),
             }
         }

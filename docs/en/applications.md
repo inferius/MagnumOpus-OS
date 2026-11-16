@@ -71,6 +71,12 @@ name = "diskprobe"
   installation and when `/apps` changes (watching the FS journal) is
   **[designed]**.
 
+## Opening files with applications from disk
+
+An application from disk can open files as a program argument
+(`[[run]]`, see [type associations](file-manager.md#opening-files-and-type-associations))
+**[verified in QEMU]** x86_64 (Wine and `.exe`, suite `wine`).
+
 ## Finding a program by name
 
 A program name is resolved **only by launchd** (operations `LOOKUP` and

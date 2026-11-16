@@ -49,6 +49,7 @@ mod apps_disk;
 mod gui_role;
 mod wine_gui;
 mod wine_net;
+mod wine_open;
 mod wine_w4;
 mod gui_palette;
 mod gui_snapshot;

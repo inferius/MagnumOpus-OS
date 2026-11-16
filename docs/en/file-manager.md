@@ -139,6 +139,24 @@ folders = false               # opens folders (the file manager)
 reveal = false                # shows a file no app opens (the file manager)
 ```
 
+An application from disk ([Applications](applications.md)) can open a
+file as a program argument (`[[run]]`, e.g. Wine for `.exe`, `.msi`,
+`.bat`) **[verified in QEMU]** x86_64 (suite `wine`, test `otevreni
+.exe`):
+
+```toml
+[[run]]
+extensions = ["msi"]
+args = ["msiexec", "/i", "{path}"]   # {path} = the file path
+warn_origin = true                   # a downloaded file only after a prompt
+```
+
+The service starts the application in the session (`appdisk::launch`)
+with these arguments and the working directory in the file's folder; no
+action is called. `warn_origin` (a prompt for a file with an origin mark)
+is **[designed]** (point 3, step 7). A `[[run]]` association of an initfs
+application is an error (`not installed`).
+
 The **"open a path"** service in init (`user/init/src/open.rs`) has its
 own channel for each session, so it checks the path with the user's
 identity (`STAT` through their FS session) and starts the app in their
