@@ -1115,13 +1115,13 @@ text by rows (`VtView::row_text` exists, the window does not put it into the
 accessibility tree yet).
 
 **Measurements** (QEMU TCG on a Windows host, x86_64, debug, revision
-`REVHASH`, 4 cores):
+`0cc476a7`, 4 cores):
 
 | Output (100 B per line) | 80x24 | 200x60 |
 |---|---|---|
-| locally in a raw terminal, 20,000 lines (`REVHASH`) | 656 ms; 7 `VtCells` messages, 3,153 cells | 958 ms; 20 messages, 18,195 cells |
-| over `ssh`, server shell line by line, 3,000 lines (`REVHASH`) | 404 ms; 7 messages, 1,888 cells | 451 ms; 25 messages, 20,193 cells |
-| over `ssh`, raw terminal on the server, 3,000 lines (`REVHASH`) | 937 ms; 12 messages, 6,096 cells | 1,022 ms; 26 messages, 19,688 cells |
+| locally in a raw terminal, 20,000 lines (`0cc476a7`) | 656 ms; 7 `VtCells` messages, 3,153 cells | 958 ms; 20 messages, 18,195 cells |
+| over `ssh`, server shell line by line, 3,000 lines (`0cc476a7`) | 404 ms; 7 messages, 1,888 cells | 451 ms; 25 messages, 20,193 cells |
+| over `ssh`, raw terminal on the server, 3,000 lines (`0cc476a7`) | 937 ms; 12 messages, 6,096 cells | 1,022 ms; 26 messages, 19,688 cells |
 
 The window gets only changes since the last frame: 20,000 lines in an 80x24
 window are 1.6 million printed cells, about 3 thousand are sent. Before the

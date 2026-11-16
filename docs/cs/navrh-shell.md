@@ -1051,13 +1051,13 @@ text po řádcích (`VtView::row_text` existuje, okno ho zatím do stromu
 přístupnosti nedává).
 
 **Měření** (QEMU TCG na hostiteli Windows, x86_64, debug, revize
-`REVHASH`, 4 jádra):
+`0cc476a7`, 4 jádra):
 
 | Výpis (100 B na řádek) | 80x24 | 200x60 |
 |---|---|---|
-| místně v surovém terminálu, 20 000 řádků (`REVHASH`) | 656 ms; 7 zpráv `VtCells`, 3 153 buněk | 958 ms; 20 zpráv, 18 195 buněk |
-| přes `ssh`, shell serveru po řádcích, 3 000 řádků (`REVHASH`) | 404 ms; 7 zpráv, 1 888 buněk | 451 ms; 25 zpráv, 20 193 buněk |
-| přes `ssh`, surový terminál na serveru, 3 000 řádků (`REVHASH`) | 937 ms; 12 zpráv, 6 096 buněk | 1 022 ms; 26 zpráv, 19 688 buněk |
+| místně v surovém terminálu, 20 000 řádků (`0cc476a7`) | 656 ms; 7 zpráv `VtCells`, 3 153 buněk | 958 ms; 20 zpráv, 18 195 buněk |
+| přes `ssh`, shell serveru po řádcích, 3 000 řádků (`0cc476a7`) | 404 ms; 7 zpráv, 1 888 buněk | 451 ms; 25 zpráv, 20 193 buněk |
+| přes `ssh`, surový terminál na serveru, 3 000 řádků (`0cc476a7`) | 937 ms; 12 zpráv, 6 096 buněk | 1 022 ms; 26 zpráv, 19 688 buněk |
 
 Oknu jdou jen změny od posledního snímku: 20 000 řádků v okně 80x24 je
 1,6 milionu vypsaných buněk, poslaných je asi 3 tisíce. Před úpravou
