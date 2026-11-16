@@ -25,6 +25,8 @@ extern crate alloc;
 #[cfg(test)]
 mod tests;
 
+pub mod apps;
+
 use alloc::string::String;
 use alloc::vec::Vec;
 
@@ -209,6 +211,10 @@ pub enum Source {
     /// `path` je absolutni cesta, `volume` jmeno svazku pro chybu
     /// `NOT_MOUNTED`. **[navrzeno]**: instalace aplikaci zatim neni.
     Volume { volume: String, path: String },
+    /// Program aplikace z disku (`/apps/<id>/`, registr [`apps`]): manifest
+    /// je `app.manifest.toml` aplikace (overil init), ne soubor vedle
+    /// programu.
+    App { id: String, path: String },
 }
 
 impl Source {
@@ -217,6 +223,7 @@ impl Source {
             Self::Initfs(_) => 1,
             Self::Path(_) => 2,
             Self::Volume { .. } => 3,
+            Self::App { .. } => 4,
         }
     }
 
@@ -229,6 +236,9 @@ impl Source {
             Self::Volume { volume, path } => {
                 w.str(volume).str(path);
             }
+            Self::App { id, path } => {
+                w.str(id).str(path);
+            }
         }
     }
 
@@ -237,6 +247,7 @@ impl Source {
             1 => Self::Initfs(r.str()?),
             2 => Self::Path(r.str()?),
             3 => Self::Volume { volume: r.str()?, path: r.str()? },
+            4 => Self::App { id: r.str()?, path: r.str()? },
             _ => return Err(Error::Corrupted),
         })
     }

@@ -106,6 +106,21 @@ pub struct Manifest {
     /// `[audio] capture = true`: program smi pozadat o nahravani zvuku
     /// (rozhodne uzivatel pri prvnim pouziti, docs/cs/zvuk.md).
     pub audio_capture: bool,
+    /// `[app] program`: hlavni program aplikace z disku, cesta relativne
+    /// k adresari aplikace (`/apps/<id>/`), bez `..` (docs/cs/aplikace.md).
+    pub program: Option<String>,
+    /// `[app] args`: argumenty pri spusteni ze spoustece.
+    pub args: Vec<String>,
+}
+
+/// Platna cesta programu v adresari aplikace: relativni, bez `..`, `.`,
+/// zpetnych lomitek a prazdnych casti.
+pub fn valid_app_path(p: &str) -> bool {
+    !p.is_empty()
+        && p.len() <= 256
+        && !p.starts_with('/')
+        && !p.contains('\\')
+        && p.split('/').all(|c| !c.is_empty() && c != "." && c != "..")
 }
 
 /// Prikaz terminalu z `[[command]]`.
@@ -159,6 +174,17 @@ impl Manifest {
                 out
             }
         };
+        let program = t.get_str("app.program").map(String::from);
+        if program.as_deref().is_some_and(|p| !valid_app_path(p)) {
+            return Err(err("app.program: relativni cesta v adresari aplikace bez .."));
+        }
+        let args: Vec<String> = match t.get("app.args") {
+            None => Vec::new(),
+            Some(_) => t.get_strs("app.args").ok_or_else(|| err("app.args: seznam retezcu"))?.into_iter().map(String::from).collect(),
+        };
+        if args.len() > 32 {
+            return Err(err("app.args: nejvys 32"));
+        }
         let network = match t.get_table("network") {
             None => None,
             Some(n) => Some(network(n, id)?),
@@ -188,6 +214,8 @@ impl Manifest {
             reserve,
             commands,
             audio_capture: t.get_bool("audio.capture").unwrap_or(false),
+            program,
+            args,
         })
     }
 }

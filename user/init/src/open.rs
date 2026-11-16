@@ -110,16 +110,23 @@ pub fn wait_handles(items: &mut Vec<(Handle, Signals)>) {
     }
 }
 
+/// Registr asociaci znovu pri dalsi zadosti (zmena aplikaci z disku).
+pub fn invalidate() {
+    OPEN.lock().registry = None;
+}
+
 fn registry() -> Registry {
     let fs: Option<&Initfs> = crate::install::STARTUP_INITFS.get();
-    let texts: Vec<(&str, String)> = crate::gui::DESKTOP_APPS
+    let mut texts: Vec<(String, String)> = crate::gui::DESKTOP_APPS
         .iter()
         .filter_map(|p| {
             let t = fs?.find(&alloc::format!("{p}.manifest.toml"))?;
-            Some((*p, String::from(core::str::from_utf8(t).ok()?)))
+            Some((String::from(*p), String::from(core::str::from_utf8(t).ok()?)))
         })
         .collect();
-    let (r, errors) = Registry::build(texts.iter().map(|(p, t)| (*p, t.as_str())));
+    // Aplikace z disku: program = id aplikace (spusti `appdisk::launch`).
+    texts.extend(crate::appdisk::all().into_iter().map(|a| (a.id, a.manifest)));
+    let (r, errors) = Registry::build(texts.iter().map(|(p, t)| (p.as_str(), t.as_str())));
     for e in errors {
         println!("init: asociace typu: {e}");
     }
@@ -197,6 +204,8 @@ fn poll_with(mut launcher: Option<(&Startup, &mut Supervisor)>) {
     drop(s);
     for mut p in launch {
         let r = match launcher.as_mut() {
+            // Aplikace z disku: pres launchd v relaci (`appdisk`).
+            Some((_, sup)) if crate::appdisk::find(&p.program).is_some() => Some(crate::appdisk::launch(sup, &p.program, None, None, p.session).map(|_| 0)),
             Some((startup, sup)) => crate::gui::GUI.lock().as_mut().map(|g| crate::gui::launch_app(g, startup, sup, &p.program, p.session)),
             None => Some(Err(Error::NotFound)),
         };

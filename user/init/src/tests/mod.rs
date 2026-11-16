@@ -45,6 +45,7 @@ mod gui_video;
 mod gui_clients;
 mod gui_player;
 mod gui_recovery;
+mod apps_disk;
 mod gui_role;
 mod wine_gui;
 mod wine_net;

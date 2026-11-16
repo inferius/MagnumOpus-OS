@@ -18,6 +18,7 @@ extern crate alloc;
 mod accounts;
 mod agent;
 mod appearance;
+mod appdisk;
 mod apps;
 mod audio;
 mod certs;

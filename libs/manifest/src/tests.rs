@@ -240,3 +240,16 @@ fn reserve_ranges() {
     let text = alloc::format!("[app]\nid = \"x\"\nreserve = [{}]\n", nine.join(", "));
     assert!(Manifest::parse(&text).is_err(), "nejvys 8 rozsahu");
 }
+
+#[test]
+fn app_program_and_args() {
+    let m = Manifest::parse("[app]\nid = \"org.x\"\nprogram = \"bin/x\"\nargs = [\"a\", \"b c\"]\n").unwrap();
+    assert_eq!(m.program.as_deref(), Some("bin/x"));
+    assert_eq!(m.args, alloc::vec![String::from("a"), String::from("b c")]);
+    assert!(Manifest::parse("[app]\nid = \"org.x\"\n").unwrap().program.is_none());
+    for bad in ["/bin/x", "../x", "bin/../x", "bin//x", "./x", "bin\\\\x", ""] {
+        let t = alloc::format!("[app]\nid = \"org.x\"\nprogram = \"{bad}\"\n");
+        assert!(Manifest::parse(&t).is_err(), "program {bad:?}");
+    }
+    assert!(Manifest::parse("[app]\nid = \"org.x\"\nargs = 5\n").is_err());
+}

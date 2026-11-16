@@ -365,9 +365,11 @@ and aarch64). They are launched by the `launchd` service
 The registry interface (`launchproto::Registry`: command name -> program
 source and application) **[implemented]**; today launchd fills it from the
 manifests in initfs **[verified in QEMU]** (test `std-proc`, command
-`std-proc-kid`). Connection to installed applications **[designed]** (see
-[Architecture](architecture.md), Applications): packages on any volume
-(`/svazky/<name>`) add their commands to the same registry; an application
+`std-proc-kid`). Applications from disk (`/apps/<id>/app.manifest.toml`)
+add their commands to the same registry and launchd finds a program by
+application id too (`Source::App`) **[verified in QEMU]** (see
+[Applications](applications.md#finding-a-program-by-name)). Packages on
+any volume (`/svazky/<name>`) **[designed]** add their commands to the same registry; an application
 on an unmounted volume = error `NOT_MOUNTED` naming the volume, not "not
 found". Launching directly from foreign file systems (FAT, NTFS without
 our rights) only with the explicit `ALLOW_FOREIGN` flag **[designed]**
