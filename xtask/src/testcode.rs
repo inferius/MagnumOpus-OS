@@ -15,6 +15,9 @@ use crate::Result;
 /// Programy s feature `tests`.
 pub const PACKAGES: &[&str] = &["init"];
 
+/// Programy jen testovaciho initfs (sady testu mimo init, `user/systest`).
+pub const TEST_PROGRAMS: &[&str] = &["systest"];
+
 /// Texty jen z kodu testu (souhrn behu, kontrola stavu po sade, zaverecny
 /// uklid sad). V produkcnim initfs nesmi byt v zadnem programu.
 pub const MARKERS: &[&str] = &["testu userspace proslo", "stav po sade", "uklid: pracovni soubory sady"];
@@ -35,6 +38,16 @@ pub fn check_release<'a>(what: &str, files: impl IntoIterator<Item = (&'a str, &
             if data.windows(m.len()).any(|w| w == m.as_bytes()) {
                 return Err(format!("{what}: program {name} obsahuje kod testu ('{m}'); produkcni sestaveni ho mit nesmi").into());
             }
+        }
+    }
+    Ok(())
+}
+
+/// Initfs bez testu: zadny soubor se jmenem testovaciho programu.
+pub fn check_names<'a>(what: &str, names: impl IntoIterator<Item = &'a str>) -> Result<()> {
+    for n in names {
+        if TEST_PROGRAMS.contains(&n) {
+            return Err(format!("{what}: obsahuje testovaci program {n}; produkcni sestaveni ho mit nesmi").into());
         }
     }
     Ok(())

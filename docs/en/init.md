@@ -202,6 +202,34 @@ installation) has neither tests nor hooks; xtask checks it
 ([Building](building.md#tests-only-in-the-test-build)). An init without
 tests that still gets `TEST_RUN` exits with an error (`src/testrun.rs`).
 
+### Tests outside init (`systest`)
+
+Suites are gradually moving from init to the separate process
+`user/systest` (test initfs only, the production build must not have it -
+a hard check in xtask). Init still drives the order of suites (`SUITES`:
+`Where::Init` or `Where::Systest`), the `--only` filter and the per-suite
+state check. It hands a systest suite over through the test channel
+(`libs/testctl`); systest prints the `[ok]` / `[SELHAL]` lines itself in
+the same form **[verified in QEMU]** (x86_64 and aarch64: `zaklad`,
+`pamet`, `ipc`, `ploty`, `joby`, `souborovy system`, `historie FS`,
+`data FS`, `vykon FS`). The "restore after yourself" helpers (`Restore`,
+`Reap`) are shared by init and systest in `libs/testkit`.
+
+- **Systest capabilities** (passed explicitly, nothing "just in case"):
+  the bootstrap channel = `testctl`, initfs (test programs) and the FS
+  control session (tag `testctl::tag::FS`: the FS suites test the
+  permissions of `/`, datasets, scrub and history of the whole volume).
+  No root resource, network or service channels; more will come with a
+  concrete suite and will be listed here.
+- **`testctl` operations**: `run <suite>` -> `done <passed> <failed>` or
+  `unknown <suite>`, `quit`. It is run control, not a system service. No
+  hooks into init state (supervisor, registries) yet; each future one gets
+  a reason in `libs/testctl` why the public protocol is not enough.
+- **Crash or hang:** a suite has a 20 min limit in systest. A crash or
+  exceeding it = `[SELHAL] <suite>: systest spadl / se zasekl`, init ends
+  systest and starts a new one for the next suite; the run continues and
+  ends with a non-zero code.
+
 Tests of the `supervisor` suite:
 
 | Test | What it checks |

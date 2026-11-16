@@ -203,6 +203,10 @@ impl Service for Fsd {
                 if let Err(e) = crate::tasks::give_producer(control, "fsd") {
                     libos::println!("init: prehled uloh pro fsd: {e}");
                 }
+                // A vymenna media (procesy media bezi dal, `removable.rs`).
+                if let Some(s) = self.session.as_ref() {
+                    crate::removable::replay(s);
+                }
                 Ok(true)
             }
             Ok(_) => Err(Error::IoError),

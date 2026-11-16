@@ -373,7 +373,12 @@ impl Service {
         // Docasne jmeno (unikatni klic); skutecne az podle jmenovky.
         self.media.seq += 1;
         let tmp = format!("\u{1}{}\u{1}{name}", self.media.seq);
-        self.media.list.push(Medium { name: tmp.clone(), ch, key: 0, armed: false, info: None, read_only, next_id: 0, removing: false });
+        // Cisla pozadavku od casu: medium po obnove fsd (init ho predal
+        // znovu, `removable::replay`) muze mit ve fronte opozdene odpovedi
+        // stare instance (jeji cisla jsou mala). Nesmi se splest s `INFO`
+        // nove instance; neznama cisla se zahodi (`media_replies`).
+        let next_id = time::now();
+        self.media.list.push(Medium { name: tmp.clone(), ch, key: 0, armed: false, info: None, read_only, next_id, removing: false });
         self.media.send(&tmp, 0, Cont::Info, |_| {}, vop::INFO)?;
         Ok(Reply::body(Writer::new()))
     }

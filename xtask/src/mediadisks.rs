@@ -17,6 +17,8 @@ const PART_LBA: usize = 2048;
 /// Jmenovky a obsah (stejne konstanty v testu initu).
 pub const FAT_LABEL: &str = "MOTEST";
 pub const HOT_LABEL: &str = "HOTPLUG";
+/// Jmenovka flash disku testu obnovy fsd (sada `obnova fsd`).
+pub const FSD_LABEL: &str = "OBNOVAFSD";
 /// Soubor s dlouhym ceskym jmenem pripraveny na hostiteli.
 pub const FAT_FILE: &str = "Přílišžluťoučký kůň.txt";
 pub const FAT_TEXT: &str = "ahoj z hostitele\n";
@@ -196,6 +198,20 @@ pub fn hot(path: &Path) -> Result<PathBuf> {
     {
         let fs = fatfs::FileSystem::new(Cursor::new(&mut d[..]), fatfs::FsOptions::new())?;
         fs.root_dir().create_file("hot.txt")?.write_all(b"za behu\n")?;
+        fs.unmount()?;
+    }
+    std::fs::write(path, &d)?;
+    Ok(path.to_path_buf())
+}
+
+/// Flash disk testu obnovy fsd (`user/init/src/tests/fs_recovery_media.rs`):
+/// pripoji se za behu (QMP), pak pad fsd a obnova media.
+pub fn fsd(path: &Path) -> Result<PathBuf> {
+    let mut d = vec![0u8; 16 * MIB];
+    fat_format(&mut d, FSD_LABEL)?;
+    {
+        let fs = fatfs::FileSystem::new(Cursor::new(&mut d[..]), fatfs::FsOptions::new())?;
+        fs.root_dir().create_file("pred.txt")?.write_all(b"pred padem\n")?;
         fs.unmount()?;
     }
     std::fs::write(path, &d)?;

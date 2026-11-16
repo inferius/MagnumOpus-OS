@@ -94,15 +94,17 @@ fn scrub(_: &Startup) -> TestResult {
     let f = fs()?;
     f.commit().map_err(|e| fail("commit", e))?;
     f.scrub_start().map_err(|e| fail("scrub_start", e))?;
-    // Scrub bezi na pozadi mezi pozadavky; cekat, az dobehne. Delka zavisi
-    // na obsahu svazku a zatezi TCG (pevnych 30 s nestacilo): selhani az
-    // kdyz scrub 15 s nepostoupi (`scanned` neroste), nebo po 5 min.
+    // Scrub bezi na pozadi, jen kdyz fsd `SCRUB_QUIET` (50 ms) nedostal
+    // pozadavek. Dotaz na stav kazdych 50 ms mu proto okno skoro nedaval
+    // (pricina "scrub nedobehl"; aarch64: precteno 0): ptat se po 500 ms.
+    // Delka zavisi na obsahu svazku a zatezi TCG: selhani az kdyz scrub
+    // 15 s nepostoupi (`scanned` neroste), nebo po 5 min.
     let mut st = f.scrub_status().map_err(|e| fail("scrub_status", e))?;
     let end = libos::time::deadline_after(core::time::Duration::from_secs(300));
     let stall = core::time::Duration::from_secs(15);
     let (mut last, mut moved) = (st.scanned, libos::time::now());
     while st.state == SCRUB_RUNNING && libos::time::now() < end {
-        libos::time::sleep(core::time::Duration::from_millis(50));
+        libos::time::sleep(core::time::Duration::from_millis(500));
         st = f.scrub_status().map_err(|e| fail("scrub_status", e))?;
         if st.scanned != last {
             (last, moved) = (st.scanned, libos::time::now());

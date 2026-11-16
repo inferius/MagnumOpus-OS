@@ -145,6 +145,7 @@ const STARTS: &[&str] = &[
     gui::DARK_START,
     gui::PANEL_SHOT[0],
     media::PLUG,
+    media::FSD_PLUG,
     gui::DIALOG,
     gui::SECURE,
     gui::TERM_DRAG,
@@ -295,6 +296,7 @@ fn script(ps2: bool) -> Vec<Step> {
     gui_steps(&mut s);
     sdl_steps(&mut s);
     wine_steps(&mut s);
+    fsd_media_steps(&mut s);
     s
 }
 
@@ -582,6 +584,19 @@ fn media_steps(s: &mut Vec<Step>) {
     }
 }
 
+/// Obnova fsd s pripojenym mediem (`user/init/src/tests/fs_recovery_media.rs`):
+/// flash disk za behu na port `MEDIA_HOT` (sada `vymenna media` ho uz
+/// uvolnila), po testu pryc.
+fn fsd_media_steps(s: &mut Vec<Step>) {
+    s.push(Step::WaitFor(media::FSD_PLUG));
+    s.push(Step::Qmp(format!(
+        r#"{{"execute":"device_add","arguments":{{"driver":"usb-storage","id":"usbmediafsd","bus":"xhci.0","port":"{}","drive":"mediafsd","removable":true}}}}"#,
+        crate::usbports::MEDIA_HOT
+    )));
+    s.push(Step::WaitFor(media::FSD_UNPLUG));
+    s.push(Step::Qmp(device_del("usbmediafsd")));
+}
+
 fn usb_steps(s: &mut Vec<Step>) {
     // USB (`user/init/src/tests/usb.rs`): klavesnice ze startu, hotplug mysi
     // a overeni nove klavesnice.
@@ -656,6 +671,9 @@ mod media {
     pub const PLUG: &str = "init: test media: zasun flashku";
     pub const UNPLUG: &str = "init: test media: vytahni flashku";
     pub const UNPLUG_ALL: &str = "init: test media: vytahni vsechny flashky";
+    /// Musi sedet s `user/init/src/tests/fs_recovery_media.rs`.
+    pub const FSD_PLUG: &str = "init: test obnova fsd: zasun flashku";
+    pub const FSD_UNPLUG: &str = "init: test obnova fsd: vytahni flashku";
 }
 
 mod usb {

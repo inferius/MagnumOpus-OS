@@ -136,6 +136,53 @@ napájení, release, záznamu pádu); `cargo xtask image`, `run`, živé USB,
 - `cargo xtask test` přepíná mezi sestavením s testy a bez nich (živé USB,
   instalace): po změně initu se init přeloží v obou variantách.
 
+## Automatický běh (`cargo xtask ci`)
+
+**[implementováno]** (`xtask/src/ci/`). Plná sada nad čistou revizí, bez
+vlivu na pracovní kopie a bez souběhu:
+
+- **Adresář CI** `MO_CI_DIR` (výchozí `<hlavní checkout>-ci` vedle
+  repozitáře, mimo něj): `target/` (vlastní `CARGO_TARGET_DIR`, trvalý
+  kvůli rychlosti; plný překlad i s porty C desítky GB), `wt` (čistý
+  worktree revize, po běhu se smaže), `runs/<datum>-<rev>/` (souhrny),
+  `ci.lock`, `ci.log`, `bin/`.
+- Příkaz se hned přenese do kopie xtask v `bin/` a běží **na pozadí**
+  (`--wait` = v popředí). Hodinový běh tak nezamkne `xtask.exe` hlavního
+  checkoutu.
+- **Zámek:** jeden běh naráz. Druhý start skončí hláškou s běžící
+  revizí, s `--queue` počká ve frontě. Revize, která už souhrn má, se
+  znovu nespustí (`--force`).
+- **Kroky:** `cargo xtask test --arch x86_64` (host testy celého
+  seznamu, kontrola jader ostatních architektur, docs, QEMU) a `cargo
+  xtask test --arch aarch64 --no-host` (jen QEMU; host testy, check a docs
+  nezávisí na architektuře). Souhrn ukáže fáze kroku s časy (řádky
+  `xtask: cas faze ...`, QEMU = zbytek kroku). Měření (x86_64, teplá
+  mezipaměť, 2026-11-16): host testy 31 s, check 0 s, docs 1 s. Žádné opakování
+  „do zelena“. `--repeat-failed 1` je jen rozbor: selhané sady se pustí
+  ještě jednou samostatně (`--only`), prošlé se zapíšou jako
+  **nestabilní** vedle selhání a běh zůstane červený.
+- **Souhrn** `souhrn.md` a `souhrn.json` se dají přečíst bez logů.
+  Obsahují revizi (`git describe`, předmět), začátek a dobu, zátěž
+  hostitele na začátku (cizí QEMU, procenta CPU, s varováním), kroky
+  s počty testů, selhání s cestou k logu a řádkem, nestabilní sady
+  zvlášť, zaseknutí firmwaru (`bootwatch.rs`), pomalé testy a velikost
+  `MO_CI_DIR`. Návratový kód je 0 jen pro zelenou.
+- **Úklid:** u zeleného běhu se logy smažou a zůstane souhrn, u červeného
+  zůstanou logy kroků i sériové linky (přesunuté z targetu). Drží se
+  posledních 20 běhů (`--keep`, `MO_CI_KEEP`).
+- **Spouštění po změně main:** `cargo xtask ci --install-hook` nainstaluje
+  hooky `post-merge` a `post-commit` (`tools/git-hooks`). Spustí
+  `ci --queue` jen na větvi `main`, větve vláken ne. Cizí hook se
+  nepřepíše.
+- `--only <sady>`, `--arch` slouží k rozboru (běh s `--only` není plný
+  a neblokuje plný běh téže revize).
+
+**Past: target nesdílet s jiným checkoutem.** Build skripty si v targetu
+pamatují absolutní cesty (jádro: linker skript). Proto má worktree CI
+pevnou cestu `wt` a `MO_CI_TARGET` nesmí ukazovat do targetu jiného
+checkoutu. Ze stejného důvodu se nesdílí ani cache portů C s hlavním
+targetem: první běh CI je plný překlad.
+
 ## Dokumentace jako web
 
 `cargo xtask docs` (a také `cargo xtask test`) vytvoří web se dvěma knihami: **Příručka**

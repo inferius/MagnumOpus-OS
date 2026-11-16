@@ -17,6 +17,7 @@
 mod arch;
 mod audio;
 mod boottest;
+mod ci;
 mod bootwatch;
 mod crashtest;
 mod datadisk;
@@ -75,6 +76,8 @@ prikazy:
   run      image + spusti QEMU (x86_64: q35 + OVMF, aarch64: virt + edk2)
   test     testy knihoven na hostiteli, kontrola prekladu jadra pro ostatni
            architektury, pak jadro a userspace v QEMU bez okna
+  ci       plna sada nad cistou revizi (worktree, vlastni target, zamek,
+           souhrn); --help pro prepinace
   check    jen kontrola prekladu jadra
   symbolize <soubor>  adresy v zaznamu padu, balicku nebo logu na jmena
            funkci (jadro a programy z target/; stejne --arch a --release
@@ -151,6 +154,9 @@ prepinace:
                    uzivatel@127.0.0.1; sshd zapnout v hostu `sshd enable`)
   --net-online     (test) i testy proti skutecne siti hostitele (resolver
                    hostitele pres slirp); bez nej jen lokalni servery
+  --no-host        (test) bez host testu, kontroly jader ostatnich
+                   architektur a dokumentace (jen QEMU; xtask ci pro druhou
+                   architekturu)
   --no-power       (test) bez zvlastnich behu testu napajeni (vypnuti
                    tlacitkem pres ACPI, restart); s --only se vynechaji take,
                    --only napajeni = jen tyto behy
@@ -293,6 +299,10 @@ fn run_cli() -> Result<()> {
         eprint!("{USAGE}");
         return Err("chybi prikaz".into());
     };
+    // `ci` ma vlastni prepinace (`ci/mod.rs`).
+    if command == "ci" {
+        return ci::command(args.map(|a| a.to_string_lossy().into_owned()).collect());
+    }
     if command == "new-driver" {
         let rest: Vec<String> = args.map(|a| a.to_string_lossy().into_owned()).collect();
         let d = drivers::parse_new_driver(&rest)?;
@@ -347,6 +357,9 @@ fn run_cli() -> Result<()> {
     let mut gpu_set = false;
     let mut vmware_dir: Option<std::path::PathBuf> = None;
     let mut no_power = false;
+    // `--no-host` (test): bez host testu, checku druhe architektury a docs
+    // (druha architektura v `xtask ci`, prvni krok je uz udelal).
+    let mut no_host = false;
     let mut keep_going = false;
     while let Some(arg) = args.next() {
         match arg.to_str() {
@@ -411,6 +424,7 @@ fn run_cli() -> Result<()> {
                 opts.audio = value.to_string_lossy().into_owned();
             }
             Some("--no-power") => no_power = true,
+            Some("--no-host") => no_host = true,
             Some("--driver") => {
                 let value = args.next().ok_or("--driver ocekava jmeno ovladace")?;
                 opts.test_driver = Some(value.to_string_lossy().into_owned());
@@ -505,17 +519,30 @@ fn run_cli() -> Result<()> {
             {
                 return Err(format!("--driver {d}: user/{d}/{d}.driver.toml neexistuje").into());
             }
-            if opts.test_driver.is_none() {
-                venus::run(true)?;
-            }
-            host_tests(&found, opts.test_driver.as_deref())?;
-            if opts.test_driver.is_none() {
-                // Jadro se musi prelozit i pro ostatni architektury (rozhrani
-                // architektury nesmi zustat jen pro jednu).
-                for other in arch::ALL.iter().filter(|a| a.name != opts.arch.name) {
-                    check_kernel(other, &opts)?;
+            // Casy fazi pro souhrn `xtask ci` (`ci/summary.rs` cte radky
+            // `xtask: cas faze <jmeno>: <s> s`; QEMU = zbytek kroku).
+            let phase = |name: &str, t: std::time::Instant| println!("xtask: cas faze {name}: {} s", t.elapsed().as_secs());
+            if !no_host {
+                let t = std::time::Instant::now();
+                if opts.test_driver.is_none() {
+                    venus::run(true)?;
                 }
-                build_docs()?;
+                host_tests(&found, opts.test_driver.as_deref())?;
+                phase("host testy", t);
+            }
+            if opts.test_driver.is_none() {
+                if !no_host {
+                    // Jadro se musi prelozit i pro ostatni architektury
+                    // (rozhrani architektury nesmi zustat jen pro jednu).
+                    let t = std::time::Instant::now();
+                    for other in arch::ALL.iter().filter(|a| a.name != opts.arch.name) {
+                        check_kernel(other, &opts)?;
+                    }
+                    phase("check", t);
+                    let t = std::time::Instant::now();
+                    build_docs()?;
+                    phase("docs", t);
+                }
             } else if opts.test_only.is_empty() {
                 opts.test_only = String::from("ovladace z manifestu");
             }
@@ -842,6 +869,8 @@ fn host_tests(found: &[drivers::Found], only_driver: Option<&str>) -> Result<()>
             "diskguard",
             "--package",
             "volproto",
+            "--package",
+            "testctl",
             "--package",
             "volfs",
             "--package",
@@ -1205,6 +1234,10 @@ fn build(opts: &Options) -> Result<Artifacts> {
             programs.push(f.manifest.name.as_str());
         }
     }
+    // Programy jen testovaciho sestaveni (systest, `testcode.rs`).
+    if opts.test {
+        programs.extend(testcode::TEST_PROGRAMS.iter().copied());
+    }
     cargo_build(&programs, a.user_target, opts, true)?;
     // Aplikace se std (vlastni cil a sysroot, docs/cs/rust-std.md).
     let std_list: Vec<&str> = stdsys::STD_PROGRAMS.iter().chain(stdsys::STD_LIBS).copied().collect();
@@ -1308,6 +1341,7 @@ fn build(opts: &Options) -> Result<Artifacts> {
     }
     if !opts.test {
         testcode::check_release("initfs bez testu", rust())?;
+        testcode::check_names("initfs bez testu", files.iter().map(|(n, _)| n.as_str()))?;
     }
     files.extend(opts.extra_initfs.iter().cloned());
     let refs: Vec<(&str, &[u8])> = files

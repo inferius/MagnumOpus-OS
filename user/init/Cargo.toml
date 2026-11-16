@@ -18,7 +18,7 @@ dev-mode = ["powerproto/dev-mode", "accountproto/dev-mode"]
 # Testy userspace (`src/tests/`) v initu: jen testovaci sestaveni, zapina ho
 # xtask pro `cargo xtask test` (`xtask/src/testcode.rs`). Produkcni init
 # (obraz, zive USB, instalator, aktualizace) je nema - kontroluje xtask.
-tests = ["dep:bootsplash", "dep:yuv", "dep:ttyproto", "dep:fileops"]
+tests = ["dep:bootsplash", "dep:yuv", "dep:ttyproto", "dep:fileops", "dep:testctl", "dep:testkit"]
 
 [dependencies]
 installplan = { workspace = true }
@@ -41,6 +41,10 @@ ttyproto = { path = "../../libs/ttyproto", optional = true }
 manifest = { path = "../../libs/manifest" }
 conf = { workspace = true }
 spin = "0.12"
+# Testovaci kanal k procesu systest (jen s feature tests).
+testctl = { path = "../../libs/testctl", optional = true }
+# Spolecne pomucky testu (Restore, Reap) s systestem.
+testkit = { path = "../../libs/testkit", optional = true }
 svcclient = { path = "../../libs/svcclient", features = ["client"] }
 shlang = { path = "../../libs/shlang" }
 powerproto = { path = "../../libs/powerproto" }
