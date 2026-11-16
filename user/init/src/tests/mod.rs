@@ -22,12 +22,6 @@ mod download;
 mod notify;
 mod removable;
 pub(crate) mod restore;
-mod memory;
-mod memory_lazy;
-mod memory_regions;
-mod memory_seal;
-mod memory_cow;
-mod memory_wx;
 mod ipc;
 mod fences;
 mod jobs;
@@ -122,12 +116,7 @@ enum Where {
 
 const SUITES: &[(&str, Where)] = &[
     ("zaklad", Where::Systest),
-    ("pamet", Where::Init(memory::TESTS)),
-    ("pamet", Where::Init(memory_lazy::TESTS)),
-    ("pamet", Where::Init(memory_regions::TESTS)),
-    ("pamet", Where::Init(memory_seal::TESTS)),
-    ("pamet", Where::Init(memory_cow::TESTS)),
-    ("pamet", Where::Init(memory_wx::TESTS)),
+    ("pamet", Where::Systest),
     ("ipc", Where::Init(ipc::TESTS)),
     ("udalosti a nahoda", Where::Init(events::TESTS)),
     ("ploty", Where::Init(fences::TESTS)),

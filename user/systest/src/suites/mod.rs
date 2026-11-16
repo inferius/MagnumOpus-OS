@@ -3,6 +3,12 @@
 //! vic modulu (pamet).
 
 mod basic;
+mod memory;
+mod memory_cow;
+mod memory_lazy;
+mod memory_regions;
+mod memory_seal;
+mod memory_wx;
 
 use alloc::string::String;
 
@@ -14,6 +20,12 @@ pub type Test = (&'static str, fn(&Startup) -> TestResult);
 /// Sady systestu (jmeno, testy); poradi uvnitr sady zachovane.
 const SUITES: &[(&str, &[Test])] = &[
     ("zaklad", basic::TESTS),
+    ("pamet", memory::TESTS),
+    ("pamet", memory_lazy::TESTS),
+    ("pamet", memory_regions::TESTS),
+    ("pamet", memory_seal::TESTS),
+    ("pamet", memory_cow::TESTS),
+    ("pamet", memory_wx::TESTS),
 ];
 
 /// Pusti vsechny testy sady `suite`; `None` = systest ji nema.
