@@ -285,7 +285,8 @@ Celé **[navrženo]**.
    a návrat na předchozí slot po 3 neúspěšných startech. Zdroj
    `cargo xtask serve-update` v místní síti, na stroji příkaz `update`.
    Bez podpisů (vývojový režim, výchozí vypnuto), jen SHA-256 proti
-   poškození. **[navrženo]**
+   poškození. **[navrženo]** Změna 16. 11.: manifest podepsaný Ed25519
+   hned, návrh v [Aktualizace systému](aktualizace.md).
 2. **Až systém přeroste initfs** (aplikace po portu Rust std, knihovny):
    systém jako **neměnný dataset jen pro čtení s verzemi**. Aktualizace
    vytvoří novou verzi (stahují a zapisují se jen změněné bloky, stará
