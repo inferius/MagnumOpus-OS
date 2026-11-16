@@ -28,17 +28,33 @@ use crate::fsd::Recipe;
 use crate::supervisor::{Happened, SUPERVISOR, Supervisor};
 use crate::{check, check_eq};
 
-pub const TESTS: &[Test] = &[("zabij fsd uprostred prace", kill_fsd)];
+pub const TESTS: &[Test] = &[
+    ("zabij fsd uprostred prace", kill_fsd),
+    ("pad fsd s pripojenym mediem: medium se vrati", super::fs_recovery_media::media_after_crash),
+];
 
 /// Nejdel, kolik test ceka na jednu udalost (restart, odpoved klienta).
-const TIMEOUT: Duration = Duration::from_secs(30);
+pub(super) const TIMEOUT: Duration = Duration::from_secs(30);
 /// Testovaci uzivatel a jeho adresar.
 const USER: u64 = 4242;
 const DIR: &str = "/f-obnova";
 
-struct Client {
+pub(super) struct Client {
     process: Process,
     channel: Channel,
+}
+
+impl Client {
+    /// Klient `fsrtest` v jinem procesu s relaci podle `recipe` a listkem
+    /// od hlavniho supervisoru (relace se po padu fsd obnovi).
+    pub(super) fn start(sup: &mut Supervisor, s: &Startup, recipe: &Recipe) -> Result<Self, String> {
+        let (session, lease) = sup.session("fsd", recipe.encode()).map_err(|e| fail("relace s listkem", e))?;
+        let image = Initfs::open(s).map_err(|e| fail("initfs", e))?;
+        let image = image.find("fsrtest").ok_or("fsrtest v initfs neni")?;
+        let handles = vec![StartHandle::user(session.into_handle()), StartHandle::user(lease.into_handle())];
+        let (process, channel) = libos::spawn("fsrtest", image, handles).map_err(|e| fail("start klienta", e))?;
+        Ok(Self { process, channel })
+    }
 }
 
 impl Drop for Client {
@@ -48,7 +64,7 @@ impl Drop for Client {
 }
 
 /// Posle klientovi prikaz a ridi supervisor, dokud neodpovi.
-fn ask(sup: &mut Supervisor, s: &Startup, c: &Client, cmd: &str) -> Result<String, String> {
+pub(super) fn ask(sup: &mut Supervisor, s: &Startup, c: &Client, cmd: &str) -> Result<String, String> {
     c.channel
         .write(cmd.as_bytes(), Vec::new())
         .map_err(|e| format!("prikaz klientovi: {e}"))?;
@@ -65,7 +81,7 @@ fn ask(sup: &mut Supervisor, s: &Startup, c: &Client, cmd: &str) -> Result<Strin
 }
 
 /// Ridi supervisor, dokud nespusti `fsd` znovu.
-fn wait_restart(sup: &mut Supervisor, s: &Startup) -> Result<(), String> {
+pub(super) fn wait_restart(sup: &mut Supervisor, s: &Startup) -> Result<(), String> {
     let until = time::deadline_after(TIMEOUT);
     let mut seen = Vec::new();
     loop {
@@ -78,6 +94,20 @@ fn wait_restart(sup: &mut Supervisor, s: &Startup) -> Result<(), String> {
             return Err(format!("supervisor fsd nespustil znovu, stalo se: {seen:?}"));
         }
     }
+}
+
+/// Korenova relace initu (s listkem) se po padu obnovi az pres hlavni
+/// supervisor, ktery v testu ridi jen tahle sada: ridit ho, dokud relace
+/// zase neodpovida. Jinak system po sade zustane s FS `SERVICE_UNAVAILABLE`.
+pub(super) fn wait_init_fs(sup: &mut Supervisor, s: &Startup, fs: &FsClient) -> TestResult {
+    let until = time::deadline_after(TIMEOUT);
+    while let Err(e) = fs.permissions("/") {
+        sup.step(s, Some(time::deadline_after(Duration::from_millis(20))));
+        if time::now() > until {
+            return Err(format!("relace FS initu se po padu neobnovila: {e}"));
+        }
+    }
+    Ok(())
 }
 
 fn kill_fsd(s: &Startup) -> TestResult {
@@ -106,12 +136,7 @@ fn kill_fsd(s: &Startup) -> TestResult {
     check!(crate::fsd::narrow_recipe(&recipe.encode(), &sub).is_ok(), "zuzeni na podadresar");
     let wider = crate::fsd::narrowing(&[Mount::new("/vse", "/", 0)]);
     check_eq!(crate::fsd::narrow_recipe(&recipe.encode(), &wider).err(), Some(libos::Error::AccessDenied), "rozsireni odmitnuto");
-    let (session, lease) = sup.session("fsd", recipe.encode()).map_err(|e| fail("relace s listkem", e))?;
-    let image = Initfs::open(s).map_err(|e| fail("initfs", e))?;
-    let image = image.find("fsrtest").ok_or("fsrtest v initfs neni")?;
-    let handles = vec![StartHandle::user(session.into_handle()), StartHandle::user(lease.into_handle())];
-    let (process, channel) = libos::spawn("fsrtest", image, handles).map_err(|e| fail("start klienta", e))?;
-    let c = Client { process, channel };
+    let c = Client::start(&mut sup, s, &recipe)?;
 
     // Prace pred padem: soubor, otevreny handle se zamkem, sirotek.
     check_eq!(ask(&mut sup, s, &c, "write /data/a.txt puvodni")?, String::from("ok "), "zapis");
@@ -157,16 +182,7 @@ fn kill_fsd(s: &Startup) -> TestResult {
 
     // fsd bezi znovu: nova ridici relace a kontrola konzistence.
     let (ch, lease) = sup.session("fsd", Recipe::System.encode()).map_err(|e| fail("nova relace", e))?;
-    // Korenova relace initu (s listkem) se po padu obnovi az pres hlavni
-    // supervisor, ktery v testu ridi jen tahle sada: ridit ho, dokud relace
-    // zase neodpovida. Jinak system po sade zustane s FS `SERVICE_UNAVAILABLE`.
-    let until = time::deadline_after(TIMEOUT);
-    while let Err(e) = fs.permissions("/") {
-        sup.step(s, Some(time::deadline_after(Duration::from_millis(20))));
-        if time::now() > until {
-            return Err(format!("relace FS initu se po padu neobnovila: {e}"));
-        }
-    }
+    wait_init_fs(&mut sup, s, fs)?;
     drop(sup);
     let fresh = FsClient::with_lease(ch, lease);
     let problems = fresh.check(true).map_err(|e| fail("kontrola", e))?;

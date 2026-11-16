@@ -66,11 +66,6 @@ pub const EXCEPTIONS: &[(&str, Kept, &str)] = &[
     ("vymenna media", Kept::Media, "sada na konci vsechny flashky vytahne (UNPLUG_ALL); zapojene byly od startu QEMU"),
     ("vymenna media", Kept::Proc("usb-storage"), "skonci s vytazenim flashek; sada sama overuje, ze skoncily"),
     ("vymenna media", Kept::Proc("volfs"), "skonci s vytazenim flashek; sada sama overuje, ze skoncily"),
-    // ZNAMA CHYBA (ne zamer): po padu fsd se vymenna media znovu
-    // nepripoji (volfs ztrati kanal k fsd a skonci, `media_add` nikdo
-    // nezopakuje). Vyjimka plati, dokud to obnova fsd neumi; pak smazat.
-    ("obnova fsd", Kept::Media, "ZNAMA CHYBA: media se po obnove fsd nepripoji znovu"),
-    ("obnova fsd", Kept::Proc("volfs"), "ZNAMA CHYBA: volfs po padu fsd skonci a znovu se nespusti"),
 ];
 
 fn allowed(suite: &str, k: impl Fn(Kept) -> bool) -> bool {

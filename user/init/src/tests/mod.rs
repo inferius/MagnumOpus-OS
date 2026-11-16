@@ -47,6 +47,7 @@ mod gui_look;
 mod fs_hist;
 mod fs_perf;
 mod fs_recovery;
+mod fs_recovery_media;
 mod gui;
 mod sdl;
 mod ssh;

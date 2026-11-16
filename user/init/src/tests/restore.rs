@@ -82,6 +82,11 @@ impl Drop for Restore<'_> {
                 println!("init: test: puvodni stav {p} nejde vratit: {e}");
             }
         }
+        // Vraceny stav potvrdit: bez commitu by ho pad fsd v dalsim testu
+        // (sada `obnova fsd`) zahodil jako vypadek proudu.
+        if let Err(e) = self.fs.commit() {
+            println!("init: test: commit vraceneho stavu: {e}");
+        }
     }
 }
 

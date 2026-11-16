@@ -53,7 +53,7 @@ fn used() -> u64 {
 
 /// Bezicich procesu se jmenem `name` v systemu (job initu a potomci;
 /// skoncene, jejichz handle jeste nekdo drzi, se nepocitaji).
-fn count(name: &str) -> usize {
+pub(super) fn count(name: &str) -> usize {
     libos::job::current().and_then(|j| j.processes()).map_or(0, |ps| {
         ps.iter()
             .filter(|p| p.flags & libos::abi::job::proc_flags::FINISHED == 0)
@@ -64,7 +64,7 @@ fn count(name: &str) -> usize {
 
 /// Pocka, az `want(seznam)` plati. Zpravy devmgr (medium pripojene za
 /// behu) zpracuje jako supervisor, ktery v testovacim behu nebezi.
-fn wait_list(fs: &FsClient, what: &str, want: impl Fn(&[MediaEntry]) -> bool) -> Result<Vec<MediaEntry>, String> {
+pub(super) fn wait_list(fs: &FsClient, what: &str, want: impl Fn(&[MediaEntry]) -> bool) -> Result<Vec<MediaEntry>, String> {
     let until = time::deadline_after(WAIT);
     loop {
         if let Some(d) = devices() {
