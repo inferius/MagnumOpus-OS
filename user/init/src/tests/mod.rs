@@ -9,6 +9,9 @@ mod media_ffmpeg;
 mod audio_recovery;
 mod audio_role;
 mod accounts;
+mod accounts_shell;
+mod exec;
+mod ssh_client;
 mod agent;
 mod agent_shell;
 mod basic;
@@ -20,6 +23,7 @@ mod download;
 mod notify;
 mod removable;
 pub(crate) mod restore;
+mod state;
 mod removable_copy;
 mod display;
 mod drivers;
@@ -45,6 +49,7 @@ mod fs_perf;
 mod fs_recovery;
 mod gui;
 mod sdl;
+mod ssh;
 mod gui_gpu;
 mod gui_video;
 mod gui_clients;
@@ -187,6 +192,7 @@ const SUITES: &[(&str, &[Test])] = &[
     ("gui", gui::TESTS),
     // Port SDL: okno kompozitoru (sdili ho se sadou gui, bezi-li).
     ("sdl", sdl::TESTS),
+    ("ssh", ssh::TESTS),
     // Zvuk po padu: ridi hlavni supervisor (jako obnova fsd, pred ni).
     ("obnova zvuku", audio_recovery::TESTS),
     // Po vsech testech FS: cena radku shellu na plnem svazku.
@@ -251,6 +257,7 @@ pub fn run_all(startup: &Startup) -> usize {
             if only.is_empty() && ON_REQUEST.contains(suite) {
                 continue;
             }
+            let before = state::take();
             for (name, test) in *tests {
                 let start = libos::time::now();
                 match test(startup) {
@@ -267,6 +274,18 @@ pub fn run_all(startup: &Startup) -> usize {
                 if ms > 20_000 {
                     println!("[pomaly] {suite}: {name}: {ms} ms");
                 }
+            }
+            // Co sada nechala (soubory, opravneni, procesy, media): mimo
+            // vyjimky s duvodem (`state::EXCEPTIONS`) selhani sady.
+            let after = state::settled(suite, &before);
+            let left = state::diff(suite, &before, &after);
+            if !left.is_empty() {
+                println!("[SELHAL] {suite}: stav po sade: {}", left.join("; "));
+                failed += 1;
+            }
+            let removed = state::cleanup(suite, &before, &after);
+            if !removed.is_empty() {
+                println!("init: uklid po sade {suite}: smazano {removed:?}");
             }
             // Pamet po sade (job initu = cely system): unik se pozna podle
             // toho, ktera sada pamet nevrati.

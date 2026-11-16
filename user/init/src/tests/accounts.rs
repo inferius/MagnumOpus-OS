@@ -22,12 +22,15 @@ pub const TESTS: &[(&str, fn(&Startup) -> TestResult)] = &[
     ("prihlaseni heslem", password_login),
     ("prihlaseni PINem", pin_login),
     ("relace vidi jen svuj domov", own_home_only),
+    ("shell uzivatele zapisuje (soukromy /tmp)", super::accounts_shell::shell_writes),
+    ("programy ze shellu (sit podle manifestu)", super::exec::programs),
     ("init nevyrazi systemovou identitu", no_system_identity),
     ("zamceni a odhlaseni", lock_and_logout),
     ("udalosti a job relace", session_events),
     ("zvyseni prav dialogem", elevate),
     ("systemove soubory pres ELEVATE", system_files),
     ("spatne heslo a zpomaleni", wrong_password),
+    ("uklid: soukromy /tmp uzivatele testu", uklid),
 ];
 
 const PW: &str = "Kocka leze dirou";
@@ -36,13 +39,13 @@ fn login() -> Result<Login, String> {
     crate::accounts::channel("login").map(Login).map_err(|e| fail("kanal login", e))
 }
 
-fn alice_uid() -> Result<u64, String> {
+pub(super) fn alice_uid() -> Result<u64, String> {
     let l = login()?;
     let list = l.list().map_err(|e| fail("list", e))?;
     list.iter().find(|a| a.name == "alice").map(|a| a.uid).ok_or_else(|| String::from("ucet alice neni ve vypisu"))
 }
 
-fn sign_in(uid: u64) -> Result<u64, String> {
+pub(super) fn sign_in(uid: u64) -> Result<u64, String> {
     let r = login()?.auth(uid, Method::Password, Secret::from(PW)).map_err(|e| fail("auth", e))?;
     session_of(r).map_err(|e| fail("prihlaseni heslem", e))
 }
@@ -411,4 +414,10 @@ fn wrong_password(_: &Startup) -> TestResult {
     // V dobe cekani neprojde ani spravne heslo (a nic se nepocita).
     check!(matches!(l.auth(uid, Method::Password, Secret::from(PW)), Ok(AuthReply::LockedOut { .. })), "spravne heslo v dobe cekani");
     Ok(())
+}
+
+/// Posledni test sady: soukromy `/tmp/<uid>` z prihlaseni testu
+/// (`session::create_tmp`); dalsi prihlaseni ho zalozi znovu.
+fn uklid(_: &Startup) -> TestResult {
+    super::restore::remove_paths(&["/tmp/1000"])
 }

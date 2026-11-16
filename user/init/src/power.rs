@@ -180,6 +180,21 @@ pub fn request_from_shell(data: &[u8], chan: Channel, session: Option<u64>) -> O
             Ok(text) => Reply::Text(text),
             Err(e) => Reply::Failed(e),
         },
+        // Vzdaleny pristup SSH (`sshd`, `ssh-key`, `remote-access`).
+        Ok(Request::Ssh { op, mut arg, mut password }) => {
+            let r = crate::sshd::from_shell(session, &op, &arg, &password);
+            zeroize::Zeroize::zeroize(&mut password);
+            // `client-import` nese soukromy klic.
+            zeroize::Zeroize::zeroize(&mut arg);
+            match r {
+                Ok(Some(ch)) => {
+                    let _ = chan.write(&Reply::Ok.encode(), alloc::vec![ch.into_handle()]);
+                    return Some(chan);
+                }
+                Ok(None) => Reply::Ok,
+                Err(r) => r,
+            }
+        }
         // Povoleni aplikaci uzivatele relace (prikaz `permissions`).
         Ok(Request::Permissions { app, perm }) => match crate::perms::shell(session, &app, &perm) {
             Ok(text) => Reply::Text(text),
@@ -253,6 +268,7 @@ pub fn running() -> bool {
 }
 
 /// Pocka, az acpid odpovi na `Status` (po inicializaci ACPICA).
+#[cfg(feature = "tests")]
 pub fn wait_ready(timeout: Duration) -> Result<powerproto::Status> {
     match request(&Request::Status, timeout)? {
         Reply::Status(s) => Ok(s),

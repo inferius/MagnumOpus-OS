@@ -7,7 +7,7 @@ use alloc::vec::Vec;
 
 use fsproto::FsClient;
 use fsproto::v2::{access, share};
-use launchproto::{Command, Launch, Reader, Registry, Role, SYSTEM_BIN, Source, Writer, is_bare_name};
+use launchproto::{Command, Launch, Reader, Registry, Role, SYSTEM_BIN, Source, Writer, flags, is_bare_name};
 use libos::abi::bootstrap::kind;
 use libos::abi::params::{self, tag};
 use libos::initfs::Initfs;
@@ -214,8 +214,23 @@ pub fn launch(d: &mut Launchd, r: &mut Reader, handles: Vec<Handle>) -> Result<V
         (None, None) => None,
         _ => return Err(fail(Error::InvalidArgs, "role Audio jen s listkem AudioLease")),
     };
+    let tty = take(Role::Tty);
+    let agent = take(Role::Agent);
+    let initfs_only = req.flags & flags::INITFS_ONLY != 0;
+    // Kanal podpisu SSH jen programu, ktery si jmeno nemuze vzit nikdo
+    // jiny (initfs).
+    if agent.is_some() && !initfs_only {
+        return Err(fail(Error::AccessDenied, "role Agent jen s INITFS_ONLY"));
+    }
 
-    let source = find(d, &req.program, fs.as_ref())?;
+    let source = if initfs_only {
+        if !is_bare_name(&req.program) || d.initfs.find(&req.program).is_none() {
+            return Err(fail(Error::NotFound, format!("{}: neni v systemu (initfs)", req.program)));
+        }
+        Source::Initfs(req.program.clone())
+    } else {
+        find(d, &req.program, fs.as_ref())?
+    };
     let (name, image, manifest): (String, Vec<u8>, Option<Manifest>) = match &source {
         Source::Initfs(p) => {
             let image = d.initfs.find(p).ok_or_else(|| fail(Error::NotFound, format!("{p}: chybi v initfs")))?;
@@ -269,6 +284,12 @@ pub fn launch(d: &mut Launchd, r: &mut Reader, handles: Vec<Handle>) -> Result<V
         start.push(StartHandle::tagged(tag::AUDIO, s));
         start.push(StartHandle::tagged(tag::AUDIO_LEASE, l));
     }
+    if let Some(h) = tty {
+        start.push(StartHandle::tagged(tag::TTY, h));
+    }
+    if let Some(h) = agent {
+        start.push(StartHandle::tagged(tag::SSH_AGENT, h));
+    }
     if let Some(fs) = fs {
         start.push(StartHandle::tagged(tag::FS, fs.into_channel().into_handle()));
     }
@@ -277,6 +298,7 @@ pub fn launch(d: &mut Launchd, r: &mut Reader, handles: Vec<Handle>) -> Result<V
         // Program s manifestem dostane jen prunik site rodice a manifestu
         // (netd zuzuje relaci, nikdy nerozsiri); bez `[network]` nic.
         let ch = match manifest.as_ref().map(|m| &m.network) {
+            None if req.flags & flags::NET_NEEDS_MANIFEST != 0 => None,
             None => Some(ch),
             Some(None) => None,
             Some(Some(rule)) => Some(

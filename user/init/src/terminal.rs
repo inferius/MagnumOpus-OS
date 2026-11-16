@@ -78,8 +78,29 @@ pub struct Terminals {
 /// jednoho uzivatele).
 const USER: &str = "uzivatel";
 
-/// Kde lezi klony bokem relaci shellu (viz `shsess`).
+/// Kde lezi klony bokem relaci shellu systemu (uzivatele: `/tmp/<uid>/.aside`,
+/// viz `shsess`).
 const ASIDE_DIR: &str = "/tmp/.aside";
+
+/// Klony bokem po minulem behu: `/tmp/.aside` (relace systemu) a `.aside`
+/// v soukromych slozkach uzivatelu `/tmp/<uid>`.
+fn leftover_clones(fs: &fsproto::FsClient) -> Vec<String> {
+    let mut dirs = alloc::vec![String::from(ASIDE_DIR)];
+    if let Ok(list) = fs.list(fsproto::perm::TMP_DIR) {
+        dirs.extend(
+            list.into_iter()
+                .filter(|e| e.name.parse::<u64>().is_ok())
+                .map(|e| alloc::format!("{}/{}", fsproto::perm::TMP_DIR, e.name) + "/.aside"),
+        );
+    }
+    let mut out = Vec::new();
+    for d in dirs {
+        if let Ok(list) = fs.list(&d) {
+            out.extend(list.into_iter().map(|e| alloc::format!("{d}/{}", e.name)));
+        }
+    }
+    out
+}
 
 /// Terminaly initu (bezny beh).
 pub static TERMINALS: spin::Mutex<Terminals> = spin::Mutex::new(Terminals { clients: Vec::new(), console: None, cleaned: false });
@@ -127,6 +148,7 @@ impl Terminals {
 
     /// (Testy) Klient bez prihlaseni, ale s kanalem sluzby "otevri cestu"
     /// testovaci relace (`open::test_session`).
+    #[cfg(feature = "tests")]
     pub fn client_with_open(&mut self, name: &'static str, open_session: u64) -> Result<Channel> {
         let ch = self.client_for(name, None)?;
         if let Some(c) = self.clients.last_mut() {
@@ -342,9 +364,8 @@ impl Terminals {
             && !test_run
         {
             self.cleaned = true;
-            match fs.list(ASIDE_DIR) {
-                Ok(list) if !list.is_empty() => {
-                    let names: Vec<String> = list.into_iter().map(|e| alloc::format!("{ASIDE_DIR}/{}", e.name)).collect();
+            match leftover_clones(fs) {
+                names if !names.is_empty() => {
                     match fs.connect() {
                         Ok(own) => {
                             if let Err(e) = libos::thread::spawn("aside-uklid", move || {
@@ -406,6 +427,14 @@ impl Terminals {
                 Err(e) => println!("init: termd ({}) bez sluzby otevri cestu: {e}", c.name),
             }
         }
+        // Spousteni programu ze shellu (sluzba exec relace, i vzdalene):
+        // shell sam sit nema, programy ji dostanou podle manifestu.
+        if let Some(s) = c.session {
+            match crate::exec::endpoint(s) {
+                Ok(ch) => handles.push(StartHandle::tagged(term::ctl::tag::EXEC, ch.into_handle())),
+                Err(e) => println!("init: termd ({}) bez spousteni programu: {e}", c.name),
+            }
+        }
         // Brana agenta AI (jen zapis zadosti o relaci).
         if let Some(h) = crate::agent::terminal_gate() {
             handles.push(StartHandle::tagged(term::ctl::tag::AGENT, h));
@@ -441,6 +470,7 @@ impl Terminals {
 
     /// Obslouzi vsechny klienty bez cekani (testy, kde smycku supervisoru
     /// nahrazuje test).
+    #[cfg(feature = "tests")]
     pub fn poll(&mut self, startup: &Startup) {
         for i in 0..self.clients.len() {
             if !self.clients[i].closed {
@@ -452,6 +482,7 @@ impl Terminals {
 
     /// Je klient `name` ukonceny (okno skoncilo, termd ukoncen)? Nezname
     /// jmeno = ano.
+    #[cfg(feature = "tests")]
     pub fn is_closed(&self, name: &str) -> bool {
         self.clients.iter().filter(|c| c.name == name).all(|c| c.closed)
     }

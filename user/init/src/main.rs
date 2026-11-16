@@ -23,6 +23,7 @@ mod apps;
 mod audio;
 mod certs;
 mod desktop;
+mod exec;
 mod display_native;
 mod files;
 mod open;
@@ -41,17 +42,22 @@ mod notify;
 mod ntp;
 mod perms;
 mod power;
+mod remote;
 mod render;
 mod removable;
 mod rescue;
 mod revocation;
 mod session;
+mod sshd;
 mod supervisor;
 mod system;
 mod sysfiles;
 mod tasks;
 mod terminal;
+// Testy userspace jen v testovacim sestaveni (`testrun.rs`).
+#[cfg(feature = "tests")]
 mod tests;
+mod testrun;
 
 use libos::{Error, Startup, println};
 
@@ -64,6 +70,11 @@ fn main(startup: Startup) -> i64 {
     let mut sup = supervisor::SUPERVISOR.lock();
     if let Ok(f) = libos::initfs::Initfs::open(&startup) {
         install::STARTUP_INITFS.call_once(|| f);
+    }
+    if let Some(v) = startup.initfs.as_ref()
+        && let Ok(h) = v.handle().duplicate(None)
+    {
+        install::STARTUP_INITFS_VMO.call_once(|| libos::Vmo::from_handle(h));
     }
     if let Some(r) = startup.root_resource.as_ref()
         && let Ok(h) = r.handle().duplicate(Some(libos::Rights::BASIC | libos::Rights::DIAG))
@@ -127,9 +138,9 @@ fn main(startup: Startup) -> i64 {
         Err(Error::NotFound) => println!("init: ACPI neni (jadro nepredalo udaje), napajeni jen pres firmware"),
         Err(e) => println!("init: sluzbu ACPI nelze spustit: {e}"),
     }
-    let crash_test = startup.flags & libos::abi::bootstrap::flags::TEST_RUN != 0 && tests::diag::crash_mode(&startup);
+    let crash_test = startup.flags & libos::abi::bootstrap::flags::TEST_RUN != 0 && testrun::crash_mode(&startup);
     let power_test = if startup.flags & libos::abi::bootstrap::flags::TEST_RUN != 0 {
-        tests::power::mode(&startup)
+        testrun::power_mode(&startup)
     } else {
         None
     };
@@ -232,7 +243,7 @@ fn main(startup: Startup) -> i64 {
                     // Testy: zalozni neovereny resolver jen na pomocny
                     // server hostitele, nikdy skutecne DNS (nestabilni).
                     if startup.flags & libos::abi::bootstrap::flags::TEST_RUN != 0 {
-                        tests::net::local_dns(&startup, &n.root);
+                        testrun::local_dns(&startup, &n.root);
                     }
                     // dnsd hned po netd: systemovy preklad (i pro ntpd a revocd).
                     if let Some(end) = dnsd_end {
@@ -259,6 +270,8 @@ fn main(startup: Startup) -> i64 {
                         }
                         Err(e) => println!("init: synchronizaci casu nelze spustit: {e}"),
                     }
+                    // Vzdaleny pristup SSH, je-li zapnuty (vychozi ne).
+                    sshd::start_if_enabled();
                 }
                 Err(e) => println!("init: sluzbu site nelze spustit: {e}"),
             }
@@ -320,20 +333,5 @@ fn main(startup: Startup) -> i64 {
     // Testovaci beh (jadro s qemu-test): testy userspace, pak konec
     // s vysledkem (jadro ukonci QEMU). Testy supervisor ridi samy.
     drop(sup);
-    if let Some(mode) = power_test {
-        // Zvlastni beh: vypnuti nebo restart (QEMU skonci samo).
-        return tests::power::scenario(&startup, &mode);
-    }
-    if crash_test {
-        // Zvlastni beh: zaznam padu jadra prezije restart.
-        return tests::diag::scenario(&startup);
-    }
-    let failed = tests::run_all(&startup);
-    if failed == 0 {
-        println!("init: vsechny testy userspace prosly");
-        0
-    } else {
-        println!("init: {failed} testu userspace selhalo");
-        1
-    }
+    testrun::run(&startup, power_test, crash_test)
 }

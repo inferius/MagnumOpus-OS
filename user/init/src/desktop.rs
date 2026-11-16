@@ -76,6 +76,7 @@ fn closed(session: u64) {
     crate::downloads::close(session);
     crate::open::close_session(session);
     crate::appdisk::close_session(session);
+    crate::exec::close_session(session);
     println!("init: procesy relace {session} ukonceny");
     crate::gui::session_event(&format!("close {session}"));
 }

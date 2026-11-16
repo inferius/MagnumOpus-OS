@@ -293,6 +293,11 @@ pub fn start_devices(startup: &Startup) -> Result<Devices> {
 /// v UTC; na pocitaci s Windows (RTC v mistnim case) patri `rtc = local`.
 pub const TIME_SETTINGS: &str = "zone = Europe/Prague\nrtc = utc\n";
 
+/// Jmeno pasma systemu z [`TIME_SETTINGS`] (hodiny v liste, `TZ` aplikaci).
+pub fn zone_name() -> &'static str {
+    libos::time::zone::Settings::parse(TIME_SETTINGS).map(|s| s.zone.name).ok().filter(|n| !n.is_empty()).unwrap_or("UTC")
+}
+
 /// Bezici sluzba casu a jeji kanal.
 pub struct TimeService {
     pub process: Process,
@@ -450,12 +455,14 @@ fn time_started() -> Result<()> {
 pub struct NetService {
     pub process: Process,
     /// Ridici kanal netd (`revoke\0<identita>`, [`revoke_net`]).
+    #[cfg_attr(not(feature = "tests"), allow(dead_code))]
     pub control: Channel,
     pub root: Net,
     /// Sluzba firewallu (proces, bootstrap kanal); `None` = nebezi.
     pub fwd: Option<(Process, Channel)>,
     /// Kanal agenta uzivatele u `fwd` (dotazy na cile a site). Zatim ho
     /// drzi init (testy); pozdeji ho dostane UI sezeni.
+    #[cfg_attr(not(feature = "tests"), allow(dead_code))]
     pub agent: Option<Channel>,
     /// Konec kanalu netd <-> dnsd pro dnsd (preda se pri jejim startu).
     pub dnsd_end: Option<Channel>,
@@ -517,6 +524,7 @@ pub fn start_net(startup: &Startup, devices: &mut Devices, sup: &mut crate::supe
 /// Odvola sit aplikaci `app` (id z manifestu): netd zavre vsechny jeji
 /// relace a sockety (i predane jinym procesum). Vraci pocet zavrenych
 /// kanalu.
+#[cfg(feature = "tests")]
 pub fn revoke_net(app: &str) -> Result<usize> {
     let net = NET.get().ok_or(Error::ServiceUnavailable)?;
     while net.control.try_read().is_ok() {}
