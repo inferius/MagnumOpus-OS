@@ -17,6 +17,9 @@
 //!
 //! Hacky do stavu initu (supervisor, registry) pribudou az s presunem sad,
 //! ktere je potrebuji (krok 3), kazdy s duvodem tady.
+//!
+//! Capability systestu: handly se stitkem ([`tag`]); co init preda, je
+//! v `docs/cs/init.md` (Testy mimo init).
 
 #![no_std]
 
@@ -25,6 +28,15 @@ extern crate alloc;
 use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
+
+/// Stitky handlu, ktere systest dostane od initu (`StartHandle::tagged`).
+pub mod tag {
+    /// Ridici (korenova) relace FS (`connect_control`). Sady FS testuji
+    /// opravneni `/`, datasety, scrub a historii celeho svazku: uzivatelska
+    /// relace by je nevidela. Uzsi relace pro sady, ktere ji nepotrebuji,
+    /// az pribudou.
+    pub const FS: u32 = 1;
+}
 
 /// Init -> systest.
 #[derive(Clone, Debug, PartialEq, Eq)]

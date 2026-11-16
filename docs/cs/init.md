@@ -197,12 +197,15 @@ v xtask). Init dál řídí pořadí sad (`SUITES`: `Where::Init` nebo
 `Where::Systest`), filtr `--only` a kontrolu stavu po sadě. Sadu
 v systestu předá testovacím kanálem (`libs/testctl`); systest vypisuje
 řádky `[ok]` / `[SELHAL]` sám ve stejném tvaru **[ověřeno v QEMU]**
-(x86_64: `zaklad`, `pamet`, `ipc`, `ploty`, `joby`).
+(x86_64 i aarch64: `zaklad`, `pamet`, `ipc`, `ploty`, `joby`,
+`souborovy system`, `historie FS`, `data FS`, `vykon FS`). Pomůcky
+„obnov po sobě“ (`Restore`, `Reap`) sdílí init i systest v `libs/testkit`.
 
 - **Capability systestu** (předané výslovně, nic „pro jistotu“):
-  bootstrap kanál = `testctl` a initfs (programy testů). Bez root
-  resource, FS, sítě a kanálů služeb; další přibudou s konkrétní sadou
-  a budou tady.
+  bootstrap kanál = `testctl`, initfs (programy testů) a řídicí relace FS
+  (štítek `testctl::tag::FS`: sady FS testují oprávnění `/`, datasety,
+  scrub a historii celého svazku). Bez root resource, sítě a kanálů
+  služeb; další přibudou s konkrétní sadou a budou tady.
 - **Operace `testctl`**: `run <sada>` → `done <prošlo> <selhalo>` nebo
   `unknown <sada>`, `quit`. Je to řízení běhu, ne služba systému. Háčky do
   stavu initu (supervisor, registry) zatím žádné; každý další dostane

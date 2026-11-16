@@ -22,6 +22,10 @@ mod download;
 mod notify;
 mod removable;
 pub(crate) mod restore;
+mod fs_hist;
+mod fs_datasets;
+mod fs_data;
+mod fs_perf;
 mod state;
 mod systest;
 mod removable_copy;
@@ -37,14 +41,8 @@ mod process_memory;
 mod wine;
 mod fpu;
 mod fpu_avx;
-mod fs;
-mod fs_data;
-mod fs_links;
-mod fs_datasets;
 mod gui_files;
 mod gui_look;
-mod fs_hist;
-mod fs_perf;
 mod fs_recovery;
 mod fs_recovery_media;
 mod gui;
@@ -138,8 +136,7 @@ const SUITES: &[(&str, Where)] = &[
     ("sitove karty", Where::Init(nic::TESTS)),
     ("acpi", Where::Init(power::TESTS)),
     ("diagnostika", Where::Init(diag::TESTS)),
-    ("souborovy system", Where::Init(fs::TESTS)),
-    ("souborovy system", Where::Init(fs_links::TESTS)),
+    ("souborovy system", Where::Systest),
     ("std", Where::Init(std_app::TESTS)),
     ("ucty", Where::Init(accounts::TESTS)),
     ("vstup", Where::Init(input::TESTS)),

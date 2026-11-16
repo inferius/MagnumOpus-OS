@@ -9,7 +9,8 @@
 //!
 //! Capability (vse dostane od initu vyslovne, `docs/cs/init.md`, kapitola Testy mimo init):
 //! - bootstrap kanal = `testctl` (rizeni behu, ne sluzba systemu),
-//! - initfs (programy testu: `echo`, ...).
+//! - initfs (programy testu: `echo`, ...),
+//! - ridici relace FS (`testctl::tag::FS`, sady FS).
 //!
 //! Pad testu = pad systestu, ne initu: init sadu oznaci za selhanou
 //! a pro dalsi sadu spusti systest znovu.
@@ -28,7 +29,8 @@ use testctl::{Reply, Request};
 
 libos::entry!(main);
 
-fn main(startup: Startup) -> i64 {
+fn main(mut startup: Startup) -> i64 {
+    suites::init(&mut startup);
     loop {
         let msg = match startup.bootstrap.read(None) {
             Ok(m) => m,

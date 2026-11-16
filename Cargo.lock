@@ -2110,6 +2110,7 @@ dependencies = [
  "taskproto",
  "term",
  "testctl",
+ "testkit",
  "theme",
  "ttyproto",
  "wire",
@@ -3848,9 +3849,11 @@ dependencies = [
 name = "systest"
 version = "0.1.0"
 dependencies = [
+ "fsproto",
  "libos",
  "spin 0.12.3",
  "testctl",
+ "testkit",
 ]
 
 [[package]]
@@ -3933,6 +3936,14 @@ dependencies = [
 [[package]]
 name = "testctl"
 version = "0.1.0"
+
+[[package]]
+name = "testkit"
+version = "0.1.0"
+dependencies = [
+ "fsproto",
+ "libos",
+]
 
 [[package]]
 name = "theme"

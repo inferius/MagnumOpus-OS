@@ -210,12 +210,16 @@ a hard check in xtask). Init still drives the order of suites (`SUITES`:
 `Where::Init` or `Where::Systest`), the `--only` filter and the per-suite
 state check. It hands a systest suite over through the test channel
 (`libs/testctl`); systest prints the `[ok]` / `[SELHAL]` lines itself in
-the same form **[verified in QEMU]** (x86_64: `zaklad`, `pamet`, `ipc`,
-`ploty`, `joby`).
+the same form **[verified in QEMU]** (x86_64 and aarch64: `zaklad`,
+`pamet`, `ipc`, `ploty`, `joby`, `souborovy system`, `historie FS`,
+`data FS`, `vykon FS`). The "restore after yourself" helpers (`Restore`,
+`Reap`) are shared by init and systest in `libs/testkit`.
 
 - **Systest capabilities** (passed explicitly, nothing "just in case"):
-  the bootstrap channel = `testctl` and initfs (test programs). No root
-  resource, FS, network or service channels; more will come with a
+  the bootstrap channel = `testctl`, initfs (test programs) and the FS
+  control session (tag `testctl::tag::FS`: the FS suites test the
+  permissions of `/`, datasets, scrub and history of the whole volume).
+  No root resource, network or service channels; more will come with a
   concrete suite and will be listed here.
 - **`testctl` operations**: `run <suite>` -> `done <passed> <failed>` or
   `unknown <suite>`, `quit`. It is run control, not a system service. No

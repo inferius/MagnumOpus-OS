@@ -4,6 +4,8 @@
 
 mod basic;
 mod fences;
+mod fs;
+mod fs_links;
 mod ipc;
 mod jobs;
 mod memory;
@@ -13,12 +15,32 @@ mod memory_regions;
 mod memory_seal;
 mod memory_wx;
 
-use alloc::string::String;
+mod restore;
 
-use libos::{Startup, println};
+use fsproto::FsClient;
+use libos::{Channel, Startup, println};
 
-pub type TestResult = Result<(), String>;
+pub use testkit::{TestResult, fail};
 pub type Test = (&'static str, fn(&Startup) -> TestResult);
+
+/// Co systest dostal od initu (stejna jmena jako `system::Devices` initu,
+/// aby se testy stehovaly beze zmeny): jen predane capability.
+pub struct Devices {
+    /// Ridici relace FS (`testctl::tag::FS`).
+    pub fs: Option<FsClient>,
+}
+
+static DEVICES: spin::Once<Devices> = spin::Once::new();
+
+/// Prevezme capability od initu (pred prvni sadou).
+pub fn init(startup: &mut Startup) {
+    let fs = startup.take_tagged(testctl::tag::FS).map(|h| FsClient::new(Channel::from_handle(h)));
+    DEVICES.call_once(|| Devices { fs });
+}
+
+pub fn devices() -> Option<&'static Devices> {
+    DEVICES.get()
+}
 
 /// Sady systestu (jmeno, testy); poradi uvnitr sady zachovane.
 const SUITES: &[(&str, &[Test])] = &[
@@ -32,6 +54,8 @@ const SUITES: &[(&str, &[Test])] = &[
     ("ipc", ipc::TESTS),
     ("ploty", fences::TESTS),
     ("joby", jobs::TESTS),
+    ("souborovy system", fs::TESTS),
+    ("souborovy system", fs_links::TESTS),
 ];
 
 /// Pusti vsechny testy sady `suite`; `None` = systest ji nema.
@@ -59,11 +83,6 @@ pub fn run(startup: &Startup, suite: &str) -> Option<(u32, u32)> {
         }
     }
     found.then_some((passed, failed))
-}
-
-/// Prevod chyby libos na popis testu.
-pub fn fail(what: &str, e: libos::Error) -> String {
-    alloc::format!("{what}: {e}")
 }
 
 /// Overi rovnost, jinak vrati chybu s popisem.

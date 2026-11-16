@@ -2,8 +2,9 @@
 //! `docs/cs/init.md`, kapitola Testy mimo init): init ho spusti a sadu mu preda pres testovaci kanal
 //! (`libs/testctl`). Radky `[ok]` / `[SELHAL]` vypisuje systest sam.
 //!
-//! - Systest dostane vyslovne jen: bootstrap kanal (`testctl`) a initfs
-//!   (programy testu). Nic "pro jistotu" (zadny root resource, FS, sit).
+//! - Systest dostane vyslovne jen: bootstrap kanal (`testctl`), initfs
+//!   (programy testu) a ridici relaci FS (`testctl::tag::FS`). Nic "pro
+//!   jistotu" (zadny root resource, sit, kanaly sluzeb).
 //! - Hlidac casu: sada v systestu ma limit [`SUITE_LIMIT`]; zaseknuti nebo
 //!   pad = `[SELHAL] <sada>: ...`, systest se ukonci a pro dalsi sadu
 //!   spusti znovu. Zaseknuty test tak nezasekne cely beh.
@@ -32,7 +33,12 @@ static RUNNING: spin::Mutex<Option<Systest>> = spin::Mutex::new(None);
 fn spawn(startup: &Startup) -> Result<Systest, Error> {
     let image = Initfs::open(startup)?.find("systest").ok_or(Error::NotFound)?;
     let vmo = startup.initfs.as_ref().ok_or(Error::NotFound)?;
-    let handles = alloc::vec![StartHandle::new(kind::INITFS, 0, vmo.handle().duplicate(None)?)];
+    let fs = super::devices().and_then(|d| d.fs.as_ref()).ok_or(Error::NotFound)?;
+    let handles = alloc::vec![
+        StartHandle::new(kind::INITFS, 0, vmo.handle().duplicate(None)?),
+        // Korenova relace FS pro sady FS (duvod: `testctl::tag::FS`).
+        StartHandle::tagged(testctl::tag::FS, fs.connect_control()?.into_channel().into_handle()),
+    ];
     let (process, ch) = libos::spawn("systest", image, handles)?;
     Ok(Systest { process, ch })
 }

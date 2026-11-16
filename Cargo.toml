@@ -96,6 +96,7 @@ members = [
     "libs/web",
     "libs/wire",
     "libs/testctl",
+    "libs/testkit",
     "libs/volproto",
     "libs/notifyproto",
     "libs/notifycore",
