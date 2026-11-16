@@ -22,7 +22,6 @@ mod download;
 mod notify;
 mod removable;
 pub(crate) mod restore;
-mod fences;
 mod jobs;
 mod state;
 mod systest;
@@ -118,7 +117,7 @@ const SUITES: &[(&str, Where)] = &[
     ("pamet", Where::Systest),
     ("ipc", Where::Systest),
     ("udalosti a nahoda", Where::Init(events::TESTS)),
-    ("ploty", Where::Init(fences::TESTS)),
+    ("ploty", Where::Systest),
     ("dma", Where::Init(dma::TESTS)),
     ("procesy", Where::Init(process::TESTS)),
     ("procesy", Where::Init(thread_state::TESTS)),
