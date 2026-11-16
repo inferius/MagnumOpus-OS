@@ -39,6 +39,11 @@ pub fn take() -> Snapshot {
     if let Ok(ps) = libos::job::current().and_then(|j| j.processes()) {
         for p in ps.iter().filter(|p| p.flags & libos::abi::job::proc_flags::FINISHED == 0) {
             let n = p.name.split(|&b| b == 0).next().unwrap_or(&[]);
+            // Bezec testu sam neni stav sady: po padu ho init spusti znovu
+            // (`systest.rs`), pocet se tak meni i bez chyby sady.
+            if n == b"systest" {
+                continue;
+            }
             *procs.entry(String::from_utf8_lossy(n).into_owned()).or_insert(0) += 1;
         }
     }

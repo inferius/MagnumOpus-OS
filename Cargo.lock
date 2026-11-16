@@ -2109,6 +2109,7 @@ dependencies = [
  "svcclient",
  "taskproto",
  "term",
+ "testctl",
  "theme",
  "ttyproto",
  "wire",
@@ -3844,6 +3845,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "systest"
+version = "0.1.0"
+dependencies = [
+ "libos",
+ "spin 0.12.3",
+ "testctl",
+]
+
+[[package]]
 name = "taskcore"
 version = "0.1.0"
 dependencies = [
@@ -3919,6 +3929,10 @@ dependencies = [
  "shlang",
  "term",
 ]
+
+[[package]]
+name = "testctl"
+version = "0.1.0"
 
 [[package]]
 name = "theme"

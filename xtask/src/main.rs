@@ -850,6 +850,8 @@ fn host_tests(found: &[drivers::Found], only_driver: Option<&str>) -> Result<()>
             "--package",
             "volproto",
             "--package",
+            "testctl",
+            "--package",
             "volfs",
             "--package",
             "notifyproto",
@@ -1212,6 +1214,10 @@ fn build(opts: &Options) -> Result<Artifacts> {
             programs.push(f.manifest.name.as_str());
         }
     }
+    // Programy jen testovaciho sestaveni (systest, `testcode.rs`).
+    if opts.test {
+        programs.extend(testcode::TEST_PROGRAMS.iter().copied());
+    }
     cargo_build(&programs, a.user_target, opts, true)?;
     // Aplikace se std (vlastni cil a sysroot, docs/cs/rust-std.md).
     let std_list: Vec<&str> = stdsys::STD_PROGRAMS.iter().chain(stdsys::STD_LIBS).copied().collect();
@@ -1315,6 +1321,7 @@ fn build(opts: &Options) -> Result<Artifacts> {
     }
     if !opts.test {
         testcode::check_release("initfs bez testu", rust())?;
+        testcode::check_names("initfs bez testu", files.iter().map(|(n, _)| n.as_str()))?;
     }
     files.extend(opts.extra_initfs.iter().cloned());
     let refs: Vec<(&str, &[u8])> = files
