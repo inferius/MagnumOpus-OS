@@ -45,6 +45,7 @@ mod sshtest;
 mod symbolize;
 mod testdisks;
 mod unicode;
+mod update;
 mod usb;
 mod vmware;
 mod venus;
@@ -84,6 +85,13 @@ prikazy:
   vmware   obraz ziveho USB jako disk VMware: sestavi, prevede na VMDK,
            zazalohuje a nahradi <slozka>/magnumopus.vmdk; --dir <slozka>
            nebo MO_VMWARE_DIR; bezici VM odmitne
+  update-key
+           vyvojovy klic aktualizaci mimo repozitar (jednou; MO_UPDATE_KEY
+           = jina cesta); obrazy pak prijmou aktualizace podepsane jim
+  serve-update [--port 8740]
+           sestavi system bez vyvojoveho profilu, podepise balicek verze
+           (target/update/<arch>) a podava ho po HTTP pro prikaz `update`
+           (docs/cs/aktualizace.md)
   docs     HTML dokumentace z docs/ do target/docs (s kontrolou odkazu)
   wine [--keep-going]
            Wine 11 pro Windows vrstvu ve WSL (LLVM 23, docs/cs/windows-vrstva.md);
@@ -342,6 +350,7 @@ fn run_cli() -> Result<()> {
     let mut gpu_set = false;
     let mut vmware_dir: Option<std::path::PathBuf> = None;
     let mut no_power = false;
+    let mut serve_port = update::PORT;
     let mut keep_going = false;
     while let Some(arg) = args.next() {
         match arg.to_str() {
@@ -406,6 +415,10 @@ fn run_cli() -> Result<()> {
                 opts.audio = value.to_string_lossy().into_owned();
             }
             Some("--no-power") => no_power = true,
+            Some("--port") => {
+                let value = args.next().ok_or("--port ocekava cislo portu")?;
+                serve_port = value.to_string_lossy().parse().map_err(|_| "--port ocekava cislo portu")?;
+            }
             Some("--driver") => {
                 let value = args.next().ok_or("--driver ocekava jmeno ovladace")?;
                 opts.test_driver = Some(value.to_string_lossy().into_owned());
@@ -627,6 +640,8 @@ repeat = {}
         Some("check") => check_kernel(opts.arch, &opts),
         Some("usb") => usb::command(&mut opts, usb_args.as_ref().unwrap()),
         Some("vmware") => vmware::command(&mut opts, vmware_dir),
+        Some("update-key") => update::command_key(),
+        Some("serve-update") => update::command_serve(&mut opts, serve_port),
         Some("symbolize") => {
             let file = symbolize_file.ok_or("symbolize ocekava soubor (zaznam padu, balicek, log)")?;
             let a = opts.arch;
@@ -829,6 +844,8 @@ fn host_tests(found: &[drivers::Found], only_driver: Option<&str>) -> Result<()>
             "tls",
             "--package",
             "ssh",
+            "--package",
+            "updateproto",
             "--package",
             "httpc",
             "--package",
@@ -1284,6 +1301,10 @@ fn build(opts: &Options) -> Result<Artifacts> {
         files.push((Manifest::file_name(&f.manifest.name), data));
     }
     files.push((String::from("certs.pem"), webhelper::bundle_pem()));
+    // Verejny klic aktualizaci (bez klice system aktualizace odmitne).
+    if let Some(keys) = update::initfs_keys()? {
+        files.push((String::from(update::KEYS_FILE), keys));
+    }
     // Vydani (bez vyvojoveho profilu) nesmi mit kod rezimu vyvojare.
     let dev = devmode::dev_profile(opts);
     if !dev {

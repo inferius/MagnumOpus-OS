@@ -23,6 +23,8 @@ volfs = { path = "../user/volfs" }
 volproto = { path = "../libs/volproto" }
 diskguard = { path = "../libs/diskguard" }
 installplan = { path = "../libs/installplan" }
+# Aktualizace: manifest a podpis vyvojovym klicem (serve-update).
+updateproto = { path = "../libs/updateproto", features = ["sign"] }
 accounts = { path = "../libs/accounts" }
 accountproto = { path = "../libs/accountproto", features = ["soft"] }
 # Manifesty ovladacu (stejny parser jako devmgr).

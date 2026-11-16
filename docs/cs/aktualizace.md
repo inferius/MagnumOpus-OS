@@ -465,9 +465,9 @@ v `target/` (testovací klíč se nikdy nepoužije pro jiné obrazy).
 |---|---|
 | tento návrh | schválen 16. 11. |
 | manifest, podpis, klíče, stav slotů a rozhodnutí zavaděče (`libs/updateproto`) | **[implementováno]**, testy na hostiteli (`cargo test -p updateproto`), fuzz cíle `libs/updateproto/fuzz` |
-| `xtask update-key` | **[navrženo]** |
+| `xtask update-key`, `update-keys` v initfs, balíček a server `xtask serve-update` (`xtask/src/update.rs`) | **[implementováno]**, testy na hostiteli (`cargo test -p xtask update::`) |
 | sloty a stav na ESP, zavaděč (`BootInfo` `boot_slot`, `TRIAL`, ESP GUID) | **[navrženo]** |
 | `updated`, pohled `BootEsp` v diskguard, úkon `SYSTEM_UPDATE` | **[navrženo]** |
-| `cargo xtask serve-update`, příkaz `update` | **[navrženo]** |
+| příkaz `update` | **[navrženo]** |
 | instalátor se sloty | **[navrženo]** |
 | test `--only aktualizace` (x86_64, aarch64) | **[navrženo]** |

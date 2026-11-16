@@ -485,9 +485,9 @@ The test needs a development key: xtask creates a temporary key in
 |---|---|
 | this design | approved on 16 Nov |
 | manifest, signature, keys, slot state and the loader's decision (`libs/updateproto`) | **[implemented]**, host tests (`cargo test -p updateproto`), fuzz targets `libs/updateproto/fuzz` |
-| `xtask update-key` | **[designed]** |
+| `xtask update-key`, `update-keys` in the initfs, the package and server `xtask serve-update` (`xtask/src/update.rs`) | **[implemented]**, host tests (`cargo test -p xtask update::`) |
 | slots and state on the ESP, loader (`BootInfo` `boot_slot`, `TRIAL`, ESP GUID) | **[designed]** |
 | `updated`, `BootEsp` view in diskguard, the `SYSTEM_UPDATE` action | **[designed]** |
-| `cargo xtask serve-update`, the `update` command | **[designed]** |
+| the `update` command | **[designed]** |
 | installer with slots | **[designed]** |
 | test `--only aktualizace` (x86_64, aarch64) | **[designed]** |
