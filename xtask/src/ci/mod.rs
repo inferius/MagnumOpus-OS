@@ -230,10 +230,14 @@ fn run(repo: &Path, dir: &Path, args: &Args) -> Result<i32> {
     let target = std::env::var_os("MO_CI_TARGET").map_or_else(|| dir.join("target"), PathBuf::from);
     let mut steps = Vec::new();
     let mut repeats = Vec::new();
-    for arch in &args.archs {
+    for (i, arch) in args.archs.iter().enumerate() {
         let mut name = format!("test {arch}");
         let log = run_dir.join(format!("{arch}.log"));
         let mut xargs = vec!["test", "--arch", arch.as_str()];
+        // Host testy, check a docs jen v prvnim kroku (nezavisle na arch).
+        if i > 0 {
+            xargs.push("--no-host");
+        }
         if let Some(only) = &args.only {
             xargs.extend(["--only", only.as_str()]);
             name.push_str(&format!(" --only {only}"));

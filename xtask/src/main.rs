@@ -154,6 +154,9 @@ prepinace:
                    uzivatel@127.0.0.1; sshd zapnout v hostu `sshd enable`)
   --net-online     (test) i testy proti skutecne siti hostitele (resolver
                    hostitele pres slirp); bez nej jen lokalni servery
+  --no-host        (test) bez host testu, kontroly jader ostatnich
+                   architektur a dokumentace (jen QEMU; xtask ci pro druhou
+                   architekturu)
   --no-power       (test) bez zvlastnich behu testu napajeni (vypnuti
                    tlacitkem pres ACPI, restart); s --only se vynechaji take,
                    --only napajeni = jen tyto behy
@@ -354,6 +357,9 @@ fn run_cli() -> Result<()> {
     let mut gpu_set = false;
     let mut vmware_dir: Option<std::path::PathBuf> = None;
     let mut no_power = false;
+    // `--no-host` (test): bez host testu, checku druhe architektury a docs
+    // (druha architektura v `xtask ci`, prvni krok je uz udelal).
+    let mut no_host = false;
     let mut keep_going = false;
     while let Some(arg) = args.next() {
         match arg.to_str() {
@@ -418,6 +424,7 @@ fn run_cli() -> Result<()> {
                 opts.audio = value.to_string_lossy().into_owned();
             }
             Some("--no-power") => no_power = true,
+            Some("--no-host") => no_host = true,
             Some("--driver") => {
                 let value = args.next().ok_or("--driver ocekava jmeno ovladace")?;
                 opts.test_driver = Some(value.to_string_lossy().into_owned());
@@ -512,17 +519,30 @@ fn run_cli() -> Result<()> {
             {
                 return Err(format!("--driver {d}: user/{d}/{d}.driver.toml neexistuje").into());
             }
-            if opts.test_driver.is_none() {
-                venus::run(true)?;
-            }
-            host_tests(&found, opts.test_driver.as_deref())?;
-            if opts.test_driver.is_none() {
-                // Jadro se musi prelozit i pro ostatni architektury (rozhrani
-                // architektury nesmi zustat jen pro jednu).
-                for other in arch::ALL.iter().filter(|a| a.name != opts.arch.name) {
-                    check_kernel(other, &opts)?;
+            // Casy fazi pro souhrn `xtask ci` (`ci/summary.rs` cte radky
+            // `xtask: cas faze <jmeno>: <s> s`; QEMU = zbytek kroku).
+            let phase = |name: &str, t: std::time::Instant| println!("xtask: cas faze {name}: {} s", t.elapsed().as_secs());
+            if !no_host {
+                let t = std::time::Instant::now();
+                if opts.test_driver.is_none() {
+                    venus::run(true)?;
                 }
-                build_docs()?;
+                host_tests(&found, opts.test_driver.as_deref())?;
+                phase("host testy", t);
+            }
+            if opts.test_driver.is_none() {
+                if !no_host {
+                    // Jadro se musi prelozit i pro ostatni architektury
+                    // (rozhrani architektury nesmi zustat jen pro jednu).
+                    let t = std::time::Instant::now();
+                    for other in arch::ALL.iter().filter(|a| a.name != opts.arch.name) {
+                        check_kernel(other, &opts)?;
+                    }
+                    phase("check", t);
+                    let t = std::time::Instant::now();
+                    build_docs()?;
+                    phase("docs", t);
+                }
             } else if opts.test_only.is_empty() {
                 opts.test_only = String::from("ovladace z manifestu");
             }

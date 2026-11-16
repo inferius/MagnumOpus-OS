@@ -152,8 +152,12 @@ vlivu na pracovní kopie a bez souběhu:
 - **Zámek:** jeden běh naráz. Druhý start skončí hláškou s běžící
   revizí, s `--queue` počká ve frontě. Revize, která už souhrn má, se
   znovu nespustí (`--force`).
-- **Kroky:** `cargo xtask test --arch x86_64` a `--arch aarch64` (každý
-  s host testy, kontrolou druhé architektury a docs). Žádné opakování
+- **Kroky:** `cargo xtask test --arch x86_64` (host testy celého
+  seznamu, kontrola jader ostatních architektur, docs, QEMU) a `cargo
+  xtask test --arch aarch64 --no-host` (jen QEMU; host testy, check a docs
+  nezávisí na architektuře). Souhrn ukáže fáze kroku s časy (řádky
+  `xtask: cas faze ...`, QEMU = zbytek kroku). Měření (x86_64, teplá
+  mezipaměť, 2026-11-16): host testy 31 s, check 0 s, docs 1 s. Žádné opakování
   „do zelena“. `--repeat-failed 1` je jen rozbor: selhané sady se pustí
   ještě jednou samostatně (`--only`), prošlé se zapíšou jako
   **nestabilní** vedle selhání a běh zůstane červený.

@@ -28,6 +28,9 @@ pub struct Parsed {
     pub serial_logs: Vec<PathBuf>,
     /// `N testu userspace proslo, M selhalo` (kazdy beh QEMU).
     pub counts: Vec<String>,
+    /// Faze kroku s casem (`xtask: cas faze <jmeno>: <s> s`): host testy,
+    /// check, docs; QEMU je zbytek doby kroku ([`phases`]).
+    pub phases: Vec<(String, u64)>,
 }
 
 const FAIL: &str = "[SELHAL] ";
@@ -36,6 +39,7 @@ const ERROR: &str = "xtask: chyba: ";
 const FIRMWARE: &str = "xtask: souhrn: ";
 const SERIAL: &str = "xtask: vystup seriove linky je v ";
 const COUNT: &str = "testu userspace proslo";
+const PHASE: &str = "xtask: cas faze ";
 
 /// Rozebere log kroku (stdout a stderr `cargo xtask test`).
 pub fn parse(log: &str) -> Parsed {
@@ -50,6 +54,11 @@ pub fn parse(log: &str) -> Parsed {
             p.errors.push(f(at + ERROR.len()));
         } else if let Some(rest) = line.strip_prefix(FIRMWARE) {
             p.firmware.push(rest.trim_end().to_string());
+        } else if let Some(rest) = line.strip_prefix(PHASE)
+            && let Some((name, secs)) = rest.rsplit_once(": ")
+            && let Some(secs) = secs.trim().strip_suffix(" s").and_then(|n| n.parse().ok())
+        {
+            p.phases.push((name.to_string(), secs));
         } else if let Some(rest) = line.strip_prefix(SERIAL) {
             p.serial_logs.push(PathBuf::from(rest.trim()));
         } else if let Some(start) = count_start(line) {
@@ -65,6 +74,14 @@ fn count_start(line: &str) -> Option<usize> {
     let digits = line[..end].trim_end();
     let start = digits.rfind(|c: char| !c.is_ascii_digit()).map_or(0, |i| i + 1);
     (start < digits.len()).then_some(start)
+}
+
+/// Faze kroku vcetne QEMU (zbytek doby kroku po ostatnich fazich).
+pub fn phases(st: &Step) -> Vec<(String, u64)> {
+    let mut out = st.parsed.phases.clone();
+    let rest = st.secs.saturating_sub(out.iter().map(|(_, s)| s).sum());
+    out.push((String::from("QEMU"), rest));
+    out
 }
 
 /// Sady ze selhani (`<sada>: ...`), bez duplicit, v poradi logu.
@@ -158,10 +175,11 @@ pub fn markdown(r: &Run) -> String {
     if let Some(b) = r.disk_bytes {
         let _ = writeln!(s, "- MO_CI_DIR: {}", gib(b));
     }
-    let _ = writeln!(s, "\n## Kroky\n\n| krok | vysledek | doba | testy |\n|---|---|---|---|");
+    let _ = writeln!(s, "\n## Kroky\n\n| krok | vysledek | doba | faze | testy |\n|---|---|---|---|---|");
     for st in &r.steps {
         let res = if st.ok { "proslo" } else { "SELHALO" };
-        let _ = writeln!(s, "| {} | {res} | {} | {} |", st.name, duration(st.secs), st.parsed.counts.join("; "));
+        let ph: Vec<String> = phases(st).iter().map(|(n, t)| format!("{n} {}", duration(*t))).collect();
+        let _ = writeln!(s, "| {} | {res} | {} | {} | {} |", st.name, duration(st.secs), ph.join(", "), st.parsed.counts.join("; "));
     }
     let fails: Vec<(&Step, &Finding)> = r.steps.iter().flat_map(|st| st.parsed.failures.iter().chain(&st.parsed.errors).map(move |f| (st, f))).collect();
     if !fails.is_empty() {
@@ -233,10 +251,11 @@ pub fn json(r: &Run) -> String {
         .iter()
         .map(|st| {
             format!(
-                "{{\"name\":{},\"ok\":{},\"secs\":{},\"log\":{},\"failures\":{},\"errors\":{},\"slow\":{},\"firmware\":[{}],\"counts\":[{}]}}",
+                "{{\"name\":{},\"ok\":{},\"secs\":{},\"phases\":[{}],\"log\":{},\"failures\":{},\"errors\":{},\"slow\":{},\"firmware\":[{}],\"counts\":[{}]}}",
                 esc(&st.name),
                 st.ok,
                 st.secs,
+                phases(st).iter().map(|(n, t)| format!("{{\"name\":{},\"secs\":{t}}}", esc(n))).collect::<Vec<_>>().join(","),
                 esc(&st.log.display().to_string()),
                 findings(&st.parsed.failures, &st.log),
                 findings(&st.parsed.errors, &st.log),

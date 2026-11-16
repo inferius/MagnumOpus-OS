@@ -159,8 +159,13 @@ revision, without touching working copies and without concurrency:
 - **Lock:** one run at a time. A second start ends with a message naming
   the running revision; with `--queue` it waits in the queue. A revision
   that already has a summary is not run again (`--force`).
-- **Steps:** `cargo xtask test --arch x86_64` and `--arch aarch64` (each
-  with host tests, a check of the other architecture and docs). No
+- **Steps:** `cargo xtask test --arch x86_64` (host tests of the whole
+  list, a check of the other architectures' kernels, docs, QEMU) and
+  `cargo xtask test --arch aarch64 --no-host` (QEMU only; host tests, the
+  check and docs do not depend on the architecture). The summary shows the
+  step's phases with times (`xtask: cas faze ...` lines, QEMU = the rest of
+  the step). Measured (x86_64, warm cache, 2026-11-16): host tests 31 s,
+  check 0 s, docs 1 s. No
   rerunning "until green". `--repeat-failed 1` is for analysis only:
   failed suites run once more on their own (`--only`), the ones that pass
   are recorded as **flaky** next to the failure and the run stays red.

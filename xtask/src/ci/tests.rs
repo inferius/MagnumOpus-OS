@@ -13,7 +13,20 @@ xtask: vystup seriove linky je v J:\\ci\\target\\serial-test-x86_64-42.log
 xtask: chyba: testy selhaly (navratovy kod QEMU Some(35))
 xtask: souhrn: !!! FIRMWARE/QEMU NENABEHL 1x (krok opakovan, neni to selhani testu)
 xtask: souhrn:   firmware/QEMU nenabehl po restartu v QEMU: ...; log J:\\x.log
+xtask: cas faze host testy: 200 s
+xtask: cas faze check: 40 s
+xtask: cas faze docs: 20 s
 ";
+
+#[test]
+fn phases_with_qemu_as_rest() {
+    let st = Step { name: String::from("test x86_64"), ok: true, secs: 3000, log: PathBuf::from("x.log"), parsed: parse(LOG) };
+    let ph = phases(&st);
+    assert_eq!(ph, vec![(String::from("host testy"), 200), (String::from("check"), 40), (String::from("docs"), 20), (String::from("QEMU"), 2740)]);
+    let md = markdown(&run_with(true, false));
+    assert!(md.contains("host testy 0:03:20, check 0:00:40, docs 0:00:20, QEMU 0:45:40"), "{md}");
+    assert!(json(&run_with(true, false)).contains("{\"name\":\"QEMU\",\"secs\":2740}"));
+}
 
 #[test]
 fn parse_finds_failures_with_lines_and_everything_else() {
