@@ -143,6 +143,50 @@ and everything else are built without it.
   them (live USB, installation): after a change to init, init is compiled
   in both variants.
 
+## Automatic run (`cargo xtask ci`)
+
+**[implemented]** (`xtask/src/ci/`). The full suite over a clean
+revision, without touching working copies and without concurrency:
+
+- **CI directory** `MO_CI_DIR` (default `<main checkout>-ci` next to the
+  repository, outside it): `target/` (its own `CARGO_TARGET_DIR`, kept for
+  speed; a full build including C ports takes tens of GB), `wt` (a clean
+  worktree of the revision, removed after the run), `runs/<date>-<rev>/`
+  (summaries), `ci.lock`, `ci.log`, `bin/`.
+- The command immediately moves into a copy of xtask in `bin/` and runs
+  **in the background** (`--wait` = in the foreground). An hour-long run
+  therefore does not lock `xtask.exe` of the main checkout.
+- **Lock:** one run at a time. A second start ends with a message naming
+  the running revision; with `--queue` it waits in the queue. A revision
+  that already has a summary is not run again (`--force`).
+- **Steps:** `cargo xtask test --arch x86_64` and `--arch aarch64` (each
+  with host tests, a check of the other architecture and docs). No
+  rerunning "until green". `--repeat-failed 1` is for analysis only:
+  failed suites run once more on their own (`--only`), the ones that pass
+  are recorded as **flaky** next to the failure and the run stays red.
+- **Summary** `souhrn.md` and `souhrn.json` can be read without the logs.
+  They contain the revision (`git describe`, subject), start and duration,
+  the host load at the start (other QEMU processes, CPU percent, with a
+  warning), steps with test counts, failures with the log path and line,
+  flaky suites separately, firmware hangs (`bootwatch.rs`), slow tests and
+  the size of `MO_CI_DIR`. The exit code is 0 only for green.
+- **Cleanup:** a green run deletes its logs and keeps the summary; a red
+  run keeps the step logs and serial logs (moved out of the target). The
+  last 20 runs are kept (`--keep`, `MO_CI_KEEP`).
+- **Starting after a change to main:** `cargo xtask ci --install-hook`
+  installs the `post-merge` and `post-commit` hooks (`tools/git-hooks`).
+  They start `ci --queue` only on the `main` branch, not on thread
+  branches. An existing foreign hook is not overwritten.
+- `--only <suites>` and `--arch` are for analysis (a run with `--only` is
+  not full and does not block the full run of the same revision).
+
+**Trap: do not share the target with another checkout.** Build scripts
+remember absolute paths in the target (the kernel: its linker script).
+That is why the CI worktree has the fixed path `wt` and why `MO_CI_TARGET`
+must not point into another checkout's target. For the same reason the C
+port cache is not shared with the main target: the first CI run is a full
+build.
+
 ## Documentation as a website
 
 `cargo xtask docs` (and also `cargo xtask test`) builds a site with two books: the

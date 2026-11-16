@@ -65,6 +65,8 @@ příkaz `report`.
 | testy ARM | `cargo xtask test --arch aarch64` |
 | jen vybrané sady testů | `cargo xtask test --only gui,sit` |
 | jen start v release | `cargo xtask test --only release` |
+| plná sada obou architektur nad čistou revizí, na pozadí (souhrn v `<repo>-ci/runs`) | `cargo xtask ci` |
+| totéž po sloučení do main automaticky (git hooky, jednou) | `cargo xtask ci --install-hook` |
 | Wine na datovém disku (`/apps/org.winehq.wine`) a jeho test | `cargo xtask wine`, pak `cargo xtask test --only wine --wine` |
 | Jen PuTTY pro test Windows vrstvy (nad SDK z `cargo xtask wine`) | `cargo xtask wine-putty` |
 | složka hostitele jako flash disk v `/media` (jen čtení; `--share-rw` se zápisem, experimentální) | `cargo xtask run --share C:\data` |

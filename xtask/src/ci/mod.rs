@@ -2,8 +2,8 @@
 //! (Pevny zaklad, bod 3; `docs/cs/sestaveni.md`, kapitola Automaticky beh).
 //!
 //! - Adresar CI `MO_CI_DIR` (vychozi `<hlavni checkout>-ci` vedle repa):
-//!   `target/` (vlastni CARGO_TARGET_DIR, trvaly kvuli rychlosti), `wt-<rev>`
-//!   (cisty worktree revize, po behu se smaze), `runs/<datum>-<rev>/`
+//!   `target/` (vlastni CARGO_TARGET_DIR, trvaly kvuli rychlosti), `wt`
+//!   (cisty worktree revize, pevna cesta, po behu se smaze), `runs/<datum>-<rev>/`
 //!   (souhrn a logy), `ci.lock` (jeden beh naraz), `bin/` (kopie xtask).
 //! - Prikaz se hned prenese do kopie xtask v `bin/` a bezi na pozadi
 //!   (`--wait` = v popredi): hodinovy beh nezamkne `xtask.exe` hlavniho
@@ -62,7 +62,9 @@ pouziti: cargo xtask ci [--rev <revize>] [--queue] [--wait] [--repeat-failed 1]
                      (tools/git-hooks): po zmene main spusti ci --queue
 
 promenne: MO_CI_DIR (adresar CI, vychozi <hlavni checkout>-ci), MO_CI_KEEP,
-          MO_CI_TARGET (CARGO_TARGET_DIR kroku, vychozi MO_CI_DIR/target)
+          MO_CI_TARGET (CARGO_TARGET_DIR kroku, vychozi MO_CI_DIR/target;
+          nesdilet s targetem jineho checkoutu: build skripty si pamatuji
+          absolutni cesty, napr. linker skript jadra)
 ";
 
 fn parse_args(args: &[String]) -> Result<Args> {
@@ -219,7 +221,10 @@ fn run(repo: &Path, dir: &Path, args: &Args) -> Result<i32> {
     std::fs::create_dir_all(&run_dir)?;
     println!("xtask: ci: {} ({describe}) -> {}", summary::short(&rev), run_dir.display());
 
-    let wt = dir.join(format!("wt-{}", summary::short(&rev)));
+    // Pevna cesta worktree: build skripty (jadro: linker skript) si v
+    // targetu pamatuji absolutni cesty; jina cesta pro kazdou revizi by
+    // v trvalem targetu nechala odkazy na smazany worktree.
+    let wt = dir.join("wt");
     remove_worktree(repo, &wt);
     git(repo, &["worktree", "add", "--detach", &wt.to_string_lossy(), &rev])?;
     let target = std::env::var_os("MO_CI_TARGET").map_or_else(|| dir.join("target"), PathBuf::from);
