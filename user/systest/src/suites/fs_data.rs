@@ -15,6 +15,7 @@ pub const TESTS: &[Test] = &[
     ("komprese a druha kopie dat v datasetu", settings),
     ("predalokace: nuly a zapis", fallocate),
     ("scrub na povel", scrub),
+    ("scrub postupuje pri trvale lehke zatezi", scrub_under_load),
     ("kontrola konzistence po datech", check_clean),
 ];
 
@@ -121,5 +122,54 @@ fn scrub(_: &Startup) -> TestResult {
 fn check_clean(_: &Startup) -> TestResult {
     let problems = fs()?.check(true).map_err(|e| fail("kontrola", e))?;
     check!(problems.is_empty(), alloc::format!("problemy: {problems:?}").as_str());
+    Ok(())
+}
+
+/// Scrub pod trvalou lehkou zatezi: zapis 4 KiB kazdych 10 ms (mezery
+/// kratsi nez `SCRUB_QUIET` fsd) a dotaz na stav kazdou sekundu. Driv scrub
+/// pod takovou zatezi stal uplne (krok jen po 50 ms ticha); ted ma
+/// zaruceny krok aspon za `SCRUB_FLOOR` (1 s) a dotazy na stav ho
+/// neodsouvaji.
+fn scrub_under_load(_: &Startup) -> TestResult {
+    const PATH: &str = "/f3-zatez.bin";
+    let f = fs()?;
+    let mut g = super::restore::Restore::new(f);
+    g.remove_later(PATH);
+    match f.create(PATH, kind::FILE) {
+        Ok(()) | Err(libos::Error::AlreadyExists) => {}
+        Err(e) => return Err(fail("soubor zateze", e)),
+    }
+    f.commit().map_err(|e| fail("commit", e))?;
+    f.scrub_start().map_err(|e| fail("scrub_start", e))?;
+    let first = f.scrub_status().map_err(|e| fail("scrub_status", e))?;
+    let block = [0x5au8; 4096];
+    let end = libos::time::deadline_after(core::time::Duration::from_secs(30));
+    let mut next = libos::time::deadline_after(core::time::Duration::from_secs(1));
+    let mut writes = 0u64;
+    loop {
+        f.write(PATH, (writes % 64) * 4096, &block).map_err(|e| fail("zapis zateze", e))?;
+        writes += 1;
+        libos::time::sleep(core::time::Duration::from_millis(10));
+        let now = libos::time::now();
+        if now >= next {
+            let st = f.scrub_status().map_err(|e| fail("scrub_status", e))?;
+            if st.state != SCRUB_RUNNING || st.scanned > first.scanned {
+                libos::println!("systest: scrub pod zatezi: postup {} -> {} bloku po {writes} zapisech", first.scanned, st.scanned);
+                break;
+            }
+            next = libos::time::deadline_after(core::time::Duration::from_secs(1));
+        }
+        if now > end {
+            return Err(alloc::format!("scrub pod trvalou zatezi 30 s nepostoupil ({writes} zapisu)"));
+        }
+    }
+    // Zatez konci: scrub dobehne (dalsi test kontroluje svazek).
+    let end = libos::time::deadline_after(core::time::Duration::from_secs(300));
+    while f.scrub_status().map_err(|e| fail("scrub_status", e))?.state == SCRUB_RUNNING {
+        if libos::time::now() > end {
+            return Err(alloc::string::String::from("scrub po zatezi nedobehl za 5 min"));
+        }
+        libos::time::sleep(core::time::Duration::from_millis(500));
+    }
     Ok(())
 }
