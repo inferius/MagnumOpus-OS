@@ -22,8 +22,6 @@ mod download;
 mod notify;
 mod removable;
 pub(crate) mod restore;
-mod fs_hist;
-mod fs_datasets;
 mod fs_data;
 mod fs_perf;
 mod state;
@@ -144,7 +142,7 @@ const SUITES: &[(&str, Where)] = &[
     ("zvuk", Where::Init(audio::TESTS)),
     ("media", Where::Init(media::TESTS)),
     ("media ffmpeg", Where::Init(media_ffmpeg::TESTS)),
-    ("historie FS", Where::Init(fs_hist::TESTS)),
+    ("historie FS", Where::Systest),
     // Pri bezne sade jeden start (pocitadlo 1); xtask boottest ji pousti
     // opakovane nad stejnym diskem.
     ("opakovany-start", Where::Init(reboot::TESTS)),
