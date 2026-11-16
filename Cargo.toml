@@ -81,6 +81,7 @@ members = [
     "libs/powerproto",
     "libs/tls",
     "libs/ssh",
+    "libs/updateproto",
     "user/sshd",
     "libs/tz",
     "libs/shlang",

@@ -1,9 +1,11 @@
 # System updates over the network (A/B, signed)
 
-A design for approval (stage Solid foundation, item 3). It follows the
-user's decision of 9 Nov ([System and updates](fs-v3-design.md#system-and-updates-agreed-2026-11-09),
+Stage Solid foundation, item 3. It follows the user's decision of 9 Nov
+([System and updates](fs-v3-design.md#system-and-updates-agreed-2026-11-09),
 step 1) with the change of 16 Nov: **signatures right away**, not just
-SHA-256. The whole page is **[designed]**; there is no code yet.
+SHA-256. **Design approved on 16 Nov** (all six decisions variant A, with
+the conditions worked in below). Status marks are at the individual
+parts.
 
 Goal: on an installed system (QEMU today, a machine later) load a new
 version without writing a USB stick. The `update` command downloads a
@@ -11,7 +13,7 @@ signed version from the development PC (`cargo xtask serve-update`) into
 the inactive slot on the ESP; after a restart it is tried, and if it fails
 to start three times, the loader returns to the previous slot.
 
-> **Decisions in this design** (variants A/B/C, the recommendation is always A):
+> **Approved decisions** (variant A everywhere):
 > 1. [where the attempt counter lives](#attempt-counter-and-slot-state) - a file on the ESP in two copies,
 > 2. [who performs the update](#service-and-permissions) - a new service `updated`,
 > 3. [ESP access](#esp-access-diskguard) - a view of only our ESP the system booted from,
@@ -82,10 +84,18 @@ os/kernel.elf, os/initfs.img   stare rozlozeni (bez slotu): zavadec ho bere jako
   [Installation speed](installation.md#installation-speed)); two slots fit
   into 512 MiB. But the initfs grows (FFmpeg, SDL, C++): **above ~240 MiB
   per slot two slots do not fit.** `xtask serve-update` checks the size and
-  refuses. The fix comes with step 2 of the design (the system as a
-  dataset, only a small initfs on the ESP); until then possibly a bigger
-  ESP for new installations (1 GiB) - the coordinator decides when it
-  happens.
+  refuses. The ESP stays 512 MiB (the user's decision; 1 GiB is an open
+  question). The fix comes with step 2 of the design (the system as a
+  dataset, only a small initfs on the ESP).
+- **`updated` checks the space before downloading:** the free space on
+  the ESP after deleting the inactive slot must cover the sum of `size`
+  in the manifest (+ rounding to clusters). Otherwise it refuses with
+  "The update needs N MiB, the EFI partition has M MiB free (slot B). The
+  system did not change." and deletes nothing.
+- **`update status` warns** when a slot (kernel + initfs) takes more than
+  80 % of the space left for a slot on the ESP (half the ESP without the
+  loader and the state): "Slot A takes 85 % of the slot space; the next
+  bigger version may not fit."
 
 ## Manifest and signature
 
@@ -120,6 +130,11 @@ sha256 = "41ab..."
   message = `b"MagnumOpus aktualizace v1\0"` + the manifest bytes. The
   domain prefix prevents a signature from another use of the key from
   being usable here.
+- **Input from the network:** parsing the manifest and signature uses no
+  `unwrap` and no indexing over the data, has fixed limits (manifest at
+  most 16 KiB, a line at most 512 B, at most 8 files, an 8.3 file name,
+  `size` at most the ESP size) and a fuzz target `libs/updateproto/fuzz`
+  (cargo-fuzz, modeled on `libs/ssh/fuzz`) that checks no input crashes.
 - **Order of checks** (`updated`, a new library `libs/updateproto` with
   host tests): manifest size (at most 16 KiB) -> signature with the key
   named by `key` -> `format`, `system`, `arch` -> `version` > the highest
@@ -163,10 +178,16 @@ sha256 = "41ab..."
 
 | Variant | `version` number | Against |
 |---|---|---|
-| **A (recommended)** | build time in seconds (UTC) | depends on the PC clock; two PCs with different keys do not care, each has its own sequence |
+| **A (approved)** | build time in seconds (UTC) | depends on the PC clock; two PCs with different keys do not care, each has its own sequence |
 | B | commit count (`git rev-list --count`) | a build with uncommitted changes has the same number, every fix would need a commit |
 | C | a manual number in a file | gets forgotten |
 
+- ⚠️ **What the rollback protection (version = build time) protects:** a
+  rebuilt older commit gets a **higher** number. The protection therefore
+  only prevents replaying an old signed package (an attacker on the
+  network or on the server serves an older manifest), **not signing old
+  code** - whoever has the key signs anything. This applies to the
+  development mode; for a release the number becomes the release number.
 - **The highest known version** is kept in two places: in the slot state
   on the ESP (`min_version`) and in `/system/config/aktualizace.toml` (our
   FS, changed only by `updated`). The higher of them applies, so
@@ -186,7 +207,7 @@ same on x86_64 and aarch64.
 
 | Variant | Where | Against |
 |---|---|---|
-| **A (recommended)** | a file on the ESP in two copies (`os/stav0.cfg`, `os/stav1.cfg`) | writing via UEFI Simple File System; the loader already writes `boot.cfg` this way |
+| **A (approved)** | a file on the ESP in two copies (`os/stav0.cfg`, `os/stav1.cfg`) | writing via UEFI Simple File System; the loader already writes `boot.cfg` this way |
 | B | a UEFI variable (own vendor GUID) | an NVRAM write at every trial boot (wear, a full NVRAM can brick a board - hence today's `MIN_FREE` 16 KiB); the running system would need the UEFI runtime variable service, which the kernel lacks (and some aarch64 boards lack entirely) |
 | C | both | double logic, the benefit only against overwriting the ESP, which nothing stops without Secure Boot anyway |
 
@@ -205,9 +226,21 @@ crc = 0x1a2b3c4d          # CRC32 vseho pred timto radkem; doplneno mezerami na 
 
 - A write always goes **into the older copy** (lower `gen` or invalid)
   with `gen + 1`. An interrupted write damages only the copy being
-  written; the other is valid and one step older. The file length never
-  changes (512 B), so FAT does not change a cluster or the directory -
-  only the data of one sector changes.
+  written; the other is valid and one step older.
+- **The installer creates the state files in advance at full size**
+  (512 B, one cluster) and at run time they are **only overwritten in
+  place**: the loader and `updated` write into the already allocated
+  sector, never changing the length, the cluster or the directory entry.
+  A power loss during a write thus damages only the data of one copy,
+  never the FAT or the directory. The loader writes via UEFI `File::write`
+  at position 0 with the same length (the firmware changes only data; it
+  may update the modification date in the directory - so the test checks
+  that **the size and the first cluster** do not change after a write),
+  `updated` via a new `libs/fatw` function "overwrite file data in place"
+  (writes only the file's sectors, directory and FAT unchanged). Neither
+  the loader nor `updated` creates a missing state file (creating = a FAT
+  and directory write); without it the update is refused ("ESP without
+  slot state, reinstall").
 - No valid copy (both damaged, old layout) = the loader starts slot A, or
   the old layout `os/kernel.elf` (today's installations).
 
@@ -228,25 +261,36 @@ crc = 0x1a2b3c4d          # CRC32 vseho pred timto radkem; doplneno mezerami na 
 <figcaption>The loader decides only from the state on the ESP; it spends the attempt before handing control to the kernel.</figcaption>
 </figure>
 
-- The attempt is decremented and written **before** jumping to the
-  kernel: a kernel crash, a hang or a power-off in the middle of booting
-  counts as a failed boot.
+- **The attempt is decremented and written before jumping to the
+  kernel** (the loader first writes `tries - 1`, only then loads the
+  kernel and hands over control). A kernel crash, a hang or a power-off
+  in the middle of booting thus always counts as a spent attempt.
 - The loader tells the kernel in `BootInfo` (a new struct version, field
   `boot_slot`, `boot_flags::TRIAL`) which slot it started and whether it is
   a trial. Init logs it and `updated` confirms accordingly.
 - Option **R** in the loader window (next to L and D): start the other
   confirmed slot once, without changing the state (rescue without a stick).
-- ⚠️ **A hang without a restart** (the system freezes but does not crash)
-  does not spend an attempt until a person presses reset. We have no
-  watchdog yet; in QEMU the test forces the restart itself.
+- ⚠️ **A hang without a crash:** the attempt is already spent at boot,
+  but a hung system does not restart by itself (we have no watchdog yet).
+  The next attempt therefore happens when a person turns the machine off
+  or resets it. In QEMU the test forces the restart itself.
 
 ## Who confirms "the boot succeeded" and when
 
 | Variant | When | Against |
 |---|---|---|
-| **A (recommended)** | init, once the core services run (FS mounted, accountd, network, compositor or fallback console) and none of them crashed for 30 s | does not catch an error that shows only after sign-in |
+| **A (approved)** | init, once the core services run and none of them crashed for 30 s | does not catch an error that shows only after sign-in |
 | B | after the first user sign-in | a machine without sign-ins (server, SSH) would never confirm |
 | C | a fixed 60 s after the kernel starts | confirms even a system that just hangs without crashing |
+
+**Core services** by profile:
+
+- **with a GUI** (a normal computer): FS mounted, `accountd`, `netd`,
+  **`compd` and the sign-in screen** (the compositor reports it has drawn
+  it). A version where only the GUI crashes is not confirmed - the
+  fallback console after a `compd` crash **does not count**.
+- **server** (without a display or with `profil = "server"` in
+  `system.toml`): FS, `accountd`, `netd`; without `compd`.
 
 Init sends `updated` the event "boot healthy"; it writes `active = trial`,
 `trial = ""`, `min_version = the slot's version` and the same into
@@ -273,7 +317,7 @@ overwrites the file the system runs from, nor the loader.
 
 | Variant | Who | Against |
 |---|---|---|
-| **A (recommended)** | a new service `updated` | another process; but it gets only what it needs |
+| **A (approved)** | a new service `updated` | another process; but it gets only what it needs |
 | B | extend `installd` | `installd` holds raw channels of whole disks (writes to the GPT), which is far too much for an update; it runs only on the live USB |
 | C | init itself | init holds root rights; network and parsing data from the network do not belong in it |
 
@@ -307,7 +351,7 @@ The normal system cannot write to the ESP ([diskguard](disks.md#risk-and-foreign
 
 | Variant | How | Against |
 |---|---|---|
-| **A (recommended)** | a new view kind `Kind::BootEsp`: the disk driver offers a writable view **only of the partition with the ESP type, the name `MagnumOpus EFI` and the unique partition GUID the loader booted from** (the loader passes the GUID in `BootInfo`, it reads it from `LoadedImageDevicePath`, the HD node) | a new `BootInfo` field and a rule in `diskguard` (host tests) |
+| **A (approved)** | a new view kind `Kind::BootEsp`: the disk driver offers a writable view **only of the partition with the ESP type, the name `MagnumOpus EFI` and the unique partition GUID the loader booted from** (the loader passes the GUID in `BootInfo`, it reads it from `LoadedImageDevicePath`, the HD node) | a new `BootInfo` field and a rule in `diskguard` (host tests) |
 | B | reuse the installer's raw channel | the whole disk including the GPT; `installd` takes the raw channels, and only once |
 | C | mount the ESP as a FS via a FAT service | there is no writing FAT service yet; general ESP access for several processes is more than needed |
 
@@ -319,12 +363,16 @@ from. Only init gets the view and passes it only to `updated`.
 
 | Variant | How | Against |
 |---|---|---|
-| **A (recommended)** | the update changes only the kernel and initfs; the loader is outside the slots and a new loader comes with a reinstall (or a later separate step) | a loader change = reinstall; `min_loader` prevents an incompatible combination |
+| **A (approved)** | the update changes only the kernel and initfs; the loader is outside the slots and a new loader comes with a reinstall (or a later separate step) | a loader change = reinstall; `min_loader` prevents an incompatible combination |
 | B | two loaders and two `Boot####` entries (A/B for the loader too) | the firmware picks by `BootOrder`, an NVRAM write at every update, the fallback path `EFI/BOOT` holds only one file |
 | C | overwrite the loader in place | a power loss during the write = the machine does not boot; cannot be fixed without a stick |
 
 The loader is small and changes rarely; its bug is the only one A/B cannot
-fix. So the update does not change it at all.
+fix. So the update does not change it at all. **A loader fix is possible
+only by reinstalling or by hand** (overwrite `EFI/BOOT/BOOTX64.EFI` from a
+stick). Variant **B (two loaders and two `Boot####` entries) is the way
+once Secure Boot exists**: the signed loader will then be updated just
+like the slots and the firmware picks by `BootOrder`.
 
 ## Commands
 
@@ -435,8 +483,9 @@ The test needs a development key: xtask creates a temporary key in
 
 | Part | Status |
 |---|---|
-| this design | **[designed]**, waiting for approval |
-| manifest, signature, keys (`libs/updateproto`, `xtask update-key`) | **[designed]** |
+| this design | approved on 16 Nov |
+| manifest, signature, keys, slot state and the loader's decision (`libs/updateproto`) | **[implemented]**, host tests (`cargo test -p updateproto`), fuzz targets `libs/updateproto/fuzz` |
+| `xtask update-key` | **[designed]** |
 | slots and state on the ESP, loader (`BootInfo` `boot_slot`, `TRIAL`, ESP GUID) | **[designed]** |
 | `updated`, `BootEsp` view in diskguard, the `SYSTEM_UPDATE` action | **[designed]** |
 | `cargo xtask serve-update`, the `update` command | **[designed]** |

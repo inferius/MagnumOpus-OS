@@ -1,9 +1,10 @@
 # Aktualizace systému přes síť (A/B, podepsané)
 
-Návrh ke schválení (etapa Pevný základ, bod 3). Navazuje na rozhodnutí
-uživatele z 9. 11. ([Systém a aktualizace](navrh-fs-v3.md#systém-a-aktualizace-odsouhlaseno-2026-11-09),
-krok 1) se změnou z 16. 11.: **podpis hned**, ne jen SHA-256. Celá stránka
-je **[navrženo]**; kód zatím není.
+Etapa Pevný základ, bod 3. Navazuje na rozhodnutí uživatele z 9. 11.
+([Systém a aktualizace](navrh-fs-v3.md#systém-a-aktualizace-odsouhlaseno-2026-11-09),
+krok 1) se změnou z 16. 11.: **podpis hned**, ne jen SHA-256. **Návrh
+schválen 16. 11.** (všech šest rozhodnutí varianta A, s podmínkami
+zapracovanými níže). Značky stavu jsou u jednotlivých částí.
 
 Cíl: na nainstalovaném systému (dnes v QEMU, později na stroji) nahrát
 novou verzi bez psaní flashky. Příkaz `update` stáhne podepsanou verzi
@@ -11,7 +12,7 @@ z vývojového PC (`cargo xtask serve-update`) do neaktivního slotu na ESP,
 po restartu se zkusí a když třikrát nenastartuje, zavaděč se vrátí na
 předchozí slot.
 
-> **Rozhodnutí v tomto návrhu** (varianty A/B/C, doporučení vždy A):
+> **Schválená rozhodnutí** (všude varianta A):
 > 1. [kde je počítadlo pokusů](#počítadlo-pokusů-a-stav-slotů) - soubor na ESP ve dvou kopiích,
 > 2. [kdo aktualizaci provádí](#služba-a-oprávnění) - nová služba `updated`,
 > 3. [přístup na ESP](#přístup-na-esp-diskguard) - pohled jen na naši ESP, ze které se startovalo,
@@ -77,9 +78,18 @@ os/kernel.elf, os/initfs.img   stare rozlozeni (bez slotu): zavadec ho bere jako
   (debug, [Rychlost instalace](instalace.md#rychlost-instalace)); dva
   sloty se do 512 MiB vejdou. Initfs ale roste (FFmpeg, SDL, C++): **nad
   ~240 MiB na slot se dva sloty nevejdou.** `xtask serve-update` velikost
-  zkontroluje a odmítne. Řešení přijde s krokem 2 návrhu (systém jako
-  dataset, na ESP jen malý initfs); do té doby případně větší ESP pro
-  nové instalace (1 GiB) - rozhodne koordinátor, až to nastane.
+  zkontroluje a odmítne. ESP zůstává 512 MiB (rozhodnutí uživatele;
+  1 GiB je otevřená otázka). Řešení přijde s krokem 2 návrhu (systém
+  jako dataset, na ESP jen malý initfs).
+- **`updated` ověří místo před stažením:** volné místo na ESP po
+  smazání neaktivního slotu musí pokrýt součet `size` z manifestu
+  (+ zaokrouhlení na clustery). Jinak odmítne hláškou „Aktualizace
+  potřebuje N MiB, na oddílu EFI je volných M MiB (slot B). Systém se
+  nezměnil.“ a nic nesmaže.
+- **`update status` varuje**, když slot (jádro + initfs) zabírá víc než
+  80 % místa, které na ESP pro slot zbývá (polovina ESP bez zavaděče
+  a stavu): „Slot A zabírá 85 % místa pro slot; další větší verze se
+  nemusí vejít.“
 
 ## Manifest a podpis
 
@@ -113,6 +123,11 @@ sha256 = "41ab..."
   v `libs/tls`, `libs/ssh`, `libs/accountproto`). Podepsaná zpráva =
   `b"MagnumOpus aktualizace v1\0"` + bajty manifestu. Doménový prefix
   brání tomu, aby se podpis z jiného použití klíče dal použít tady.
+- **Vstup ze sítě:** rozbor manifestu a podpisu nepoužívá `unwrap` ani
+  indexaci nad daty, má pevné limity (manifest nejvýš 16 KiB, řádek
+  nejvýš 512 B, nejvýš 8 souborů, jméno souboru 8.3, `size` nejvýš
+  velikost ESP) a fuzz cíl `libs/updateproto/fuzz` (cargo-fuzz, vzor
+  `libs/ssh/fuzz`), který hlídá, že žádný vstup nespadne.
 - **Pořadí kontrol** (`updated`, nová knihovna `libs/updateproto` s host
   testy): velikost manifestu (nejvýš 16 KiB) -> podpis klíčem podle `key`
   -> `format`, `system`, `arch` -> `version` > nejvyšší známá ->
@@ -153,10 +168,16 @@ sha256 = "41ab..."
 
 | Varianta | Číslo `version` | Proti |
 |---|---|---|
-| **A (doporučeno)** | čas sestavení v sekundách (UTC) | závisí na hodinách PC; dvě PC s různými klíči to neřeší, ale každé má vlastní řadu |
+| **A (schváleno)** | čas sestavení v sekundách (UTC) | závisí na hodinách PC; dvě PC s různými klíči to neřeší, ale každé má vlastní řadu |
 | B | počet commitů (`git rev-list --count`) | sestavení s neuloženými změnami má stejné číslo, každá oprava by vyžadovala commit |
 | C | ruční číslo v souboru | zapomene se zvýšit |
 
+- ⚠️ **Co ochrana proti návratu (verze = čas sestavení) chrání:**
+  znovu sestavený starší commit dostane **vyšší** číslo. Ochrana tedy
+  brání jen přehrání starého podepsaného balíčku (útočník v síti nebo
+  na serveru podá starší manifest), **ne podpisu starého kódu** - kdo
+  má klíč, podepíše cokoli. Platí pro vývojový režim; pro vydání se
+  číslo změní na číslo vydání.
 - **Nejvyšší známá verze** se drží na dvou místech: ve stavu slotů na ESP
   (`min_version`) a v `/system/config/aktualizace.toml` (náš FS, mění jen
   `updated`). Platí vyšší z nich, takže přepsání jednoho místa
@@ -176,7 +197,7 @@ i aarch64.
 
 | Varianta | Kde | Proti |
 |---|---|---|
-| **A (doporučeno)** | soubor na ESP ve dvou kopiích (`os/stav0.cfg`, `os/stav1.cfg`) | zápis přes UEFI Simple File System; zavaděč už takto zapisuje `boot.cfg` |
+| **A (schváleno)** | soubor na ESP ve dvou kopiích (`os/stav0.cfg`, `os/stav1.cfg`) | zápis přes UEFI Simple File System; zavaděč už takto zapisuje `boot.cfg` |
 | B | proměnná UEFI (vlastní GUID výrobce) | zápis do NVRAM při každém zkušebním startu (opotřebení, plná NVRAM umí desku zablokovat - proto dnes `MIN_FREE` 16 KiB); běžící systém by potřeboval službu runtime proměnných UEFI, kterou jádro nemá (a na aarch64 ji část desek nemá vůbec) |
 | C | obojí | dvojí logika, výhoda jen proti přepsání ESP, což bez Secure Bootu stejně nic nezastaví |
 
@@ -194,8 +215,20 @@ crc = 0x1a2b3c4d          # CRC32 vseho pred timto radkem; doplneno mezerami na 
 
 - Zápis vždy **do starší kopie** (nižší `gen` nebo neplatná) s `gen + 1`.
   Přerušený zápis poškodí jen kopii, která se právě píše; druhá je platná
-  a starší o jeden krok. Délka souboru se nemění (512 B), takže FAT
-  nemusí měnit cluster ani adresář - mění se jen data jednoho sektoru.
+  a starší o jeden krok.
+- **Soubory stavu vytváří instalátor předem v plné velikosti** (512 B,
+  jeden cluster) a za běhu se **jen přepisují na místě**: zavaděč i
+  `updated` zapisují do už přiděleného sektoru, nikdy nemění délku,
+  cluster ani položku adresáře. Výpadek při zápisu tak poškodí jen data
+  jedné kopie, nikdy FAT ani adresář. Zavaděč zapisuje přes UEFI
+  `File::write` na pozici 0 se stejnou délkou (firmware mění jen data;
+  datum změny v adresáři může firmware aktualizovat - proto test
+  hlídá, že **velikost a první cluster** se po zápisu nemění),
+  `updated` přes `libs/fatw` nová funkce „přepsat data souboru na
+  místě“ (zápis jen do sektorů souboru, adresář a FAT beze změny).
+  Chybějící soubor stavu zavaděč ani `updated` nevytvoří (vytvoření =
+  zápis FAT a adresáře); bez něj se aktualizace odmítne („ESP bez stavu
+  slotů, přeinstalujte“).
 - Žádná platná kopie (oba poškozené, staré rozložení) = zavaděč spustí
   slot A, nebo staré rozložení `os/kernel.elf` (dnešní instalace).
 
@@ -216,24 +249,36 @@ crc = 0x1a2b3c4d          # CRC32 vseho pred timto radkem; doplneno mezerami na 
 <figcaption>Zavaděč rozhoduje jen podle stavu na ESP; pokus spotřebuje dřív, než předá řízení jádru.</figcaption>
 </figure>
 
-- Pokus se odečte a zapíše **před** skokem do jádra: pád jádra, zaseknutí
-  i vypnutí uprostřed startu se tak počítá jako neúspěšný start.
+- **Pokus se odečte a zapíše před skokem do jádra** (zavaděč nejdřív
+  zapíše `tries - 1`, teprve pak načte jádro a předá řízení). Pád jádra,
+  zaseknutí i vypnutí uprostřed startu se tak vždy počítá jako
+  spotřebovaný pokus.
 - Zavaděč předá jádru v `BootInfo` (nová verze struktury, pole
   `boot_slot`, `boot_flags::TRIAL`), který slot spustil a jestli je
   zkušební. Init to zaloguje a `updated` podle toho potvrzuje.
 - Volba **R** v okně zavaděče (vedle L a D): ručně spustit druhý
   potvrzený slot jednou, bez změny stavu (záchrana bez flashky).
-- ⚠️ **Zaseknutí bez restartu** (systém visí, ale nespadne) pokus
-  nespotřebuje, dokud člověk nestiskne reset. Hlídací časovač (watchdog)
-  zatím nemáme; v QEMU test vynutí restart sám.
+- ⚠️ **Zaseknutí bez pádu:** pokus je spotřebovaný už při startu, ale
+  zaseknutý systém sám nerestartuje (hlídací časovač, watchdog, zatím
+  nemáme). Další pokus tedy proběhne, až člověk stroj vypne nebo
+  resetuje. V QEMU test restart vynutí sám.
 
 ## Kdo a kdy potvrdí „start se povedl“
 
 | Varianta | Kdy | Proti |
 |---|---|---|
-| **A (doporučeno)** | init, až běží základní služby (FS připojený, accountd, síť, kompozitor nebo záložní konzole) a 30 s žádná z nich nespadla | nezachytí chybu, která se projeví až po přihlášení |
+| **A (schváleno)** | init, až běží základní služby a 30 s žádná z nich nespadla | nezachytí chybu, která se projeví až po přihlášení |
 | B | po prvním přihlášení uživatele | stroj bez přihlášení (server, SSH) by nikdy nepotvrdil |
 | C | pevně 60 s po startu jádra | potvrdí i systém, který jen visí bez pádu |
+
+**Základní služby** podle profilu:
+
+- **s GUI** (běžný počítač): FS připojený, `accountd`, `netd`, **`compd`
+  a přihlašovací obrazovka** (kompozitor ohlásí, že ji vykreslil). Verze,
+  ve které padá jen GUI, se nepotvrdí - záložní konzole po pádu `compd`
+  se **nepočítá**.
+- **server** (bez displeje nebo s `profil = "server"` v `system.toml`):
+  FS, `accountd`, `netd`; bez `compd`.
 
 Init pošle `updated` událost „start zdravý“; ten zapíše `active = trial`,
 `trial = ""`, `min_version = verze slotu` a totéž do
@@ -260,7 +305,7 @@ ze kterého běží systém, ani zavaděč.
 
 | Varianta | Kdo | Proti |
 |---|---|---|
-| **A (doporučeno)** | nová služba `updated` | další proces; ale dostane jen to, co potřebuje |
+| **A (schváleno)** | nová služba `updated` | další proces; ale dostane jen to, co potřebuje |
 | B | rozšířit `installd` | `installd` drží raw kanály celých disků (zápis do GPT), to je pro aktualizaci zbytečně moc; běží jen na živém USB |
 | C | init sám | init drží kořenová práva; síť a parsování dat ze sítě do něj nepatří |
 
@@ -292,7 +337,7 @@ Zápis na ESP běžný systém nemá ([diskguard](disky.md#riziko-a-ochrana-ciz�
 
 | Varianta | Jak | Proti |
 |---|---|---|
-| **A (doporučeno)** | nový druh pohledu `Kind::BootEsp`: ovladač disku nabídne zapisovatelný pohled **jen na oddíl s typem ESP, jménem `MagnumOpus EFI` a jedinečným GUID oddílu, ze kterého zavaděč startoval** (GUID předá zavaděč v `BootInfo`, zjistí ho z `LoadedImageDevicePath`, uzel HD) | nová položka `BootInfo` a pravidlo v `diskguard` (host testy) |
+| **A (schváleno)** | nový druh pohledu `Kind::BootEsp`: ovladač disku nabídne zapisovatelný pohled **jen na oddíl s typem ESP, jménem `MagnumOpus EFI` a jedinečným GUID oddílu, ze kterého zavaděč startoval** (GUID předá zavaděč v `BootInfo`, zjistí ho z `LoadedImageDevicePath`, uzel HD) | nová položka `BootInfo` a pravidlo v `diskguard` (host testy) |
 | B | znovu použít raw kanál instalátoru | celý disk včetně GPT; raw kanály si bere `installd` a jen jednou |
 | C | ESP připojit jako FS přes službu FAT | služba FAT pro zápis zatím není; obecný přístup k ESP pro víc procesů je víc, než je potřeba |
 
@@ -304,12 +349,16 @@ jen init a předá ho jen `updated`.
 
 | Varianta | Jak | Proti |
 |---|---|---|
-| **A (doporučeno)** | aktualizace mění jen jádro a initfs; zavaděč je mimo sloty a nový zavaděč přinese přeinstalace (nebo pozdější samostatný krok) | změna zavaděče = přeinstalace; `min_loader` brání nekompatibilní kombinaci |
+| **A (schváleno)** | aktualizace mění jen jádro a initfs; zavaděč je mimo sloty a nový zavaděč přinese přeinstalace (nebo pozdější samostatný krok) | změna zavaděče = přeinstalace; `min_loader` brání nekompatibilní kombinaci |
 | B | dva zavaděče a dvě položky `Boot####` (A/B i pro zavaděč) | firmware vybírá podle `BootOrder`, zápis NVRAM při každé aktualizaci, záložní cesta `EFI/BOOT` umí jen jeden soubor |
 | C | přepsat zavaděč na místě | výpadek proudu při zápisu = stroj nenastartuje; bez flashky nejde opravit |
 
 Zavaděč je malý a mění se zřídka; jeho chyba je jediná, kterou A/B
-neopraví. Proto ho aktualizace nemění vůbec.
+neopraví. Proto ho aktualizace nemění vůbec. **Oprava zavaděče jde jen
+přeinstalací nebo ručně** (přepsat `EFI/BOOT/BOOTX64.EFI` z flashky).
+Varianta **B (dva zavaděče a dvě položky `Boot####`) je cesta, až bude
+Secure Boot**: podepsaný zavaděč se pak bude aktualizovat stejně jako
+sloty a firmware vybere podle `BootOrder`.
 
 ## Příkazy
 
@@ -414,8 +463,9 @@ v `target/` (testovací klíč se nikdy nepoužije pro jiné obrazy).
 
 | Část | Stav |
 |---|---|
-| tento návrh | **[navrženo]**, čeká na schválení |
-| manifest, podpis, klíče (`libs/updateproto`, `xtask update-key`) | **[navrženo]** |
+| tento návrh | schválen 16. 11. |
+| manifest, podpis, klíče, stav slotů a rozhodnutí zavaděče (`libs/updateproto`) | **[implementováno]**, testy na hostiteli (`cargo test -p updateproto`), fuzz cíle `libs/updateproto/fuzz` |
+| `xtask update-key` | **[navrženo]** |
 | sloty a stav na ESP, zavaděč (`BootInfo` `boot_slot`, `TRIAL`, ESP GUID) | **[navrženo]** |
 | `updated`, pohled `BootEsp` v diskguard, úkon `SYSTEM_UPDATE` | **[navrženo]** |
 | `cargo xtask serve-update`, příkaz `update` | **[navrženo]** |
