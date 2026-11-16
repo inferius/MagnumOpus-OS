@@ -22,7 +22,6 @@ mod download;
 mod notify;
 mod removable;
 pub(crate) mod restore;
-mod ipc;
 mod fences;
 mod jobs;
 mod state;
@@ -117,7 +116,7 @@ enum Where {
 const SUITES: &[(&str, Where)] = &[
     ("zaklad", Where::Systest),
     ("pamet", Where::Systest),
-    ("ipc", Where::Init(ipc::TESTS)),
+    ("ipc", Where::Systest),
     ("udalosti a nahoda", Where::Init(events::TESTS)),
     ("ploty", Where::Init(fences::TESTS)),
     ("dma", Where::Init(dma::TESTS)),

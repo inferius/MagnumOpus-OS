@@ -3,6 +3,7 @@
 //! vic modulu (pamet).
 
 mod basic;
+mod ipc;
 mod memory;
 mod memory_cow;
 mod memory_lazy;
@@ -26,6 +27,7 @@ const SUITES: &[(&str, &[Test])] = &[
     ("pamet", memory_seal::TESTS),
     ("pamet", memory_cow::TESTS),
     ("pamet", memory_wx::TESTS),
+    ("ipc", ipc::TESTS),
 ];
 
 /// Pusti vsechny testy sady `suite`; `None` = systest ji nema.
