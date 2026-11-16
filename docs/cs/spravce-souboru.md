@@ -135,7 +135,7 @@ reveal = false                # soubor bez aplikace ukáže (správce)
 
 Aplikace z disku ([Aplikace](aplikace.md)) může soubor otevírat jako
 argument programu (`[[run]]`, např. Wine pro `.exe`, `.msi`, `.bat`)
-**[ověřeno v QEMU]** x86_64 (sada `wine`, test `otevreni .exe`):
+**[ověřeno v QEMU]** x86_64 i aarch64 (sada `gui`: aplikace z disku a `.sonda`; sada `wine`: `.exe`):
 
 ```toml
 [[run]]

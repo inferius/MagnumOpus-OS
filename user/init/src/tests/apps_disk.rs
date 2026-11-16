@@ -7,6 +7,8 @@
 //!   vlastnika (uzivatel 1000), `app.id` jine nez jmeno adresare, program
 //!   mimo adresar (`..`),
 //! - launchd najde aplikaci podle id i podle prikazu (`Source::App`),
+//! - asociace `[[run]]` (`.sonda`) da argumenty s cestou a pracovni
+//!   adresar slozky souboru,
 //! - spusteni pres `appdisk::launch_with`: okno s identitou z manifestu
 //!   (gui-probe `okno` skonci 0, kdyz okno dostane `CONFIGURE`),
 //! - seznam pro spoustec obsahuje aplikaci z disku.
@@ -53,7 +55,7 @@ fn put(fs: &FsClient, p: &str, data: &[u8]) -> Result<(), String> {
 
 fn manifest(id: &str, program: &str) -> String {
     format!(
-        "[app]\nid = \"{id}\"\nname = \"Sonda z disku\"\nprogram = \"{program}\"\nargs = [\"okno\"]\n\n[limits]\nmemory = \"32M\"\n\n[[command]]\nname = \"diskprobe\"\n"
+        "[app]\nid = \"{id}\"\nname = \"Sonda z disku\"\nprogram = \"{program}\"\nargs = [\"okno\"]\n\n[limits]\nmemory = \"32M\"\n\n[[command]]\nname = \"diskprobe\"\n\n[[run]]\nextensions = [\"sonda\"]\nargs = [\"okno\", \"{{path}}\"]\n"
     )
 }
 
@@ -134,7 +136,10 @@ fn run(s: &Startup, fs: &FsClient) -> TestResult {
             uid: 0,
             home: None,
         };
-        let p = appdisk::launch_with(&mut sup, APP, None, None, ctx).map_err(|e| fail("spusteni z disku", e))?;
+        // Jako dvojklik na soubor `.sonda`: asociace [[run]] aplikace z disku.
+        let (app, args, cwd, _) = crate::open::run_target("/dokumenty/mereni.sonda").ok_or("pro .sonda neni asociace [[run]]")?;
+        check!(app == APP && args == ["okno", "/dokumenty/mereni.sonda"] && cwd == "/dokumenty", format!("asociace .sonda: {app} {args:?} v {cwd}"));
+        let p = appdisk::launch_with(&mut sup, &app, Some(args), Some(cwd), ctx).map_err(|e| fail("spusteni z disku", e))?;
         let end = time::deadline_after(Duration::from_secs(60));
         loop {
             match p.wait_exit(Some(time::deadline_after(Duration::from_millis(2)))) {

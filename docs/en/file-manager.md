@@ -141,8 +141,8 @@ reveal = false                # shows a file no app opens (the file manager)
 
 An application from disk ([Applications](applications.md)) can open a
 file as a program argument (`[[run]]`, e.g. Wine for `.exe`, `.msi`,
-`.bat`) **[verified in QEMU]** x86_64 (suite `wine`, test `otevreni
-.exe`):
+`.bat`) **[verified in QEMU]** x86_64 and aarch64 (suite `gui`: an application
+from disk and `.sonda`; suite `wine`: `.exe`):
 
 ```toml
 [[run]]
