@@ -1,0 +1,24 @@
+# Fuzz cile pro cargo-fuzz (libFuzzer; Linux nebo WSL), jednotne pres
+#   cargo xtask fuzz fs-mount [--time 600]   (seznam: cargo xtask fuzz --list)
+# Samostatny workspace (neni v hlavnim). Disk s nasim FS z ciziho pocitace
+# (pripojeny za behu) je cizi vstup: zadny obsah nesmi shodit fsd.
+[package]
+name = "fs-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+fs = { path = "..", features = ["std"] }
+
+[[bin]]
+name = "mount"
+path = "fuzz_targets/mount.rs"
+test = false
+doc = false
+
+[workspace]

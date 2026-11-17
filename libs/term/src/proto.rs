@@ -38,7 +38,8 @@ pub enum Item {
 /// Terminal -> sluzba.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ClientMsg {
-    Hello { version: u32, cols: u16, rows: u16 },
+    /// `flags` = schopnosti okna ([`hello`]); starsi okno je neposila.
+    Hello { version: u32, cols: u16, rows: u16, flags: u8 },
     /// Pripojit k relaci (`0` = nova).
     Attach { session: u64 },
     /// Odpojit (zavreni okna); relace bezi dal.
@@ -69,6 +70,23 @@ pub enum ClientMsg {
     /// nejnovejsich. Jen pro okno, ktere starsi bloky vlozi pred novejsi
     /// podle cisla bloku; `Attach` prehraje vse v poradi pred `Attached`.
     AttachRecent { session: u64 },
+    /// Nova velikost okna (bunky): program v surovem terminalu ji dostane
+    /// (`ttyproto`, `SIGWINCH`).
+    Resize { session: u64, cols: u16, rows: u16 },
+    /// Klavesa pro program v surovem terminalu (relace ji zakoduje podle
+    /// rezimu programu, `emu::input`).
+    Key { session: u64, key: crate::ui::Key },
+    Mouse { session: u64, ev: crate::emu::input::MouseEv },
+    Paste { session: u64, text: String },
+    /// Hotove bajty vstupu (okno VT pres SSH: klient je uz zakodoval).
+    RawInput { session: u64, data: Vec<u8> },
+}
+
+/// Schopnosti okna v `Hello`.
+pub mod hello {
+    /// Okno je samo terminal VT (SSH, seriova linka): surovy terminal mu
+    /// relace posila bajty programu primo (`VtRaw`), ne bunky.
+    pub const VT_RAW: u8 = 1;
 }
 
 /// Sluzba -> terminal.
@@ -104,6 +122,17 @@ pub enum ServerMsg {
     Tasks { tasks: Vec<taskproto::Task> },
     /// Aktualni adresar relace (po kazdem bloku: `cd` ho meni).
     Cwd { session: u64, cwd: String },
+    /// Blok prechazi na celoobrazovkovy surovy terminal (program vypnul
+    /// kanonicky rezim nebo zapnul alternativni obrazovku).
+    VtStart { session: u64, block: u64, cols: u16, rows: u16 },
+    /// Zmenene useky obrazovky, kurzor, viditelnost kurzoru a jestli
+    /// program chce mys.
+    VtCells { session: u64, block: u64, spans: Vec<crate::emu::Span>, cursor: (u16, u16), cursor_visible: bool, mouse: bool },
+    /// Bajty programu beze zmeny (okno s `hello::VT_RAW`).
+    VtRaw { session: u64, block: u64, data: Vec<u8> },
+    /// Konec suroveho terminalu (program skoncil nebo se vratil do
+    /// kanonickeho rezimu).
+    VtEnd { session: u64, block: u64 },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -175,6 +204,10 @@ impl<'a> R<'a> {
     pub(crate) fn str(&mut self) -> Result<String, DecodeError> {
         String::from_utf8(self.bytes()?).map_err(|_| DecodeError)
     }
+    pub(crate) fn is_empty(&self) -> bool {
+        self.i >= self.b.len()
+    }
+
     pub(crate) fn done(&self) -> Result<(), DecodeError> {
         if self.i == self.b.len() { Ok(()) } else { Err(DecodeError) }
     }
@@ -447,11 +480,12 @@ impl ClientMsg {
     pub fn encode(&self) -> Vec<u8> {
         let mut w = W::default();
         match self {
-            ClientMsg::Hello { version, cols, rows } => {
+            ClientMsg::Hello { version, cols, rows, flags } => {
                 w.u8(1);
                 w.u32(*version);
                 w.u16(*cols);
                 w.u16(*rows);
+                w.u8(*flags);
             }
             ClientMsg::Attach { session } => {
                 w.u8(2);
@@ -520,6 +554,32 @@ impl ClientMsg {
                 w.u8(15);
                 w.u64(*session);
             }
+            ClientMsg::Resize { session, cols, rows } => {
+                w.u8(16);
+                w.u64(*session);
+                w.u16(*cols);
+                w.u16(*rows);
+            }
+            ClientMsg::Key { session, key } => {
+                w.u8(17);
+                w.u64(*session);
+                crate::vtwire::put_key(&mut w, key);
+            }
+            ClientMsg::Mouse { session, ev } => {
+                w.u8(18);
+                w.u64(*session);
+                crate::vtwire::put_mouse(&mut w, ev);
+            }
+            ClientMsg::Paste { session, text } => {
+                w.u8(19);
+                w.u64(*session);
+                w.str(text);
+            }
+            ClientMsg::RawInput { session, data } => {
+                w.u8(20);
+                w.u64(*session);
+                w.bytes(data);
+            }
         }
         w.0
     }
@@ -527,7 +587,11 @@ impl ClientMsg {
     pub fn decode(b: &[u8]) -> Result<Self, DecodeError> {
         let mut r = R::new(b);
         let m = match r.u8()? {
-            1 => ClientMsg::Hello { version: r.u32()?, cols: r.u16()?, rows: r.u16()? },
+            1 => {
+                let (version, cols, rows) = (r.u32()?, r.u16()?, r.u16()?);
+                let flags = if r.is_empty() { 0 } else { r.u8()? };
+                ClientMsg::Hello { version, cols, rows, flags }
+            }
             2 => ClientMsg::Attach { session: r.u64()? },
             3 => ClientMsg::Detach { session: r.u64()? },
             4 => ClientMsg::Run { session: r.u64()?, line: r.str()? },
@@ -542,6 +606,11 @@ impl ClientMsg {
             13 => ClientMsg::Background { session: r.u64()? },
             14 => ClientMsg::Text { prompt: r.u64()?, text: r.str()? },
             15 => ClientMsg::AttachRecent { session: r.u64()? },
+            16 => ClientMsg::Resize { session: r.u64()?, cols: r.u16()?, rows: r.u16()? },
+            17 => ClientMsg::Key { session: r.u64()?, key: crate::vtwire::get_key(&mut r)? },
+            18 => ClientMsg::Mouse { session: r.u64()?, ev: crate::vtwire::get_mouse(&mut r)? },
+            19 => ClientMsg::Paste { session: r.u64()?, text: r.str()? },
+            20 => ClientMsg::RawInput { session: r.u64()?, data: r.bytes()? },
             _ => return Err(DecodeError),
         };
         r.done()?;
@@ -642,6 +711,34 @@ impl ServerMsg {
                 w.u64(*session);
                 w.str(cwd);
             }
+            ServerMsg::VtStart { session, block, cols, rows } => {
+                w.u8(16);
+                w.u64(*session);
+                w.u64(*block);
+                w.u16(*cols);
+                w.u16(*rows);
+            }
+            ServerMsg::VtCells { session, block, spans, cursor, cursor_visible, mouse } => {
+                w.u8(17);
+                w.u64(*session);
+                w.u64(*block);
+                crate::vtwire::put_spans(&mut w, spans);
+                w.u16(cursor.0);
+                w.u16(cursor.1);
+                w.u8(*cursor_visible as u8);
+                w.u8(*mouse as u8);
+            }
+            ServerMsg::VtRaw { session, block, data } => {
+                w.u8(18);
+                w.u64(*session);
+                w.u64(*block);
+                w.bytes(data);
+            }
+            ServerMsg::VtEnd { session, block } => {
+                w.u8(19);
+                w.u64(*session);
+                w.u64(*block);
+            }
             ServerMsg::Tasks { tasks } => {
                 w.u8(13);
                 let snap = taskproto::Reply::Snapshot { req: 0, seq: 0, tasks: tasks.clone(), last: true };
@@ -691,6 +788,17 @@ impl ServerMsg {
                 ServerMsg::Prompt { prompt, question, detail, choices, label: r.str()? }
             }
             14 => ServerMsg::Cwd { session: r.u64()?, cwd: r.str()? },
+            16 => ServerMsg::VtStart { session: r.u64()?, block: r.u64()?, cols: r.u16()?, rows: r.u16()? },
+            17 => ServerMsg::VtCells {
+                session: r.u64()?,
+                block: r.u64()?,
+                spans: crate::vtwire::get_spans(&mut r)?,
+                cursor: (r.u16()?, r.u16()?),
+                cursor_visible: r.u8()? != 0,
+                mouse: r.u8()? != 0,
+            },
+            18 => ServerMsg::VtRaw { session: r.u64()?, block: r.u64()?, data: r.bytes()? },
+            19 => ServerMsg::VtEnd { session: r.u64()?, block: r.u64()? },
             15 => ServerMsg::Ask { prompt: r.u64()?, question: r.str()?, secret: r.u8()? != 0, default: r.str()?, label: r.str()? },
             13 => match taskproto::Reply::decode(&r.bytes()?) {
                 Ok(taskproto::Reply::Snapshot { tasks, .. }) => ServerMsg::Tasks { tasks },

@@ -1,0 +1,10 @@
+# Test suroveho terminalu z manifestu (user/init/src/tests/vt.rs): blok
+# se prepne na surovy terminal hned, i kdyz program zustane v kanonickem
+# rezimu.
+[app]
+id = "org.magnumopus.std-exec-vt"
+name = "Test suroveho terminalu"
+terminal = "vt"
+
+[limits]
+memory = "32M"

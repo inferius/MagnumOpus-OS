@@ -523,6 +523,33 @@ fn output_scrolls_up_and_typing_returns_down() {
     assert_eq!(a.scroll, 0, "psani vraci dolu");
 }
 
+/// Snimek dole kresli jen konec historie (rychly vypis), posun nahoru
+/// presto dojde az k nejstarsim radkum.
+#[test]
+fn bottom_frame_is_short_but_scroll_reaches_history() {
+    let mut a = App::new(crate::theme::Theme::dark(), 60, 12);
+    a.on_msg(ServerMsg::Attached { session: 7, cwd: "/".into(), blocks: 0 });
+    a.on_msg(ServerMsg::BlockStart { session: 7, block: 1, line: "seq".into() });
+    for i in 0..3000 {
+        a.on_msg(ServerMsg::Item { session: 7, block: 1, item: Item::Note(alloc::format!("radek {i}")) });
+    }
+    assert!(a.frame().contains("radek 2999"));
+    // Kolecko daleko nahoru: prvni snimek po posunu uz pocita celou
+    // historii (nejvys SCROLL_MAX radku).
+    a.key(Key::Wheel(400));
+    let up = a.frame();
+    assert!(!up.contains("radek 2999"), "{up}");
+    // Az na vrchol historie (SCROLL_MAX radku od konce).
+    a.key(Key::Wheel(5000));
+    a.frame();
+    a.key(Key::Wheel(5000));
+    let top = a.frame();
+    assert!(top.contains("radek 995"), "vrchol historie: {top}");
+    a.key(Key::Wheel(-10_000));
+    assert_eq!(a.scroll, 0);
+    assert!(a.frame().contains("radek 2999"));
+}
+
 /// Konce radku: `\r\n` jako `\n`, `\r` na konci se nezobrazi, `\r` uvnitr
 /// vrati na zacatek radku (prepis); samostatny text si radky necha.
 #[test]

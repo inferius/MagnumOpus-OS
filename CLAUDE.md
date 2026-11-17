@@ -33,7 +33,7 @@ Vrstvy: aplikace -> libos -> služby (userspace) -> jádro -> `arch`. Přehled a
 - Veřejné API (abi, libos, protokoly) je hotové až s ověřeným chováním na x86_64 **i** aarch64. Rozhraní se nesmí jen "hodit" na x86.
 - Kód pod GPL smí být převzat jen do složky `gpl/` (GPL-2.0-only) a jen jako samostatný proces ovladače mluvící přes veřejný protokol; nikdy do jádra, `libs/`, služeb ani aplikací (`gpl/README.md`).
 - Aplikace nikdy nedostane capability k ovladači (registry, DMA); mluví se službou (`docs/cs/rozhrani-zarizeni.md`).
-- Dokumentace cs+en, se SVG diagramy a značkami stavu **[navrženo]** / **[implementováno]** / **[ověřeno v QEMU]** / **[ověřeno na HW]** (pravidla: `docs/cs/dokumentace.md`). Změníš kód -> změň značku ve stejném commitu.
+- Dokumentace se píše **česky** (`docs/cs/` je zdroj pravdy); angličtina v `docs/en/` se generuje až při vydání a mezi vydáními může být starší (rozhodnutí 2026-11-16, `docs/cs/dokumentace.md`, kapitola Jazyky). Nové stránky stačí česky. Se SVG diagramy a značkami stavu **[navrženo]** / **[implementováno]** / **[ověřeno v QEMU]** / **[ověřeno na HW]** (pravidla: `docs/cs/dokumentace.md`). Změníš kód -> změň značku ve stejném commitu.
 - Rozumné rozhodnutí = správné, ne nejjednodušší; kompatibilita se starými verzemi FS není priorita. Drahé úspory místa (komprese) jsou ve výchozím stavu vypnuté.
 - Testy cílené: host testy dotčeného crate + `cargo xtask test --only <sada>`, jedna architektura. **Plnou sadu a obě architektury pouští koordinátor** při dávce slučování.
 - Commity končí řádkem `Co-Authored-By: <model> <noreply@anthropic.com>` (aktuální model dané relace). Do `main` neslučuj, pracuj ve své větvi.
@@ -59,7 +59,7 @@ Log sériové linky testu: `target/serial-test-<arch>-<pid>.log`. Běžící `ca
 
 ## Dokumentace
 
-- `docs/README.md` - tabulka všech stránek (cs i en). Čeština `docs/cs/*.md`, angličtina `docs/en/*.md` (jména anglicky, např. `syscally.md` -> `syscalls.md`).
+- `docs/README.md` - tabulka všech stránek. Čeština `docs/cs/*.md` je závazná; angličtina `docs/en/*.md` (jména anglicky, např. `syscally.md` -> `syscalls.md`) se obnovuje při vydání, stránka může existovat jen česky.
 - Každá věc má jednu vlastnickou stránku; jinde jen odkaz. Čísla (syscally, práva, limity) jsou v `docs/cs/syscally.md` a u kódu.
 - Stav milníku: `docs/cs/architektura.md` (kapitola Aktuální odchylky od návrhu).
 
@@ -70,11 +70,11 @@ Zdroj: `libs/abi/src/syscall.rs`, dnes `COUNT = 83` (čísla 0..82; 76 `THREAD_I
 1. konstanta + zvýšit `COUNT` (`libs/abi/src/syscall.rs`),
 2. jméno na správný index `NAMES` a větev v `kernel/src/syscall/mod.rs`,
 3. jméno do seznamu v `libs/abi/src/tests.rs` (`every_syscall_is_documented`),
-4. nadpis `### \`JMENO\`` v `docs/cs/syscally.md` **i** `docs/en/syscalls.md` (test ověří oba),
+4. nadpis `### \`JMENO\`` v `docs/cs/syscally.md` (test ověří češtinu; `docs/en/syscalls.md` až při vydání),
 5. obálka v `libs/libos/src/sys.rs` (aplikace volají libos, ne čísla).
 
-Existující čísla se nepřečíslovávají. Dvě větve se stejným číslem = konflikt při slučování, řeší koordinátor. Nový kód chyby: další volné číslo v `libs/abi/src/error.rs` + `docs/cs/chyby.md` i `docs/en/errors.md`, jinak selže test.
+Existující čísla se nepřečíslovávají. Dvě větve se stejným číslem = konflikt při slučování, řeší koordinátor. Nový kód chyby: další volné číslo v `libs/abi/src/error.rs` + `docs/cs/chyby.md`, jinak selže test.
 
 ## Kontrolní seznam před sloučením
 
-Plný text: `docs/cs/dokumentace.md` (kapitola Kontrola před sloučením). Zkráceně: značky stavu sedí s kódem, vlastnická stránka aktuální, cs i en říkají totéž, nová tvrzení mají test, čísla z měření podmínky, `cargo xtask docs` projde, **`CLAUDE.md` dotčené složky odpovídá změnám** (invarianty, klíčové soubory).
+Plný text: `docs/cs/dokumentace.md` (kapitola Kontrola před sloučením). Zkráceně: značky stavu sedí s kódem, vlastnická stránka aktuální, nová tvrzení mají test, čísla z měření podmínky, `cargo xtask docs` projde, **`CLAUDE.md` dotčené složky odpovídá změnám** (invarianty, klíčové soubory).

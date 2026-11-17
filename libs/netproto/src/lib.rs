@@ -34,6 +34,8 @@ mod codec;
 pub mod dns;
 pub mod msg;
 pub mod fw;
+pub mod idl;
+pub mod idl_conv;
 pub mod link;
 pub mod ntp;
 #[cfg(feature = "nts")]
@@ -46,7 +48,11 @@ mod client;
 pub mod io;
 
 #[cfg(test)]
+mod idl_tests;
+#[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_idl;
 #[cfg(test)]
 mod tests_msg;
 #[cfg(all(test, feature = "nts"))]
@@ -73,6 +79,10 @@ pub const MAX_IO: usize = 60 * 1024;
 /// SEND, ACCEPT, RECV_FROM, SEND_TO): sluzba je vyrizuje postupne ve
 /// fronte FIFO, dalsi dostane `NO_RESOURCES`.
 pub const DIRECTION_QUEUE: usize = 8;
+
+/// Verze protokolu (netd ji vraci v `Info::version`; 2 = neblokujici
+/// pripojeni `TCP_CONNECT_START`/`CONNECT_START`, `SOCK_ERROR`).
+pub const VERSION: u32 = 2;
 /// Nejvetsi datagram UDP: nejvetsi obsah datagramu IPv4 (65 535 - 20 B
 /// hlavicky IP - 8 B hlavicky UDP). Vejde se do jedne zpravy kanalu.
 pub const MAX_DATAGRAM: usize = 65_507;
@@ -155,6 +165,11 @@ pub mod op {
     /// TCP (port je obsazeny hned, jako `bind` v Linuxu; `ADDRESS_IN_USE`).
     /// Pravo `TCP_CONNECT` nebo `TCP_LISTEN`.
     pub const TCP_BIND: u32 = 12;
+    /// cil socket_addr, Buffers -> mistni socket_addr + kanal socketu hned
+    /// (neblokujici `connect`): socket se pripojuje na pozadi, po navazani
+    /// je to kanal spojeni (`KIND` = STREAM, `READINESS` WRITABLE), chyba
+    /// v `SOCK_ERROR` (`READINESS` ERROR). Pravo `TCP_CONNECT`. Verze 2.
+    pub const TCP_CONNECT_START: u32 = 13;
 
     // Kanal spojeni TCP.
     /// data -> prijato u32 (vse, nebo cast pri vyprseni terminu)
@@ -188,6 +203,10 @@ pub mod op {
     /// cil socket_addr, Buffers -> mistni socket_addr (spojeni z portu
     /// navazani); pravo `TCP_CONNECT`
     pub const CONNECT: u32 = 33;
+    /// cil socket_addr, Buffers -> mistni socket_addr hned: `CONNECT` na
+    /// pozadi (jako [`TCP_CONNECT_START`]); behem navazovani `SEND`/`RECV`
+    /// = `SHOULD_WAIT`. Verze 2.
+    pub const CONNECT_START: u32 = 34;
 
     // Kanal kazdeho socketu (spojeni, naslouchani, UDP).
     /// () -> () + event pripravenosti v handlech (jen pravo `WAIT`), viz
@@ -200,6 +219,9 @@ pub mod op {
     /// () -> druh u8 ([`crate::sock_kind`]): navazany socket mohl jiny
     /// kanal po `DUP` prevest na naslouchani nebo spojeni.
     pub const KIND: u32 = 52;
+    /// () -> chyba i32 (0 = zadna): chyba neblokujiciho pripojeni
+    /// (`CONNECT_START`), precteni ji vynuluje (C `SO_ERROR`). Verze 2.
+    pub const SOCK_ERROR: u32 = 53;
 
     // Kanal socketu UDP.
     /// cil socket_addr, data -> ()
@@ -251,6 +273,8 @@ pub struct Info {
     pub rights: u32,
     /// Profil site dovoluje neoverene DNS a NTP jako zalohu (firewall).
     pub unauthenticated_fallback: bool,
+    /// Verze protokolu sluzby ([`VERSION`]; starsi netd pole nema = 1).
+    pub version: u32,
 }
 
 impl Info {
@@ -279,6 +303,7 @@ impl Info {
         }
         w.u32(self.rights);
         w.u8(self.unauthenticated_fallback as u8);
+        w.u32(self.version);
     }
 
     pub fn get(r: &mut Reader) -> Result<Self> {
@@ -314,6 +339,7 @@ impl Info {
             dns,
             rights: r.u32()?,
             unauthenticated_fallback: r.u8()? != 0,
+            version: if r.is_empty() { 1 } else { r.u32()? },
         })
     }
 }

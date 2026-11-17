@@ -237,7 +237,6 @@ fn handle(w: Work) {
         FromClient::Actions {} => send(&ch, FromService::ActionList { actions: storage::actions() }),
         FromClient::Invoke { action, target } => reply(&ch, storage::invoke(session, &action, &target), |_| FromService::Done {}),
         // Klient chyby neposila (sluzba nic nevola): bez odpovedi.
-        FromClient::ErrorMessage { .. } => {}
         // Uzivatelsky (nebo neznamy) klic hned. `busy` a `finish` jen pro
         // systemovy klic: stejny predikat jako v `next_work`, jinak by
         // stara zprava `DONE` uvolnila klienta pri dalsim systemovem `set`.

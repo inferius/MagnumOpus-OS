@@ -92,6 +92,10 @@ fn minimal_manifest_has_no_network() {
     assert!(m.network.is_none());
     assert_eq!(m.limits.memory, None);
     assert!(!m.jit, "JIT jen kdyz ho manifest vyslovne chce");
+    assert!(!m.terminal_vt);
+    assert!(Manifest::parse("[app]\nid = \"org.x\"\nterminal = \"vt\"\n").unwrap().terminal_vt);
+    assert!(!Manifest::parse("[app]\nid = \"org.x\"\nterminal = \"line\"\n").unwrap().terminal_vt);
+    assert!(Manifest::parse("[app]\nid = \"org.x\"\nterminal = \"xterm\"\n").is_err());
     let j = Manifest::parse("[app]\nid = \"org.x\"\njit = true\n").unwrap();
     assert!(j.jit);
     assert_eq!(m.static_tls_reserve, None);
@@ -239,4 +243,17 @@ fn reserve_ranges() {
         (1..=9u64).map(|i| alloc::format!("\"{:#x}-{:#x}\"", i << 20, (i << 20) + 0x1_0000)).collect();
     let text = alloc::format!("[app]\nid = \"x\"\nreserve = [{}]\n", nine.join(", "));
     assert!(Manifest::parse(&text).is_err(), "nejvys 8 rozsahu");
+}
+
+#[test]
+fn app_program_and_args() {
+    let m = Manifest::parse("[app]\nid = \"org.x\"\nprogram = \"bin/x\"\nargs = [\"a\", \"b c\"]\n").unwrap();
+    assert_eq!(m.program.as_deref(), Some("bin/x"));
+    assert_eq!(m.args, alloc::vec![String::from("a"), String::from("b c")]);
+    assert!(Manifest::parse("[app]\nid = \"org.x\"\n").unwrap().program.is_none());
+    for bad in ["/bin/x", "../x", "bin/../x", "bin//x", "./x", "bin\\\\x", ""] {
+        let t = alloc::format!("[app]\nid = \"org.x\"\nprogram = \"{bad}\"\n");
+        assert!(Manifest::parse(&t).is_err(), "program {bad:?}");
+    }
+    assert!(Manifest::parse("[app]\nid = \"org.x\"\nargs = 5\n").is_err());
 }

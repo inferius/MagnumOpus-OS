@@ -12,8 +12,8 @@ use wire::{Reader, Writer};
 pub const VERSION: u32 = 1;
 /// Nejstarsi verze, kterou strana prijme.
 pub const MIN_VERSION: u32 = 1;
-pub const MAX_SUITE: i64 = 64;
-pub const MAX_SERVICE: i64 = 32;
+pub const MAX_SUITE: usize = 64;
+pub const MAX_SERVICE: usize = 32;
 
 /// Cisla operaci.
 pub mod op {
@@ -54,6 +54,12 @@ fn get_str(r: &mut Reader, max: usize) -> Result<String> {
     core::str::from_utf8(r.take(n)?).map(String::from).map_err(|_| Error::InvalidArgs)
 }
 
+fn get_array<const N: usize>(r: &mut Reader) -> Result<[u8; N]> {
+    let mut a = [0u8; N];
+    a.copy_from_slice(r.take(N)?);
+    Ok(a)
+}
+
 fn get_bytes(r: &mut Reader, max: usize) -> Result<Vec<u8>> {
     let n = r.u32()? as usize;
     if n > max {
@@ -70,6 +76,26 @@ fn take_handle<H, I: Iterator<Item = H>>(hs: &mut I, kind: u32, rights: u32, che
         return Err(Error::InvalidArgs);
     }
     Ok(h)
+}
+
+/// Chyba volani: vlastni chyba protokolu (`E`, kody -1000..-1999), nebo
+/// systemova (`abi::Error`). Parovani odpovedi: `legacy tagged` v poradi
+/// pozadavku (dela volajici), `v1` podle cisla pozadavku.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Failure<E> {
+    Proto(E),
+    Sys(Error),
+}
+
+impl<E> Failure<E> {
+    /// Z kodu chyboveho hlaseni (`error_message`): `proto` prevede vlastni
+    /// kod (`None` = neni z protokolu), jinak systemova chyba.
+    pub fn from_code(code: i32, proto: impl Fn(i32) -> Option<E>) -> Self {
+        match proto(code) {
+            Some(e) => Failure::Proto(e),
+            None => Failure::Sys(Error::from_code(i64::from(code)).unwrap_or(Error::IoError)),
+        }
+    }
 }
 
 /// Chyby sady (vlastni chyby protokolu, -1000..-1999).
@@ -104,7 +130,7 @@ impl RunError {
 }
 
 /// Stav sluzby v registru supervisoru.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ServiceState {
     /// Generace (roste s kazdym restartem).
     pub generation: u64,
@@ -127,7 +153,7 @@ impl ServiceState {
 }
 
 /// Zpravy, ktere posila strana `init` (pozadavky, odpovedi na pozadavky druhe strany, chyba).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FromInit<H> {
     /// Spust vsechny testy sady (jmeno ze SUITES initu); systest vypisuje radky [ok] a [SELHAL] sam.
     Run { suite: String },
@@ -261,7 +287,7 @@ impl<H> FromInit<H> {
 }
 
 /// Zpravy, ktere posila strana `systest` (pozadavky, odpovedi na pozadavky druhe strany, chyba).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FromSystest {
     /// Generace sluzby v registru supervisoru (testy obnovy). Verejny protokol ji nema: klienti ji nepotrebuji, listek ji zakryje.
     Generation { service: String },

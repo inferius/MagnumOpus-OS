@@ -698,19 +698,11 @@ pub fn launch_app(gui: &mut Gui, startup: &Startup, sup: &mut Supervisor, progra
 
 /// Seznam aplikaci pro listu a kanal pro zadosti o spusteni.
 fn connect_launcher(gui: &Gui, startup: &Startup) {
-    let mut list = String::from(control::APPS);
-    let fs = Initfs::open(startup).ok();
-    for p in desktop_apps() {
-        if let Ok(info) = recipe(startup, p) {
-            // `[window] instances = "multi"`: vic oken (vychozi single).
-            let text = fs.as_ref().and_then(|f| f.find(&format!("{p}.manifest.toml"))).and_then(|t| core::str::from_utf8(t).ok()).unwrap_or("");
-            let multi = conf::parse(text).ok().and_then(|t| t.get_str("window.instances").map(|s| s == "multi")).unwrap_or(false);
-            list.push_str(&format!("\n{}\t{}\t{}", info.id, info.name, if multi { "multi" } else { "single" }));
-        }
+    // Aplikace z disku (`appdisk`, registr se tu nacte znovu).
+    if let Err(e) = crate::appdisk::refresh() {
+        println!("init: aplikace z disku: {e}");
     }
-    if let Err(e) = gui.command(list.as_bytes(), Vec::new()) {
-        println!("init: seznam aplikaci pro listu: {e}");
-    }
+    send_app_list(gui, startup);
     let r = Channel::create().and_then(|(mine, theirs)| {
         gui.command(control::LAUNCHER.as_bytes(), vec![theirs.into_handle()])?;
         *LAUNCHER.lock() = Some(mine);
@@ -721,8 +713,34 @@ fn connect_launcher(gui: &Gui, startup: &Startup) {
     }
 }
 
+/// Seznam aplikaci pro listu znovu (zmena registru aplikaci z disku).
+pub fn apps_changed(startup: &Startup) {
+    if let Some(g) = GUI.lock().as_ref() {
+        send_app_list(g, startup);
+    }
+}
+
+/// Seznam aplikaci (initfs + disk) kompozitoru.
+fn send_app_list(gui: &Gui, startup: &Startup) {
+    let mut list = String::from(control::APPS);
+    let fs = Initfs::open(startup).ok();
+    for p in desktop_apps() {
+        if let Ok(info) = recipe(startup, p) {
+            // `[window] instances = "multi"`: vic oken (vychozi single).
+            let text = fs.as_ref().and_then(|f| f.find(&format!("{p}.manifest.toml"))).and_then(|t| core::str::from_utf8(t).ok()).unwrap_or("");
+            let multi = conf::parse(text).ok().and_then(|t| t.get_str("window.instances").map(|s| s == "multi")).unwrap_or(false);
+            list.push_str(&format!("\n{}\t{}\t{}", info.id, info.name, if multi { "multi" } else { "single" }));
+        }
+    }
+    list.push_str(&crate::appdisk::launcher_lines());
+    if let Err(e) = gui.command(list.as_bytes(), Vec::new()) {
+        println!("init: seznam aplikaci pro listu: {e}");
+    }
+}
+
 /// Zadosti kompozitoru `launch <id>`: aplikace podle id z manifestu.
 pub fn launch_requests(startup: &Startup, sup: &mut Supervisor) {
+    crate::appdisk::reap();
     loop {
         let m = match LAUNCHER.lock().as_ref().map(|l| l.try_read()) {
             Some(Ok(m)) => m,
@@ -751,6 +769,18 @@ pub fn launch_requests(startup: &Startup, sup: &mut Supervisor) {
             continue;
         }
         let Some(id) = text.strip_prefix("launch ") else { continue };
+        // Aplikace z disku (registr `appdisk`).
+        if crate::appdisk::find(id).is_some() {
+            match crate::session::active() {
+                Some(session) => {
+                    if let Err(e) = crate::appdisk::launch(sup, id, None, None, session) {
+                        println!("init: {id} z listy nelze spustit: {e}");
+                    }
+                }
+                None => println!("init: {id} z listy: nikdo neni prihlaseny"),
+            }
+            continue;
+        }
         let Some(program) = desktop_apps().into_iter().find(|p| recipe(startup, p).is_ok_and(|i| i.id == id)) else {
             println!("init: kompozitor chce spustit neznamou aplikaci {id}");
             continue;

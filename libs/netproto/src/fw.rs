@@ -27,7 +27,10 @@ use core::net::{IpAddr, SocketAddr};
 use abi::{Error, Result};
 
 use crate::codec::{ReadAddr, Reader, WriteAddr, Writer};
-use crate::policy::{MAX_RULES, Rule};
+use crate::policy::Rule;
+
+/// Nejvic pravidel uzivatele v konfiguraci firewallu (fwd -> netd).
+pub const MAX_USER_RULES: usize = 4096;
 
 /// Kody zprav firewallu.
 pub mod op {
@@ -36,6 +39,9 @@ pub mod op {
     pub const ASK: u32 = 100;
     /// netd -> fwd: brana ip, MAC brany [6]
     pub const NETWORK: u32 = 101;
+    /// netd -> fwd: id u32 - dotaz uz neplati (klient zrusil pozadavek nebo
+    /// zavrel socket); odpoved se neposila, fwd ho stahne i od agenta.
+    pub const ASK_WITHDRAW: u32 = 102;
     /// fwd -> netd: id u32, povolit u8 (0/1, jen tento pozadavek)
     pub const ANSWER: u32 = 110;
     /// fwd -> netd: [`super::FwConfig`]
@@ -46,6 +52,9 @@ pub mod op {
     pub const QUESTION: u32 = 120;
     /// agent -> fwd: id u32, volba u8 ([`super::choice`])
     pub const DECIDE: u32 = 121;
+    /// fwd -> agent: id u32 - dotaz `QUESTION` uz neplati (zavrit dialog,
+    /// rozhodnuti se zahodi).
+    pub const QUESTION_WITHDRAW: u32 = 124;
     /// fwd -> agent: id u32, id site str, brana str
     pub const NETWORK_QUESTION: u32 = 122;
     /// agent -> fwd: id u32, profil str
@@ -197,7 +206,7 @@ impl FwConfig {
             dns_block.push(r.str()?);
         }
         let n = r.u32()? as usize;
-        if n > MAX_RULES * 16 {
+        if n > MAX_USER_RULES {
             return Err(Error::InvalidArgs);
         }
         let mut user_rules = Vec::with_capacity(n);

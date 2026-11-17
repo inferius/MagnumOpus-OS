@@ -34,6 +34,7 @@ pub const TESTS: &[Test] = &[
     ("dotaz: zakazat vzdy", ask_deny_always),
     ("dotaz bez odpovedi vyprsi (vychozi odpoved)", ask_timeout),
     ("connect cekajici na dotaz: relace dal odpovida, zruseni", ask_cancel),
+    ("neblokujici connect s dotazem: zavreni socketu dotaz stahne", ask_withdraw),
     ("plny limit dotazu relace: odlozeny dotaz jde zrusit hned", ask_backlog_cancel),
     ("blokovane domeny a site", blocklists),
     ("verejna sit nepusti prichozi spojeni", public_inbound),
@@ -587,6 +588,11 @@ fn ask_cancel(s: &Startup) -> TestResult {
     let r = out.lock().take().ok_or("vlakno nic nevratilo")?;
     check_eq!(r.err(), Some(Error::Canceled), "zruseny connect");
     check!(ms < 2_000, format!("zruseni trvalo {ms} ms"));
+    // Zruseni dotaz stahne az k agentovi (zadny osireny dialog).
+    let m = a.next(op::QUESTION_WITHDRAW, 10)?;
+    let mut r = Reader::new(&m);
+    r.u32().map_err(|e| fail("stazeni", e))?;
+    check_eq!(r.u32().map_err(|e| fail("stazeni", e))?, q.id, "stazeny dotaz po zruseni");
     // Pozdni odpoved uzivatele uz nic nezmeni (netd dotaz zapomnel).
     a.decide(q.id, choice::DENY_ONCE)?;
     app.info().map_err(|e| fail("INFO po zruseni", e))?;
@@ -650,5 +656,37 @@ fn ask_backlog_cancel(s: &Startup) -> TestResult {
     a.decide(q.id, choice::DENY_ONCE)?;
     // Misto se uvolnilo: relace odpovida.
     app.info().map_err(|e| fail("INFO po uvolneni limitu", e))?;
+    Ok(())
+}
+
+/// Neblokujici connect (`TCP_CONNECT_START`) ceka na dotaz uzivateli;
+/// zavreni socketu dotaz stahne az k agentovi (`QUESTION_WITHDRAW`,
+/// zadny osireny dialog). Plati i pro zruseni blokujiciho connectu.
+fn ask_withdraw(s: &Startup) -> TestResult {
+    use netproto::{Buffers, Restriction, layer_flags, rights};
+    let Some(ports) = need_ports(s, "firewall")? else {
+        return Ok(());
+    };
+    let a = agent()?;
+    let root = net()?;
+    configured(root)?;
+    let app = root
+        .restrict_with(&Restriction {
+            rights: rights::CLIENT,
+            policy: netproto::Policy::only(Vec::new()),
+            app: String::from("org.magnumopus.nettest"),
+            flags: layer_flags::ASK,
+            ..Restriction::default()
+        })
+        .map_err(|e| fail("relace s dotazem", e))?;
+    let sock = app.tcp_connect_start(host(ports.echo), Buffers::DEFAULT).map_err(|e| fail("TCP_CONNECT_START", e))?;
+    let q = a.question()?;
+    drop(sock);
+    let m = a.next(op::QUESTION_WITHDRAW, 10)?;
+    let mut r = Reader::new(&m);
+    r.u32().map_err(|e| fail("stazeni", e))?;
+    check_eq!(r.u32().map_err(|e| fail("stazeni", e))?, q.id, "stazeny dotaz");
+    // Relace dal funguje.
+    app.info().map_err(|e| fail("INFO po stazeni", e))?;
     Ok(())
 }

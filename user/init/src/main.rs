@@ -18,6 +18,7 @@ extern crate alloc;
 mod accounts;
 mod agent;
 mod appearance;
+mod appdisk;
 mod apps;
 mod audio;
 mod certs;
@@ -176,6 +177,14 @@ fn main(startup: Startup) -> i64 {
                             Ok(boot) => println!("init: logd bezi, boot cislo {boot}"),
                             Err(e) => println!("init: sluzbu logu (logd) nelze spustit: {e}"),
                         }
+                    }
+                    // Adresar stavu aktualizaci a pruchod pro uzivatele 904:
+                    // soucast rozlozeni FS pri kazdem startu (jako logd), ne
+                    // az pri spusteni updated.
+                    if devices.fs.is_some()
+                        && let Err(e) = update::prepare(&devices)
+                    {
+                        println!("init: adresar aktualizaci nelze pripravit: {e}");
                     }
                     if devices.fs.is_some()
                         && let Err(e) = certs::seed(&startup, &devices)

@@ -234,8 +234,8 @@ fn fat_full_disk_is_no_space() {
 
 #[test]
 fn damaged_images_do_not_hang() {
-    // Nahodne poskozeny obraz: pripojeni nebo operace selze, nebo projde;
-    // panika je v procesu media pripustna (medium zmizi), zacykleni ne.
+    // Nahodne poskozeny obraz: pripojeni nebo operace selze, nebo projde.
+    // Panika ani zacykleni ne (v systemu panic = abort = pad procesu media).
     let base = fat_image(8 * MIB, b"POSKOZENY  ");
     let mut seed = 0x1234_5678u64;
     for round in 0..24 {
@@ -247,16 +247,13 @@ fn damaged_images_do_not_hang() {
             let at = (seed as usize) % (512 * 64);
             img[at] = (seed >> 32) as u8;
         }
-        let r = std::panic::catch_unwind(move || {
-            if let Ok(mut vol) = FatVolume::new(MemDisk { data: img, ss: 512, writes: 0 }, false) {
-                let _ = vol.list("/");
-                let _ = vol.info();
-                let _ = vol.create("/x.txt", kind::FILE, false);
-                let _ = vol.write("/x.txt", 0, b"abc");
-                let _ = vol.read("/x.txt", 0, 3);
-            }
-        });
-        let _ = r;
+        if let Ok(mut vol) = FatVolume::new(MemDisk { data: img, ss: 512, writes: 0 }, false) {
+            let _ = vol.list("/");
+            let _ = vol.info();
+            let _ = vol.create("/x.txt", kind::FILE, false);
+            let _ = vol.write("/x.txt", 0, b"abc");
+            let _ = vol.read("/x.txt", 0, 3);
+        }
     }
 }
 
@@ -314,14 +311,13 @@ fn ntfs_damaged_does_not_hang() {
             let at = (seed as usize) % img.len();
             img[at] = (seed >> 24) as u8;
         }
-        let _ = std::panic::catch_unwind(move || {
-            if let Ok(mut vol) = crate::ntfs::NtfsVolume::new(MemDisk { data: img, ss: 512, writes: 0 }) {
-                let _ = vol.list("/");
-                let _ = vol.list("/many_subdirs");
-                let _ = vol.read("/1000-bytes-file", 0, 1000);
-                let _ = vol.info();
-            }
-        });
+        // Bez catch_unwind: panika crate ntfs = pad procesu media (fuzz).
+        if let Ok(mut vol) = crate::ntfs::NtfsVolume::new(MemDisk { data: img, ss: 512, writes: 0 }) {
+            let _ = vol.list("/");
+            let _ = vol.list("/many_subdirs");
+            let _ = vol.read("/1000-bytes-file", 0, 1000);
+            let _ = vol.info();
+        }
     }
 }
 

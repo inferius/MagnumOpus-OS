@@ -233,6 +233,12 @@ impl Firewall {
     /// Dotaz zrusen (klient zavrel kanal): pozdni odpoved zahodit.
     pub fn forget_answer(&mut self, id: u32) {
         self.answers.remove(&id);
+        // fwd stahne dotaz i od agenta (zadny osireny dialog).
+        if let Some(ch) = &self.ch {
+            let mut w = netproto::Writer::op(netproto::fw::op::ASK_WITHDRAW);
+            w.u32(id);
+            let _ = ch.write(&w.finish(), alloc::vec::Vec::new());
+        }
         self.cancelled.push(id);
         if self.cancelled.len() > 1024 {
             self.cancelled.remove(0);
@@ -350,11 +356,12 @@ impl Firewall {
             seq: self.next_seq,
             time: crate::stack::now_ns(),
             kind,
-            app: String::from(app),
+            app: netproto::idl_conv::clip(app, netproto::idl::MAX_APP_ID),
             proto,
             remote,
             local_port,
-            detail: String::from(detail),
+            // Limit protokolu: zaznamy davky se vejdou do zpravy.
+            detail: netproto::idl_conv::clip(detail, netproto::idl::MAX_DETAIL),
         });
         self.next_seq += 1;
     }
@@ -405,8 +412,10 @@ impl Firewall {
     }
 
     pub fn stats(&self, w: &mut Writer) {
-        w.str(&self.profile).u16(self.stats.len().min(u16::MAX as usize) as u16);
-        for s in self.stats.values().take(u16::MAX as usize) {
+        // Limity protokolu (`netproto.idl`): odpoved se vejde do zpravy.
+        let n = self.stats.len().min(netproto::idl::MAX_STATS);
+        w.str(&netproto::idl_conv::clip(&self.profile, netproto::idl::MAX_PROFILE)).u16(n as u16);
+        for s in self.stats.values().take(n) {
             s.put(w);
         }
     }

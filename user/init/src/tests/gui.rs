@@ -51,6 +51,7 @@ pub const TESTS: &[Test] = &[
     ("compd: skladani na GPU (Venus) dava stejne pixely jako CPU", super::gui_gpu::gpu_backend),
     ("role Gui: dite s MO_GUI okno otevre, bez ni ne", super::gui_role::inherit_and_opt_out),
     ("role Gui: odvolani identity zavre okna i potomkum", super::gui_role::revoke_reaches_children),
+    ("aplikace z disku: registr (jen system), launchd, spusteni s oknem", super::apps_disk::registry_and_launch),
     // Posledni: kompozitor sady se ukonci.
     ("compd: pad kompozitoru uprostred prace, okno se vrati", super::gui_recovery::crash_mid_work),
     ("uklid: pracovni soubory sady", uklid),

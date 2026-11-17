@@ -58,8 +58,9 @@ to start three times, the loader returns to the previous slot.
 
 ## ESP layout
 
-The installer gives the ESP 512 MiB (`installplan::ESP_BYTES`, its comment
-already counts on A/B slots). 8.3 names because of `libs/fatw`.
+The installer gives the ESP 1 GiB (`installplan::ESP_BYTES`, the user's
+decision on 17 Nov; previously 512 MiB, such installations do not exist
+outside tests). 8.3 names because of `libs/fatw`.
 
 ```text
 EFI/BOOT/BOOTX64.EFI      zavadec (BOOTAA64.EFI na aarch64), jeden, ne ve slotech
@@ -81,11 +82,14 @@ os/kernel.elf, os/initfs.img   stare rozlozeni (bez slotu): zavadec ho bere jako
 - ⚠️ **Space:** slot = kernel + initfs. The installed initfs (`instfs`,
   without the development profile) was 108-114 MiB together with the
   loader and kernel on 15 Nov (debug,
-  [Installation speed](installation.md#installation-speed)); two slots fit
-  into 512 MiB. But the initfs grows (FFmpeg, SDL, C++): **above ~240 MiB
-  per slot two slots do not fit.** `xtask serve-update` checks the size and
-  refuses. The ESP stays 512 MiB (the user's decision; 1 GiB is an open
-  question). The fix comes with step 2 of the design (the system as a
+  [Installation speed](installation.md#installation-speed)), about a
+  fifth of the room for a slot. But the initfs grows (FFmpeg, SDL, C++):
+  **a slot holds at most 504 MiB** (`updateproto::limits::SLOT_BYTES`:
+  half of the 1 GiB ESP without the loader, the state and a 16 MiB FAT
+  reserve; previously 248 MiB with a 512 MiB ESP). `xtask serve-update`
+  refuses a bigger version and `updated` refuses it already at the
+  manifest (the sum of the files); above 80 % of the slot both warn. The
+  fix for the growth comes with step 2 of the design (the system as a
   dataset, only a small initfs on the ESP).
 - **`updated` checks the space before downloading:** the free space on
   the ESP after deleting the inactive slot must cover the sum of `size`
@@ -339,7 +343,10 @@ overwrites the file the system runs from, nor the loader.
 - **ESP:** a view of only our ESP the system booted from (below),
 - **FS:** only `/system/update` (mounted as `/stav`, owned by the
   `updated` user 904; the highest known version) - it does not see other
-  files; init reads the settings `aktualizace.toml` and sends them to the
+  files. Init creates the directory and the traverse right on `/` and
+  `/system` for 904 at every boot right after the FS (`update::prepare`,
+  like for logd), not only when the service starts: the permissions of the
+  root are thus the same whether updates run or not; init reads the settings `aktualizace.toml` and sends them to the
   service in the start message,
 - **the `grants` channel** to the accounts service (checking the grant of
   the `SYSTEM_UPDATE` action),
@@ -473,7 +480,7 @@ package files).
 **In QEMU end to end** **[verified in QEMU]** (`cargo xtask test --only
 aktualizace`, `xtask/src/updatetest.rs` and the suite `aktualizace` in
 `user/init/src/tests/update.rs`; also runs in the full suite): an NVMe
-boot disk as after an installation (GPT with our 512 MiB ESP: the loader,
+boot disk as after an installation (GPT with our 1 GiB ESP: the loader,
 slot A = version 1 with a signed manifest, both state files; our partition
 with the FS), a temporary key only for the run, a helper server with the
 packages `good` (version 2), `broken` (version 3: the initfs has the

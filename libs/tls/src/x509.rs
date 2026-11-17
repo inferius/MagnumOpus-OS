@@ -155,6 +155,11 @@ pub fn oid(dotted: &[u64]) -> Vec<u8> {
 pub fn time(t: &Tlv<'_>) -> Result<i64> {
     let s = core::str::from_utf8(t.value).map_err(|_| Malformed)?;
     let s = s.strip_suffix('Z').ok_or(Malformed)?;
+    // Jen cislice pred rezem podle bajtu: vicebajtovy znak UTF-8 by rez
+    // `s[..2]` shodil panikou (nalez fuzzu, cile tls-x509 a tls-crl).
+    if !s.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(Malformed);
+    }
     let (year, rest) = match t.tag {
         tag::UTC_TIME if s.len() == 12 => {
             let y: i64 = s[..2].parse().map_err(|_| Malformed)?;
@@ -163,9 +168,6 @@ pub fn time(t: &Tlv<'_>) -> Result<i64> {
         tag::GENERALIZED_TIME if s.len() == 14 => (s[..4].parse().map_err(|_| Malformed)?, &s[4..]),
         _ => return Err(Malformed),
     };
-    if !rest.bytes().all(|b| b.is_ascii_digit()) {
-        return Err(Malformed);
-    }
     let n = |i: usize| -> i64 { rest[i..i + 2].parse().unwrap_or(0) };
     let (mo, d, h, mi, se) = (n(0), n(2), n(4), n(6), n(8));
     if !(1..=12).contains(&mo) || !(1..=31).contains(&d) || h > 23 || mi > 59 || se > 60 {

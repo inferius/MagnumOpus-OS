@@ -47,3 +47,17 @@ pub fn client() -> Result<Channel> {
     }
     m.handles.into_iter().next().map(Channel::from_handle).ok_or(Error::Corrupted)
 }
+
+/// Registr aplikaci z disku pro launchd (`appdisk::refresh`).
+pub fn set_apps(apps: &[launchproto::apps::DiskApp]) -> Result<()> {
+    let guard = LAUNCH.lock();
+    let l = guard.as_ref().ok_or(Error::ServiceUnavailable)?;
+    let mut msg = Vec::from(&b"apps\0"[..]);
+    msg.extend_from_slice(&launchproto::apps::encode(apps));
+    l.ctl.write(&msg, Vec::new())?;
+    let m = l.ctl.read(Some(time::deadline_after(Duration::from_secs(5))))?;
+    if m.data != b"ok" {
+        return Err(Error::Corrupted);
+    }
+    Ok(())
+}

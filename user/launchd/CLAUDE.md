@@ -5,7 +5,8 @@ Spouštěcí služba pro `std::process::Command` (protokol `libs/launchproto`, p
 ## Klíčové soubory
 
 - `src/main.rs` - smyčka nad portem, klientské kanály, `CONNECT` (kanál pro potomka).
-- `src/launch.rs` - `LAUNCH` a `LOOKUP`: registr příkazů z manifestů v initfs, hledání programu (registr -> `/system/bin` v relaci FS volajícího -> initfs; absolutní cesta = soubor s právem `EXECUTE`), manifest, podjob s limity, zúžení sítě, spuštění.
+- `src/main.rs` řídicí zpráva `apps\0<seznam>` od initu = registr aplikací z disku (`Launchd::set_apps`, `launchproto::apps`); jediné místo, kde se hledá program podle jména (spouštěč, „otevři cestu“, shell, `std::process`), docs `docs/cs/aplikace.md`.
+- `src/launch.rs` - `LAUNCH` a `LOOKUP`: registr příkazů z manifestů v initfs a aplikací z disku (`add_app_commands`, zdroj `Source::App` s manifestem z registru), hledání programu (registr -> `/system/bin` v relaci FS volajícího -> initfs; absolutní cesta = soubor s právem `EXECUTE`), manifest, podjob s limity, zúžení sítě, spuštění.
 
 ## Invarianty
 
@@ -16,6 +17,7 @@ Spouštěcí služba pro `std::process::Command` (protokol `libs/launchproto`, p
 - Program se zavaděčem ze souboru (`Source::Path`, `spawn::needs_loader`) dostane pro zavaděč novou relaci z relace volajícího (`CONNECT`) a svou cestu (`spawn::Origin`, DL-4c): knihovny z disku a `$ORIGIN` čte zavaděč s právy volajícího.
 - Brána JIT (`child_job`): `jit::RUN` jen programu s `[app] jit = true` v manifestu, `jit::GRANT` podjobu vždy, když ho jádro dovolí (aplikace s JIT spouští své procesy přes launchd). Pod jobem volajícího bez `GRANT`: program s `jit = true` = chyba, ostatní bez JIT. Manifest dává i `static_tls_reserve` a `reserve` (T5) jako `init::apps`.
 - Chyba nese popis pro uživatele (`launchproto::reply`), u odpojeného svazku kód `NOT_MOUNTED`.
+- Odpověď `LAUNCH` nese v datech příznaky z manifestu (`launchproto::launched`, dnes `TERMINAL_VT` z `[app] terminal = "vt"`); init je předá shellu v odpovědi exec.
 
 ## Testy
 

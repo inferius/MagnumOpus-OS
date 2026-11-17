@@ -1,0 +1,37 @@
+# Fuzz cile pro cargo-fuzz (libFuzzer; Linux nebo WSL), jednotne pres
+#   cargo xtask fuzz <cil> [--time 600]   (seznam: cargo xtask fuzz --list)
+# Samostatny workspace (neni v hlavnim). Certifikaty, CRL a odpovedi OCSP
+# prichazeji ze site pred overenim podpisu: zadny vstup nesmi spadnout.
+# Zaznamy TLS a handshake parsuje rustls (fuzzovany upstream).
+[package]
+name = "tls-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+tls = { path = ".." }
+
+[[bin]]
+name = "x509"
+path = "fuzz_targets/x509.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "crl"
+path = "fuzz_targets/crl.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "ocsp"
+path = "fuzz_targets/ocsp.rs"
+test = false
+doc = false
+
+[workspace]

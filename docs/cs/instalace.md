@@ -129,14 +129,18 @@ Volby počítá `installplan::choices` z tabulky GPT disku **[implementováno]**
 
 | volba | kdy | co se stane |
 |---|---|---|
-| Celý disk pro MagnumOpus | disk aspoň 8,5 GiB | nová GPT, ESP 512 MiB + náš oddíl do konce; u disku s daty opsat jeho název |
-| Vedle jiného systému (volné místo) | na disku je cizí oddíl a souvislé volné místo aspoň 8,5 GiB | do volného místa přibude naše ESP a náš oddíl; cizí oddíly a jejich položky v GPT zůstanou bajt po bajtu |
+| Celý disk pro MagnumOpus | disk aspoň 9 GiB | nová GPT, ESP 1 GiB + náš oddíl do konce; u disku s daty opsat jeho název |
+| Vedle jiného systému (volné místo) | na disku je cizí oddíl a souvislé volné místo aspoň 9 GiB | do volného místa přibude naše ESP a náš oddíl; cizí oddíly a jejich položky v GPT zůstanou bajt po bajtu |
 | Zmenšit oddíl Windows | vždy **šedá** | „zatím není podporováno - zmenši C: ve Správě disků Windows“ |
 | Přeinstalovat systém, data ponechat | na disku už je MagnumOpus | nový zavaděč a systém na naši ESP, oddíl s daty a účty zůstane |
 | Smazat celý disk a nainstalovat jen MagnumOpus | disk s jiným systémem nebo starou instalací | jako „celý disk“, vždy s opsáním názvu disku |
 
-Velikosti: ESP **512 MiB** (místo pro sloty A/B síťových aktualizací),
-náš oddíl zbytek, aspoň **8 GiB**; oddíly zarovnané na 1 MiB. Cizí ESP
+Velikosti: ESP **1 GiB** (`installplan::ESP_BYTES`; místo pro sloty A/B
+síťových aktualizací, každý nejvýš 504 MiB, viz
+[Rozložení ESP](aktualizace.md#rozložení-esp)), náš oddíl zbytek, aspoň
+**8 GiB**; oddíly zarovnané na 1 MiB. Do 17. 11. měla ESP 512 MiB; takové
+instalace mimo testy nejsou, převod se proto neřeší (přeinstalace
+s ponecháním dat velikost existující ESP nemění). Cizí ESP
 (např. Windows) instalátor **nikdy nezapisuje** - MagnumOpus má vždy vlastní.
 
 ## Ochrana cizích oddílů
@@ -170,11 +174,11 @@ mezi oběma zápisy nechá platnou aspoň jednu kopii.
 <rect class="box" x="10" y="30" width="50" height="70" rx="4"/><text class="t b" x="35" y="70" text-anchor="middle">GPT</text>
 <rect class="box" x="60" y="30" width="110" height="70" rx="4"/><text class="t b" x="115" y="58" text-anchor="middle">ESP Windows</text><text class="m" x="115" y="78" text-anchor="middle">nezměněno</text>
 <rect class="box" x="170" y="30" width="200" height="70" rx="4"/><text class="t b" x="270" y="58" text-anchor="middle">C: (Windows)</text><text class="m" x="270" y="78" text-anchor="middle">nezměněno</text>
-<rect class="acc" x="370" y="30" width="120" height="70" rx="4"/><text class="t b" x="430" y="52" text-anchor="middle">MagnumOpus EFI</text><text class="m" x="430" y="70" text-anchor="middle">FAT32, 512 MiB</text><text class="mono m" x="430" y="88" text-anchor="middle">EFI/BOOT, os/</text>
+<rect class="acc" x="370" y="30" width="120" height="70" rx="4"/><text class="t b" x="430" y="52" text-anchor="middle">MagnumOpus EFI</text><text class="m" x="430" y="70" text-anchor="middle">FAT32, 1 GiB</text><text class="mono m" x="430" y="88" text-anchor="middle">EFI/BOOT, os/</text>
 <rect class="ok" x="490" y="30" width="210" height="70" rx="4"/><text class="t b" x="595" y="52" text-anchor="middle">MagnumOpus</text><text class="m" x="595" y="70" text-anchor="middle">náš FS, aspoň 8 GiB</text><text class="mono m" x="595" y="88" text-anchor="middle">/home /system/config /system/log</text>
 <rect class="box" x="700" y="30" width="50" height="70" rx="4"/><text class="t b" x="725" y="70" text-anchor="middle">GPT</text>
 <text class="m" x="10" y="130">Bývalé volné místo dostane dvě nové položky GPT; ostatní položky, MBR a GUID disku zůstanou.</text>
-<text class="m" x="10" y="150">Na ESP: EFI/BOOT/BOOTX64.EFI (BOOTAA64.EFI), os/kernel.elf, os/initfs.img, os/boot.cfg.</text>
+<text class="m" x="10" y="150">Na ESP: EFI/BOOT/BOOTX64.EFI (BOOTAA64.EFI), os/a/ (jádro, initfs, manifest), os/stav0.cfg, os/stav1.cfg, os/boot.cfg.</text>
 <text class="m" x="10" y="170">Initfs instalace nemá vývojový profil (automatické přihlášení) ani soubor odpovědí testu.</text>
 </svg>
 <figcaption>Disk po instalaci vedle Windows (do volného místa).</figcaption>

@@ -73,12 +73,16 @@ impl Source {
     }
 }
 
-/// Dotaz `INFO` (netproto v2: hlavicka s cislem dotazu). Cislo je pevne:
-/// dalsi dotaz jde az po odpovedi nebo po `RETRY`; opakovany dotaz
-/// s cislem, ktere jeste ceka, sluzba odmitne a stav prijde z prvniho.
+/// Dotaz `INFO` (vygenerovany `netproto::idl`). Kanal ma nejvys jeden
+/// rozpracovany dotaz: dalsi jde az po odpovedi nebo po `RETRY`, proto staci
+/// jedno cislo; opakovany dotaz s cislem, ktere jeste ceka, sluzba odmitne
+/// a stav prijde z prvniho.
 pub fn net_request() -> Vec<u8> {
-    let h = netproto::Header { op: netproto::op::INFO, id: 1, deadline: netproto::NO_DEADLINE };
-    netproto::msg::request(h, &[])
+    const ID: u32 = 1;
+    netproto::idl::FromClient::Info {}
+        .encode::<libos::Handle>(ID, netproto::idl::NO_DEADLINE, netproto::idl::VERSION)
+        .map(|(data, _)| data)
+        .unwrap_or_default()
 }
 
 /// Prehled pro listu a panel Zvuk (`OVERVIEW`: stav, zarizeni, aplikace).
@@ -88,8 +92,8 @@ pub fn audio_request() -> Vec<u8> {
 
 /// Stav site a adresa rozhrani (`10.0.2.15/24`).
 pub fn net_state(data: &[u8]) -> Option<(comp::render::NetState, Option<alloc::string::String>)> {
-    let mut r = netproto::parse_reply(data).ok()?;
-    let i = netproto::Info::get(&mut r).ok()?;
+    let r = netproto::idl::InfoReply::decode::<libos::Handle>(data, Vec::new(), netproto::idl::VERSION, &|_, _, _| false).ok()?;
+    let i = netproto::Info::from(r.info);
     let addr = i.addr.map(|(a, p)| alloc::format!("{a}/{p}"));
     Some((net_kind(&i), addr))
 }

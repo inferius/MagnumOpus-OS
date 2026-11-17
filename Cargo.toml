@@ -404,3 +404,5 @@ debug = true
 getrandom = { path = "third_party/crates/getrandom-0.4.3" }
 # sunset 0.6.0 (SSH, `libs/ssh`) s doplnky: viz THIRD-PARTY.md, kapitola SSH.
 sunset = { path = "third_party/crates/sunset-0.6.0" }
+# ntfs 0.4.0 (cteni NTFS ve volfs) s opravou paniky: viz THIRD-PARTY.md, kapitola Media.
+ntfs = { path = "third_party/crates/ntfs-0.4.0" }

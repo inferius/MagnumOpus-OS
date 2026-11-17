@@ -4,6 +4,12 @@ Stránky jsou rozdělené do skupin; text odkazu je název v menu webu
 (`cargo xtask docs`). Pages are grouped; the link text is the name in the
 site menu.
 
+Zdroj pravdy je čeština (`docs/cs`); angličtina se generuje při vydání
+([Psaní dokumentace](cs/dokumentace.md#jazyky)). The source of truth is
+Czech; the English pages (`docs/en`) may be older than the Czech ones and
+are regenerated at release time; pages without an English link are shown
+in Czech.
+
 ### Začínáme / Getting started
 
 | Česky | English | Obsah / Contents |
@@ -30,7 +36,7 @@ site menu.
 | [libos](cs/libos.md) | [libos](en/libos.md) | knihovna pro programy / program library |
 | [Reálný čas](cs/cas.md) | [Real time](en/time.md) | zdroje (UEFI, RTC), formát, pásmo / sources (UEFI, RTC), format, zone |
 | [Kódy chyb](cs/chyby.md) | [Error codes](en/errors.md) | kódy chyb a návratové kódy procesů / error and exit codes |
-| [IDL: jazyk popisu protokolů](cs/idl.md) | [IDL: protocol description language](en/idl.md) | návrh: jazyk .idl, metody, evoluce, rámování, handly, limity, generátor / design: .idl language, methods, evolution, framing, handles, limits, generator |
+| [IDL: jazyk popisu protokolů](cs/idl.md) | IDL: protocol description language | návrh: jazyk .idl, metody, evoluce, rámování, handly, limity, generátor / design: .idl language, methods, evolution, framing, handles, limits, generator |
 | [Init a supervisor](cs/init.md) | [Init and supervisor](en/init.md) | start služeb, zařízení za běhu, restart spadlých služeb, testovací běh / service start-up, run-time devices, restarting crashed services, test run |
 | [Hlášky v logu](cs/hlasky.md) | [Log messages](en/messages.md) | co znamenají a co dělat / what they mean and what to do |
 | [Rust std](cs/rust-std.md) | [Rust std](en/rust-std.md) | návrh std pro aplikace: cíle magnumopus, osrt, sestavení sysrootu, mapování na libos, co chybí v jádře / std design for applications: magnumopus targets, osrt, sysroot build, mapping onto libos, what the kernel lacks |
@@ -82,6 +88,7 @@ site menu.
 | Česky | English | Obsah / Contents |
 |---|---|---|
 | [Grafika a okna](cs/gui.md) | [Graphics and windows](en/gui.md) | virtio-gpu, kompozitor, protokol okna, strom vrstev a přístupnosti, snímky a transakce, knihovna UI, písmo, systémové dialogy, API akcí / virtio-gpu, compositor, window protocol, layer and accessibility trees, frames and transactions, UI library, fonts, system dialogs, action API |
+| [Aplikace](cs/aplikace.md) | [Applications](en/applications.md) | aplikace z initfs a z disku (`/apps/<id>/`), manifest, registr, hledání programu, spuštění v relaci / applications from initfs and from disk (`/apps/<id>/`), manifest, registry, finding a program, starting in a session |
 | [Nastavení](cs/nastaveni.md) | [Settings](en/settings.md) | služba nastavení v initu, protokol settingsproto (typované klíče, oprávnění po klíči, odběr změn), aplikace Nastavení / the settings service in init, the settingsproto protocol (typed keys, rights per key, change watch), the Settings app |
 | [Oznámení](cs/oznameni.md) | [Notifications](en/notifications.md) | služba notifyd, protokol notifyproto (identita od initu, nahrazení, akce, Nerušit, limity), vyskakovací karty v kompozitoru / the notifyd service, the notifyproto protocol (identity from init, replacing, actions, Do not disturb, limits), pop-up cards in the compositor |
 | [Správce souborů](cs/spravce-souboru.md) | [File manager](en/file-manager.md) | aplikace Soubory: místa, výpis s řazením a hledáním, náhled, tři stavy hodnot, koš, verze, kopírování jako úloha s obnovou, asociace typů a služba „otevři cestu“ / the Files app: places, listing with sorting and search, preview, three value states, trash, versions, copying as a recoverable task, type associations and the "open a path" service |
@@ -134,6 +141,8 @@ site menu.
 | [Síťové karty](cs/sitove-karty.md) | [Network cards](en/network-cards.md) | ovladače Intel e1000e a igc, Realtek r8169, společná smyčka, DMA a přerušení, testy nad simulovanými registry, co je ověřené / Intel e1000e and igc, Realtek r8169 drivers, shared loop, DMA and interrupts, tests on simulated registers, what is verified |
 | [Firewall](cs/firewall.md) | [Firewall](en/firewall.md) | manifest aplikace, dotazy uživateli, paketový filtr, profily sítí, audit, filtr DNS / application manifest, asking the user, packet filter, network profiles, audit, DNS filter |
 | [TLS a HTTP](cs/tls-http.md) | [TLS and HTTP](en/tls-http.md) | TLS 1.3, kořenové certifikáty, HTTP/1.1 a HTTP/2, program fetch, rizika / TLS 1.3, root certificates, HTTP/1.1 and HTTP/2, the fetch program, risks |
+| [Fuzz parserů cizích dat](cs/fuzz.md) | [Fuzzing parsers of foreign data](en/fuzzing.md) | `cargo xtask fuzz`, cíle (FAT, exFAT, NTFS, HTTP, TLS, PNG, písma, ELF, initfs, manifest, náš FS), nálezy / `cargo xtask fuzz`, targets, findings |
+| [Tvrdé odvolání oprávnění](cs/odvolani.md) | [Hard revocation of permissions](en/revocation.md) | návrh: odvolávač v jádře, alias paměti, co se stane s handly a mapováním / design: kernel revoker, memory alias, what happens to handles and mappings |
 | [Vzdálený přístup (SSH)](cs/ssh.md) | [Remote access (SSH)](en/ssh.md) | server SSH, klíče v účtech, vzdálená relace, scp a sftp, ochrana proti hádání, audit / SSH server, keys in accounts, remote session, scp and sftp, guessing protection, audit |
 
 ### Agent AI / AI agent

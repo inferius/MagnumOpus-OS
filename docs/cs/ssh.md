@@ -177,7 +177,7 @@ klient v systemu ...`, klient proti našemu sshd přes loopback).
 
 | Příkaz | Co dělá |
 |---|---|
-| `ssh [--port N] [uživatel@]server [příkaz...]` | příkaz na serveru (výstup, kód); bez příkazu shell serveru po řádcích (surový terminál zatím ne) |
+| `ssh [--port N] [uživatel@]server [příkaz...]` | příkaz na serveru (výstup, kód); bez příkazu interaktivní shell serveru s PTY v surovém terminálu ([Návrh shellu](navrh-shell.md#surový-terminál-pro-programy)), bez terminálu (roura) po řádcích |
 | `scp [--port N] soubor server:[cesta]` / `scp server:cesta [soubor]` | jeden soubor tam nebo zpět, jen přes SFTP (jako OpenSSH 9, starý protokol scp ne) |
 | `sftp [--port N] [uživatel@]server` | příkazy ze vstupu: `ls`, `cd`, `pwd`, `get`, `put`, `rm`, `mkdir`, `quit` |
 | `ssh-keygen [komentář]` | nový klíč klienta přímo ve službě účtů; vypíše veřejný klíč pro `authorized_keys` serveru |
@@ -217,8 +217,13 @@ server = dotaz s otiskem ve vstupu programu (`yes` uloží), změněný klíč
 výzvy programu: `ssh` vypne ECHO přes řídicí kanál terminálu (`ttyproto`)
 a shell výzvu zamaskuje, do bloku ani logu nejde **[implementováno]**.
 
-Omezení v1: shell serveru bez příkazu běží po řádcích (surový terminál
-pro programy **[navrženo]**), šifrovaný soukromý klíč OpenSSH nejde
+**Interaktivní `ssh`** (bez příkazu) si vyžádá PTY o velikosti okna,
+přepne svůj terminál do surového režimu (Ctrl+C jde serveru) a předává
+bajty oběma směry; změnu velikosti okna pošle serveru (`window-change`).
+Blok v shellu se přepne na surový terminál **[ověřeno v QEMU]**. Náš sshd
+posílá klientovi surový terminál programu beze změny (okno VT).
+
+Omezení v1: šifrovaný soukromý klíč OpenSSH nejde
 importovat (bcrypt-pbkdf), spolupráce klienta se serverem OpenSSH není
 automaticky ověřená (náš sshd přes loopback; OpenSSH server ve WSL je
 otázka pro uživatele).
@@ -231,7 +236,7 @@ otázka pro uživatele).
 | `cargo test -p accounts remote` | klíče v účtu, ověření podpisu, zpomalení, opakovaný identifikátor relace |
 | `cargo test -p ssh` (klient) | klient proti našemu serveru (exec, výstup, kód, EOF, cizí klíč serveru, špatný klíč), klient SFTP, soukromý klíč OpenSSH, fuzz klienta |
 | `cargo test -p accounts client` | klíče klienta: vytvoření, import, odemčení, změna hesla, reset, potvrzené servery |
-| `cargo xtask test --only ssh` (klient) | `ssh`, `scp`, `sftp` v systému proti našemu sshd: known_hosts, výzva Účty, scp tam a zpět, sftp, podvrh v `/system/bin`, změněný klíč serveru, role Agent bez `INITFS_ONLY` **[ověřeno v QEMU]** |
+| `cargo xtask test --only ssh` (klient) | `ssh`, `scp`, `sftp` v systému proti našemu sshd: known_hosts, výzva Účty, scp tam a zpět, sftp, interaktivní `ssh` se surovým terminálem (příkaz, změna velikosti, `exit`, měření výpisu), podvrh v `/system/bin`, změněný klíč serveru, role Agent bez `INITFS_ONLY` **[ověřeno v QEMU]** |
 | `cargo xtask test --only ssh` | klient OpenSSH z hostitele: přihlášení klíčem, příkaz a kód, PTY, cizí klíč a heslo odmítnuty, scp tam a zpět (70 KB), sftp, zápis a čtení souboru shellem, vypnutý server odmítne spojení **[ověřeno v QEMU]** |
 
 Odchylka od zadání: test z hostitele používá klienta OpenSSH (systémový
@@ -240,8 +245,8 @@ a ring/aws-lc, OpenSSH ověří skutečnou spolupráci.
 
 ## Plán
 
-- interaktivní `ssh` se surovým terminálem pro programy **[navrženo]**
-  (`ping`, `nc` a `resolve` jsou hotové, [Síť](sit.md#síťové-příkazy-shellu)),
+- příkazy `ping`, `nc` a `resolve` jsou hotové ([Síť](sit.md#síťové-příkazy-shellu)),
+  interaktivní `ssh` se surovým terminálem také (kapitola Klient),
 - heslo s druhým faktorem (TOTP přes accountd) **[navrženo]**,
 - podpis výměny klíčů v samostatné službě (hostitelský klíč mimo proces
   spojení) **[navrženo]**,

@@ -981,6 +981,88 @@ v běžném běhu rozdělí supervisor spolu s GUI 6c.
 | vstup z klávesnice | hotovo: konzole dostane fokus od `inputd` (test v initu píše umělým vstupem) |
 | kreslení do framebufferu | hotovo: `user/console`, framebuffer od jádra (`kind::FRAMEBUFFER`, `FB_CONTROL`); test v QEMU napíše `echo ahoj` a ověří obrazovku; spouštění konzole mimo testy patří do supervisoru |
 | spouštění programů s vlastní relací fsd | hotovo: služba exec initu, programy podle jména přes launchd, síť podle manifestu, stdio a Ctrl+C (`user/init/src/tests/exec.rs`); mapování oprávnění `term::perm` (i z klonů pro `preview`) |
+| surový terminál pro programy | hotovo: emulátor v relaci, buňky pro okno GUI, bajty pro sshd, klávesy, myš, velikost, manifest `terminal = "vt"`, interaktivní `ssh` (`user/init/src/tests/exec_vt.rs`, `ssh_vt.rs`) |
+
+### Surový terminál pro programy
+
+Program ze shellu (služba exec, [výše](#stav-zapojení)) běží v bloku po
+řádcích. Celoobrazovkové programy (editor, `less`, `top`, shell na serveru
+přes `ssh`) potřebují terminál VT: kurzor, barvy, alternativní obrazovku,
+klávesy hned po stisku. Blok se proto umí přepnout na **surový terminál**
+**[ověřeno v QEMU]**.
+
+<figure class="diagram">
+<svg viewBox="0 0 760 250" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Surovy terminal">
+<defs><marker id="vt1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path class="arrow" d="M0,0 L10,5 L0,10 z"/></marker></defs>
+<rect class="box" x="10" y="90" width="140" height="60" rx="6"/><text class="t b" x="80" y="114" text-anchor="middle">program</text><text class="m" x="80" y="133" text-anchor="middle">stdout, tty (ICANON)</text>
+<path class="ln" d="M150 120 L238 120" marker-end="url(#vt1)"/>
+<text class="m" x="156" y="110">bajty</text>
+<rect class="acc" x="240" y="70" width="200" height="100" rx="6"/><text class="t b" x="340" y="94" text-anchor="middle">shsess: vlákno řádku</text><text class="m" x="340" y="114" text-anchor="middle">emulátor (mřížka, změny)</text><text class="m" x="340" y="132" text-anchor="middle">přepnutí, kódování kláves</text><text class="m" x="340" y="150" text-anchor="middle">zpětný tlak</text>
+<path class="ln" d="M440 95 L558 50" marker-end="url(#vt1)"/>
+<text class="m" x="455" y="58">VtCells (změněné úseky)</text>
+<path class="ln" d="M440 145 L558 190" marker-end="url(#vt1)"/>
+<text class="m" x="455" y="196">VtRaw (bajty)</text>
+<rect class="box" x="560" y="20" width="190" height="56" rx="6"/><text class="t b" x="655" y="43" text-anchor="middle">okno GUI</text><text class="m" x="655" y="62" text-anchor="middle">kreslí mřížku, myš, vložení</text>
+<rect class="box" x="560" y="165" width="190" height="56" rx="6"/><text class="t b" x="655" y="188" text-anchor="middle">sshd (okno VT)</text><text class="m" x="655" y="207" text-anchor="middle">bajty klientovi SSH</text>
+<path class="ln dash" d="M560 60 L442 105" marker-end="url(#vt1)"/>
+<path class="ln dash" d="M560 180 L442 140" marker-end="url(#vt1)"/>
+<text class="m" x="10" y="240">Čárkovaně vstup: okno GUI typované klávesy a myš, okno VT bajty; relace je podle režimu programu zapíše do jeho stdin.</text>
+</svg>
+<figcaption>Emulátor běží v relaci; okno dostane buňky nebo bajty podle toho, co umí.</figcaption>
+</figure>
+
+- **Emulátor je v relaci** (`libs/term/src/emu/`, parser `vte`, podmnožina
+  xterm: 256 barev i truecolor, alternativní obrazovka 1049, pohyby
+  kurzoru, oblasti posunu, vkládání a mazání řádků, bracketed paste,
+  hlášení myši 1000/1002/1003 v kódování SGR 1006). Výstup programu jde do
+  emulátoru vždy, takže přepnutí uprostřed běhu nic neztratí.
+- **Kdy se blok přepne:** program vypne kanonický režim (`ICANON` přes
+  `ttyproto`), zapne alternativní obrazovku, nebo to chce manifest
+  (`[app] terminal = "vt"`, pro programy, které alternativní obrazovku
+  nezapínají hned). Zpět, když obojí skončí, nejpozději koncem programu.
+  Rozpracované řádky výstupu se před přepnutím vypíšou do bloku.
+- **Okno GUI** dostane jen změněné buňky: emulátor si značí změněné řádky
+  a relace pošle úseky (`VtCells`, nejvýš asi 1000 buněk na zprávu, aby se
+  i 200x60 vešlo do zpráv kanálu) s polohou kurzoru. Celou obrazovku
+  posílá jen při přepnutí, změně velikosti a připojení jiného okna.
+- **Okno VT** (sshd, `Hello` s příznakem `VT_RAW`) dostane bajty programu
+  beze změny (`VtRaw`), terminál klienta je vykreslí sám; okno, které se
+  připojí uprostřed běhu, dostane obrazovku jako sekvence (`Emu::ansi`).
+- **Vstup:** okno GUI posílá typované klávesy, myš a vložený text; relace
+  je kóduje podle režimu programu (kurzorové klávesy, bracketed paste,
+  myš jen když ji program zapnul). Okno VT posílá bajty. Ctrl+C při `ISIG`
+  program ukončí, v surovém režimu je to bajt 0x03. Textová výzva vstupu
+  se v surovém terminálu neukazuje.
+- **Velikost** = velikost okna (`Hello`, `Resize`); program ji čte
+  `GET_SIZE` a změnu hlásí událost z `WATCH_SIZE` (`SIGWINCH`).
+- **Zpětný tlak:** když okno nestíhá (víc než 64 zpráv ve frontě relace),
+  vlákno řádku nečte výstup programu; sshd nečte zprávy relace, dokud
+  klientovi neodešle 256 KiB. Rychlý výpis tak zdrží program, paměť
+  neroste.
+
+**Interaktivní `ssh`** (bez příkazu, s terminálem) si vyžádá PTY o
+velikosti okna, přepne svůj terminál do surového režimu a předává bajty
+oběma směry; změnu velikosti posílá serveru (`window-change`). Blok se tím
+přepne na surový terminál a shell serveru je v něm celý
+**[ověřeno v QEMU]** (náš sshd přes loopback).
+
+**Přístupnost** **[navrženo]**: čtečka obrazovky dostane obsah mřížky jako
+text po řádcích (`VtView::row_text` existuje, okno ho zatím do stromu
+přístupnosti nedává).
+
+**Měření** (QEMU TCG na hostiteli Windows, x86_64, debug, revize
+`0cc476a7`, 4 jádra):
+
+| Výpis (100 B na řádek) | 80x24 | 200x60 |
+|---|---|---|
+| místně v surovém terminálu, 20 000 řádků (`0cc476a7`) | 656 ms; 7 zpráv `VtCells`, 3 153 buněk | 958 ms; 20 zpráv, 18 195 buněk |
+| přes `ssh`, shell serveru po řádcích, 3 000 řádků (`0cc476a7`) | 404 ms; 7 zpráv, 1 888 buněk | 451 ms; 25 zpráv, 20 193 buněk |
+| přes `ssh`, surový terminál na serveru, 3 000 řádků (`0cc476a7`) | 937 ms; 12 zpráv, 6 096 buněk | 1 022 ms; 26 zpráv, 19 688 buněk |
+
+Oknu jdou jen změny od posledního snímku: 20 000 řádků v okně 80x24 je
+1,6 milionu vypsaných buněk, poslaných je asi 3 tisíce. Před úpravou
+kreslení okna (snímek dole kreslí jen dvě obrazovky historie, ne 2000
+řádků) běžel výpis přes `ssh` v řádkovém režimu asi 10 řádků za sekundu.
 
 ### Velké soubory: hodnota „soubor“
 

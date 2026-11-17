@@ -53,8 +53,8 @@ předchozí slot.
 
 ## Rozložení ESP
 
-ESP má od instalátoru 512 MiB (`installplan::ESP_BYTES`, komentář tam už
-počítá se sloty A/B). Názvy 8.3 kvůli `libs/fatw`.
+ESP má od instalátoru 1 GiB (`installplan::ESP_BYTES`, rozhodnutí
+uživatele 17. 11.; dřív 512 MiB, takové instalace mimo testy nejsou). Názvy 8.3 kvůli `libs/fatw`.
 
 ```text
 EFI/BOOT/BOOTX64.EFI      zavadec (BOOTAA64.EFI na aarch64), jeden, ne ve slotech
@@ -75,12 +75,14 @@ os/kernel.elf, os/initfs.img   stare rozlozeni (bez slotu): zavadec ho bere jako
   ([Navazuje Secure Boot](#navazuje-secure-boot)).
 - ⚠️ **Místo:** slot = jádro + initfs. Instalovaný initfs (`instfs`, bez
   vývojového profilu) měl 15. 11. se zavaděčem a jádrem 108-114 MiB
-  (debug, [Rychlost instalace](instalace.md#rychlost-instalace)); dva
-  sloty se do 512 MiB vejdou. Initfs ale roste (FFmpeg, SDL, C++): **nad
-  ~240 MiB na slot se dva sloty nevejdou.** `xtask serve-update` velikost
-  zkontroluje a odmítne. ESP zůstává 512 MiB (rozhodnutí uživatele;
-  1 GiB je otevřená otázka). Řešení přijde s krokem 2 návrhu (systém
-  jako dataset, na ESP jen malý initfs).
+  (debug, [Rychlost instalace](instalace.md#rychlost-instalace)), tedy
+  asi pětinu místa pro slot. Initfs ale roste (FFmpeg, SDL, C++): **slot
+  pojme nejvýš 504 MiB** (`updateproto::limits::SLOT_BYTES`: polovina ESP
+  1 GiB bez zavaděče, stavu a rezervy FAT 16 MiB; dřív s ESP 512 MiB
+  248 MiB). Větší verzi `xtask serve-update` odmítne a `updated` odmítne
+  už manifest (součet souborů); nad 80 % slotu oba varují. Řešení
+  růstu přijde s krokem 2 návrhu (systém jako dataset, na ESP jen malý
+  initfs).
 - **`updated` ověří místo před stažením:** volné místo na ESP po
   smazání neaktivního slotu musí pokrýt součet `size` z manifestu
   (+ zaokrouhlení na clustery). Jinak odmítne hláškou „Aktualizace
@@ -324,7 +326,10 @@ ze kterého běží systém, ani zavaděč.
   z `/system/config/aktualizace.toml`),
 - **ESP:** pohled jen na naši ESP, ze které se startovalo (níže),
 - **FS:** jen `/system/update` (připojené jako `/stav`, vlastník uživatel
-  `updated` 904; nejvyšší známá verze) - jiné soubory nevidí; nastavení
+  `updated` 904; nejvyšší známá verze) - jiné soubory nevidí. Složku
+  a právo průchodu `/` a `/system` pro 904 zakládá init při každém startu
+  hned po FS (`update::prepare`, jako u logd), ne až se spuštěním služby:
+  popis oprávnění kořene je tak stejný, ať aktualizace běží, nebo ne; nastavení
   `aktualizace.toml` čte init a pošle ho službě ve startovní zprávě,
 - **kanál `grants`** ke službě účtů (ověření grantu úkonu `SYSTEM_UPDATE`),
 - kanál od initu (příkaz `update` ze shellu, událost „start zdravý“).
@@ -451,7 +456,7 @@ soubory balíčku).
 **V QEMU od konce do konce** **[ověřeno v QEMU]** (`cargo xtask test
 --only aktualizace`, `xtask/src/updatetest.rs` a sada `aktualizace`
 v `user/init/src/tests/update.rs`; běží i v plné sadě): spouštěcí disk
-NVMe jako po instalaci (GPT s naší ESP 512 MiB: zavaděč, slot A = verze 1
+NVMe jako po instalaci (GPT s naší ESP 1 GiB: zavaděč, slot A = verze 1
 s podepsaným manifestem, oba soubory stavu; náš oddíl s FS), dočasný
 klíč jen pro běh, pomocný server s balíčky `good` (verze 2), `broken`
 (verze 3: v initfs je místo `accountd` program `echo`, takže služba účtů

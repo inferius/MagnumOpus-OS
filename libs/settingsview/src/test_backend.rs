@@ -75,7 +75,6 @@ impl TestBackend {
                 a.targets.remove(i);
                 FromService::Done {}
             }
-            FromClient::ErrorMessage { .. } => return None,
             FromClient::Get { key } => match self.values.get(&key) {
                 Some(v) => FromService::Value { value: v.clone() },
                 None => err(SettingsError::UnknownKey),

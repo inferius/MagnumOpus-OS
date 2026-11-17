@@ -49,6 +49,7 @@ id = "org.magnumopus.netprobe"   # povinné: a-z A-Z 0-9 . - _
 name = "Síťová sonda"            # pro dotazy uživateli
 static_tls_reserve = "8K"        # rezerva statického TLS pro dlopen (výchozí 2K, nejvýš 64K)
 reserve = ["0x10000-0x7fff0000"] # rozsahy adres rezervované před zavedením (nejvýš 8, Windows vrstva)
+terminal = "vt"                  # program ze shellu hned v surovém terminálu (výchozí "line", navrh-shell.md)
 
 [limits]                         # rozpočet jobu (bez sekce = bez limitu)
 memory = "16M"                   # uživatelská paměť
@@ -295,11 +296,13 @@ na něm nemají odpovědi, každá stojí sama za sebe.
 |---|---|---|
 | `ASK` (100) | netd → fwd | id, aplikace, protokol, cíl, jméno hostitele |
 | `NETWORK` (101) | netd → fwd | brána, MAC brány |
+| `ASK_WITHDRAW` (102) | netd → fwd | id: dotaz už neplatí (klient zrušil požadavek nebo zavřel socket); fwd ho stáhne i od agenta |
 | `ANSWER` (110) | fwd → netd | id, povolit (jen tento požadavek) |
 | `CONFIG` (111) | fwd → netd | `FwConfig`: profil, filtr, blokované domény, rozhodnutí uživatele, kapacita auditu |
 | `QUESTION` (120) | fwd → agent | id, aplikace, jméno aplikace, protokol, cíl, jméno hostitele |
 | `DECIDE` (121) | agent → fwd | id, volba |
 | `NETWORK_QUESTION` (122) | fwd → agent | id, id sítě, brána |
+| `QUESTION_WITHDRAW` (124) | fwd → agent | id: zavřít dialog dotazu, rozhodnutí se zahodí (žádný osiřelý dialog) **[ověřeno v QEMU]** |
 | `CLASSIFY` (123) | agent → fwd | id, profil |
 | `CONFIG_GET` (130) | agent → fwd | → konfigurace TOML |
 | `CONFIG_SET` (131) | agent → fwd | konfigurace TOML → () |

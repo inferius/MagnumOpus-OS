@@ -5,7 +5,7 @@ Klient SSH: `ssh`, `scp` a `sftp` v jednom programu se std (chování podle `arg
 ## Klíčové soubory
 
 - `src/session.rs` - TCP + `ssh::client::ClientConn`, rozhodnutí klienta (`Back`): `~/.ssh/known_hosts`, identity a podpis přes kanál podpisu (`rt::agent`, `accountproto::agent`), heslo k serveru se skrytým vstupem (ECHO přes `rt::tty`); `Sess::pump` vybírá data kanálu do fronty (bez toho klient nepřijme další vstup a bajty z TCP by se ztratily).
-- `src/main.rs` - `ssh` (exec, shell po řádcích), `src/transfer.rs` - `scp` a `sftp` nad `ssh::sftp_client`.
+- `src/main.rs` - `ssh` (exec, bez terminálu shell po řádcích), `src/interactive.rs` - `ssh server` s terminálem: PTY o velikosti terminálu, vlastní terminál v surovém režimu (`Mode::make_raw`, vrací ho `Restore` i při chybě), bajty oběma směry, `WATCH_SIZE` -> `window-change`; `src/transfer.rs` - `scp` a `sftp` nad `ssh::sftp_client`.
 
 ## Invarianty
 

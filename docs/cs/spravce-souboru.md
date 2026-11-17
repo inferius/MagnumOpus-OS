@@ -137,6 +137,35 @@ folders = false               # otevírá složky (správce souborů)
 reveal = false                # soubor bez aplikace ukáže (správce)
 ```
 
+Aplikace z disku ([Aplikace](aplikace.md)) může soubor otevírat jako
+argument programu (`[[run]]`, např. Wine pro `.exe`, `.msi`, `.bat`)
+**[ověřeno v QEMU]** x86_64 i aarch64 (sada `gui`: aplikace z disku a `.sonda`; sada `wine`: `.exe`):
+
+```toml
+[[run]]
+extensions = ["msi"]
+args = ["msiexec", "/i", "{path}"]   # {path} = cesta souboru
+warn_origin = true                   # stažený soubor jen po dotazu
+```
+
+Služba aplikaci spustí v relaci (`appdisk::launch`) s těmito argumenty
+a pracovním adresářem ve složce souboru; akce se nevolá. Asociace
+`[[run]]` aplikace z initfs je chyba (`není nainstalovaná`).
+
+**Varování „staženo z internetu“** (`warn_origin`) **[ověřeno v QEMU]**
+x86_64 i aarch64 (sada `gui`, test aplikace z disku):
+- Služba přečte značku původu [`sys.origin`](stahovani.md#původ-souboru-sysorigin)
+  relací FS uživatele.
+- Soubor bez značky se spustí bez dotazu.
+- Se značkou se init zeptá systémovým dialogem kompozitoru (vlastní kanál
+  `dialog`, aplikace ho nemůže zfalšovat ani potvrdit umělým vstupem):
+  „Soubor „setup.exe“ je stažený z internetu (<adresa>). Spustit ho?“,
+  volby **Spustit** (Enter) a **Zrušit** (Esc, odpověď `err spuštění
+  zrušeno`).
+- Rozhodnutí se neukládá a značka zůstává, takže se dialog ukáže při
+  každém spuštění.
+- Bez kompozitoru se soubor se značkou nespustí.
+
 Služba **„otevři cestu“** v initu (`user/init/src/open.rs`) má pro
 každou relaci vlastní kanál, takže cestu ověří identitou uživatele
 (`STAT` přes jeho relaci FS) a aplikaci případně spustí v jeho relaci.

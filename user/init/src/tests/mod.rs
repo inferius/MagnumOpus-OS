@@ -11,7 +11,9 @@ mod audio_role;
 mod accounts;
 mod accounts_shell;
 mod exec;
+mod exec_vt;
 mod ssh_client;
+mod ssh_vt;
 mod agent;
 mod agent_shell;
 pub mod diag;
@@ -45,6 +47,7 @@ mod gui_video;
 mod gui_clients;
 mod gui_player;
 mod gui_recovery;
+mod apps_disk;
 mod gui_role;
 mod gui_settings;
 mod settings_audio;
@@ -52,6 +55,7 @@ mod settings_service;
 mod settings_shell;
 mod wine_gui;
 mod wine_net;
+mod wine_open;
 mod wine_w4;
 mod gui_palette;
 mod gui_snapshot;
@@ -62,6 +66,7 @@ pub mod net;
 mod net_bind;
 mod net_lo;
 mod net_ready;
+mod net_start;
 mod net_v2;
 mod nic;
 pub mod power;
@@ -140,6 +145,7 @@ const SUITES: &[(&str, Where)] = &[
     ("cstd dyn", Where::Systest),
     ("cpp", Where::Systest),
     ("sit soubeh", Where::Init(net_v2::TESTS)),
+    ("sit soubeh", Where::Init(net_start::TESTS)),
     ("sit pripravenost", Where::Init(net_ready::TESTS)),
     ("sit loopback", Where::Init(net_lo::TESTS)),
     ("TLS a HTTP", Where::Init(web::TESTS)),

@@ -9,7 +9,9 @@
 //! - shell s PTY: okno terminalu (`term::ui::App`) prevedene na VT100
 //!   (alternativni obrazovka, prekresleni od leveho horniho rohu),
 //!   klavesy z `term::vtkeys`; zmena velikosti okna = `App::resize`;
-//!   `exit` nebo Ctrl+D na prazdnem radku kanal ukonci.
+//!   `exit` nebo Ctrl+D na prazdnem radku kanal ukonci. Program v surovem
+//!   terminalu (`App::vt_active`): jeho bajty jdou klientovi beze zmeny
+//!   (passthrough, okno VT `App::vt_raw`) a bajty klienta programu.
 //! - shell bez PTY nebo exec: radek v relaci, vystup jako text
 //!   (`term::vt::item`), kod ukonceni 0 / 1.
 //! - subsystem sftp (i scp z OpenSSH 9+): `ssh::sftp` nad relaci FS uctu
@@ -40,6 +42,8 @@ use term::vtkeys::VtKeys;
 use proto::Req;
 
 const TICK: Duration = Duration::from_millis(100);
+/// Nad tolik neodeslanych bajtu kanalu se zpravy termd nectou.
+const OUT_HIGH: usize = 256 * 1024;
 /// Odpoved sshd / initu.
 const REPLY: Duration = Duration::from_secs(15);
 
@@ -52,6 +56,8 @@ fn call(parent: &Channel, r: &Req) -> Result<libos::Message, Error> {
 struct Back<'a> {
     parent: &'a Channel,
     starts: Vec<(u32, Start)>,
+    /// Zmeny velikosti okna klienta (kanal, sloupce, radky).
+    winch: Vec<(u32, u32, u32)>,
 }
 
 impl Backend for Back<'_> {
@@ -73,7 +79,9 @@ impl Backend for Back<'_> {
         self.starts.push((chan, start));
         true
     }
-    fn winch(&mut self, _chan: u32, _cols: u32, _rows: u32) {}
+    fn winch(&mut self, chan: u32, cols: u32, rows: u32) {
+        self.winch.push((chan, cols, rows));
+    }
 }
 
 /// Interaktivni terminal (shell s PTY).
@@ -84,6 +92,8 @@ struct Shell {
     drawn_at: u64,
     /// Vstup od klienta pred pripojenim k relaci (jinak by se ztratil).
     early: Vec<u8>,
+    /// Bezel minule surovy terminal (po jeho konci znovu nase obrazovka).
+    vt: bool,
 }
 
 /// Velikost terminalu klienta; 0 (klient bez terminalu, `ssh -tt`
@@ -253,9 +263,12 @@ impl Worker {
                 let (cols, rows) = size(cols, rows);
                 let mut app = App::new(Theme::dark(), cols, rows);
                 app.welcome = true;
+                // Klient je terminal VT: surovy terminal programu bez
+                // prevodu (`VtRaw`), ne mrizka bunek.
+                app.vt_raw = true;
                 app.start(0);
                 send(&termd, app.take_out());
-                Kind::Shell(Shell { app, keys: VtKeys::new(), dirty: true, drawn_at: 0, early: Vec::new() })
+                Kind::Shell(Shell { app, keys: VtKeys::new(), dirty: true, drawn_at: 0, early: Vec::new(), vt: false })
             }
             Start::Shell { pty: None } => {
                 send(&termd, vec![ClientMsg::Attach { session: 0 }]);
@@ -277,7 +290,11 @@ impl Worker {
 
     /// Zpravy termd jednoho kanalu.
     fn termd_msgs(c: &mut Chan) {
-        while let Ok(m) = c.termd.try_read() {
+        // Pomaly klient: dalsi zpravy az po odeslani (tlak zpet na relaci,
+        // jinak by rychly vystup programu rostl v pameti spojeni).
+        while c.out.len() < OUT_HIGH
+            && let Ok(m) = c.termd.try_read()
+        {
             let Ok(sm) = ServerMsg::decode(&m.data) else { continue };
             match &mut c.kind {
                 Kind::Shell(s) => {
@@ -332,6 +349,11 @@ impl Worker {
                     s.early.extend_from_slice(data);
                     return;
                 }
+                // Surovy terminal: bajty klienta patri programu.
+                if s.app.vt_raw_input(data) {
+                    send(&c.termd, s.app.take_out());
+                    return;
+                }
                 for k in s.keys.feed(data) {
                     // exit / Ctrl+D na prazdnem radku: konec terminalu.
                     let empty = s.app.editor.text.trim().is_empty();
@@ -363,11 +385,21 @@ impl Worker {
         }
     }
 
-    fn step(&mut self, back_starts: Vec<(u32, Start)>) {
+    fn step(&mut self, back_starts: Vec<(u32, Start)>, winch: Vec<(u32, u32, u32)>) {
         for (num, start) in back_starts {
             if let Err(e) = self.open(num, start) {
                 println!("sshd-conn: kanal {num}: {e}");
                 let _ = self.conn.finish(num, 1);
+            }
+        }
+        for (num, cols, rows) in winch {
+            if let Some(c) = self.chans.iter_mut().find(|c| c.num == num)
+                && let Kind::Shell(s) = &mut c.kind
+            {
+                let (cols, rows) = size(cols, rows);
+                s.app.resize(cols, rows);
+                send(&c.termd, s.app.take_out());
+                s.dirty = true;
             }
         }
         // Data od klienta.
@@ -381,6 +413,23 @@ impl Worker {
         for c in &mut self.chans {
             Self::termd_msgs(c);
             if let Kind::Shell(s) = &mut c.kind {
+                // Surovy terminal: bajty programu beze zmeny, snimek ne.
+                let raw = s.app.take_vt_bytes();
+                c.out.extend_from_slice(&raw);
+                let vt = s.app.vt_active();
+                if vt {
+                    s.vt = true;
+                    continue;
+                }
+                if s.vt {
+                    // Program skoncil nebo se vratil do radkoveho rezimu:
+                    // zpet nase obrazovka (program mohl alternativni
+                    // obrazovku vypnout) a cele prekresleni.
+                    s.vt = false;
+                    c.out.extend_from_slice(b"\x1b[0m\x1b[?1049h\x1b[?25l\x1b[2J");
+                    s.dirty = true;
+                    s.drawn_at = 0;
+                }
                 // Samotne Esc po pauze.
                 if s.keys.has_pending() {
                     for k in s.keys.flush() {
@@ -518,7 +567,7 @@ fn main(mut startup: Startup) -> i64 {
             break;
         }
         // Vstup do sunset, dokud ho bere.
-        let mut back = Back { parent: &w.parent, starts: Vec::new() };
+        let mut back = Back { parent: &w.parent, starts: Vec::new(), winch: Vec::new() };
         loop {
             if !w.tcp_in.is_empty() {
                 match w.conn.input(&w.tcp_in) {
@@ -539,8 +588,8 @@ fn main(mut startup: Startup) -> i64 {
                 break;
             }
         }
-        let starts = back.starts;
-        w.step(starts);
+        let (starts, winch) = (back.starts, back.winch);
+        w.step(starts, winch);
         if w.flush_tcp().is_err() {
             break;
         }

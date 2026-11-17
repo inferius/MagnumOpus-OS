@@ -66,16 +66,15 @@ Verze 1 (nejstarší přijatá 1), rámování `legacy tagged`, neznámá operac
 | `watch` | 4 | client | - | Odběr změn: po odpovědi chodí `changed` při každé změně, ať ji udělal kdokoli (lišta, shell, jiné okno). |
 | `actions` | 5 | client | - | Úkony, které služba zná (tabulka je malá, jedna stránka). |
 | `invoke` | 6 | client | `action: str(max 64)`, `target: str(max 64)` | Provede úkon `action` s argumentem `target` (id z `ActionInfo.targets`). |
-| `error_message` | 199 | client | `code: i32` | Chybova odpoved (kod `abi::Error` nebo vlastni chyby protokolu). |
 | `changed` | 110 | service | `key: str(max 64)`, `value: Value` | Změna klíče (jen po `watch`). |
 | `keys_changed` | 111 | service | - | Klíče, úkony nebo jejich možnosti se změnily (připojené zařízení, médium); klient zavolá `list` a `actions` znovu (jen po `watch`). |
-| `keys` | 101 | service | `keys: list<KeyInfo>(max 16)`, `more: bool` | Odpoved na `list`. |
-| `value` | 102 | service | `value: Value` | Odpoved na `get`. |
-| `stored` | 103 | service | `value: Value` | Odpoved na `set`. |
-| `watching` | 104 | service | - | Odpoved na `watch`. |
-| `action_list` | 105 | service | `actions: list<ActionInfo>(max 16)` | Odpoved na `actions`. |
-| `done` | 106 | service | - | Odpoved na `invoke`. |
-| `error_message` | 199 | service | `code: i32` | Chybova odpoved (kod `abi::Error` nebo vlastni chyby protokolu). |
+| `keys` | 101 | service | `keys: list<KeyInfo>(max 16)`, `more: bool` | Odpověď na `list`. |
+| `value` | 102 | service | `value: Value` | Odpověď na `get`. |
+| `stored` | 103 | service | `value: Value` | Odpověď na `set`. |
+| `watching` | 104 | service | - | Odpověď na `watch`. |
+| `action_list` | 105 | service | `actions: list<ActionInfo>(max 16)` | Odpověď na `actions`. |
+| `done` | 106 | service | - | Odpověď na `invoke`. |
+| `error_message` | 199 | service | `code: i32` | Chybová odpověď (kód `abi::Error` nebo vlastní chyby protokolu). |
 
 **`SettingsError`** (výčet, `i32`, strict) Chyby protokolu (vlastní, -1000..-1999). Systémové chyby (`abi`) jen pro selhání služby samotné (zápis souboru, kompozitor).
 

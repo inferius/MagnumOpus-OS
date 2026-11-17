@@ -1,5 +1,5 @@
 # Vygenerovano (`cargo xtask idl`): fuzz cil dekoderu protokolu settingsproto.
-# Spusteni ve WSL: cargo fuzz run decode (v teto slozce).
+# Spusteni ve WSL z korene repozitare: cargo fuzz run --fuzz-dir fuzz/settingsproto decode
 [package]
 name = "settingsproto-fuzz"
 version = "0.0.0"

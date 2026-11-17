@@ -56,6 +56,7 @@ fn info_roundtrip() {
         dns: vec![v4(10, 0, 2, 3)],
         rights: rights::CLIENT,
         unauthenticated_fallback: true,
+        version: crate::VERSION,
     };
     let mut w = Writer::new();
     i.put(&mut w);

@@ -115,7 +115,9 @@ fn exec_roundtrip() {
     assert_eq!(Exec::decode(&[9, 0, 0, 0]), Err(Error::NotSupported));
     let many = Exec { args: vec![String::new(); crate::exec::MAX_ARGS + 1], ..e.clone() };
     assert_eq!(many.encode(), Err(Error::InvalidArgs));
-    assert_eq!(exec_reply_parse(&exec_reply(Ok(()))).unwrap(), Ok(()));
+    assert_eq!(exec_reply_parse(&exec_reply(Ok(0))).unwrap(), Ok(0));
+    let vt = crate::launched::TERMINAL_VT;
+    assert_eq!(exec_reply_parse(&exec_reply(Ok(vt))).unwrap(), Ok(vt));
     assert_eq!(exec_reply_parse(&exec_reply(Err((Error::NotFound, "ping: neni")))).unwrap(), Err((Error::NotFound, String::from("ping: neni"))));
 }
 
@@ -135,4 +137,30 @@ fn all_roles_fit() {
     let mut r = Reader::new(&b);
     request_head(&mut r).unwrap();
     assert_eq!(Launch::decode(&mut r).unwrap(), l);
+}
+
+#[test]
+fn disk_apps_roundtrip_and_source() {
+    use crate::apps::{DiskApp, decode, encode};
+    let a = DiskApp {
+        id: String::from("org.x.ed"),
+        name: String::from("Editor"),
+        dir: String::from("/apps/org.x.ed"),
+        program: String::from("/apps/org.x.ed/bin/ed"),
+        args: vec![String::from("--novy")],
+        manifest: String::from("[app]\nid = \"org.x.ed\"\n"),
+    };
+    let b = encode(&[a.clone()]);
+    assert_eq!(decode(&b).unwrap(), vec![a.clone()]);
+    assert_eq!(a.command_path("ed-cli"), "/apps/org.x.ed/ed-cli");
+    // Zdroj App projde kodovanim (LOOKUP).
+    let src = Source::App { id: a.id.clone(), path: a.program.clone() };
+    let mut w = Writer::new();
+    src.encode(&mut w);
+    let b = w.finish();
+    assert_eq!(Source::decode(&mut Reader::new(&b)).unwrap(), src);
+    // Prilis mnoho polozek se odmitne.
+    let mut w = Writer::new();
+    w.u32(100_000);
+    assert!(decode(&w.finish()).is_err());
 }

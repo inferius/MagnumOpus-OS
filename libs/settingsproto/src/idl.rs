@@ -12,12 +12,12 @@ use wire::{Reader, Writer};
 pub const VERSION: u32 = 1;
 /// Nejstarsi verze, kterou strana prijme.
 pub const MIN_VERSION: u32 = 1;
-pub const MAX_KEY: i64 = 64;
-pub const MAX_LABEL: i64 = 120;
-pub const MAX_TEXT: i64 = 256;
-pub const MAX_CHOICE: i64 = 64;
-pub const MAX_CHOICES: i64 = 16;
-pub const MAX_PAGE: i64 = 16;
+pub const MAX_KEY: usize = 64;
+pub const MAX_LABEL: usize = 120;
+pub const MAX_TEXT: usize = 256;
+pub const MAX_CHOICE: usize = 64;
+pub const MAX_CHOICES: usize = 16;
+pub const MAX_PAGE: usize = 16;
 
 /// Cisla operaci.
 pub mod op {
@@ -27,7 +27,6 @@ pub mod op {
     pub const WATCH: u32 = 4;
     pub const ACTIONS: u32 = 5;
     pub const INVOKE: u32 = 6;
-    pub const ERROR_MESSAGE: u32 = 199;
     pub const CHANGED: u32 = 110;
     pub const KEYS_CHANGED: u32 = 111;
     pub const KEYS: u32 = 101;
@@ -36,6 +35,7 @@ pub mod op {
     pub const WATCHING: u32 = 104;
     pub const ACTION_LIST: u32 = 105;
     pub const DONE: u32 = 106;
+    pub const ERROR_MESSAGE: u32 = 199;
 }
 
 /// Zbyva bajtu ve zprave (kontrola poctu pred alokaci).
@@ -59,6 +59,12 @@ fn get_str(r: &mut Reader, max: usize) -> Result<String> {
     core::str::from_utf8(r.take(n)?).map(String::from).map_err(|_| Error::InvalidArgs)
 }
 
+fn get_array<const N: usize>(r: &mut Reader) -> Result<[u8; N]> {
+    let mut a = [0u8; N];
+    a.copy_from_slice(r.take(N)?);
+    Ok(a)
+}
+
 fn get_bytes(r: &mut Reader, max: usize) -> Result<Vec<u8>> {
     let n = r.u32()? as usize;
     if n > max {
@@ -75,6 +81,26 @@ fn take_handle<H, I: Iterator<Item = H>>(hs: &mut I, kind: u32, rights: u32, che
         return Err(Error::InvalidArgs);
     }
     Ok(h)
+}
+
+/// Chyba volani: vlastni chyba protokolu (`E`, kody -1000..-1999), nebo
+/// systemova (`abi::Error`). Parovani odpovedi: `legacy tagged` v poradi
+/// pozadavku (dela volajici), `v1` podle cisla pozadavku.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Failure<E> {
+    Proto(E),
+    Sys(Error),
+}
+
+impl<E> Failure<E> {
+    /// Z kodu chyboveho hlaseni (`error_message`): `proto` prevede vlastni
+    /// kod (`None` = neni z protokolu), jinak systemova chyba.
+    pub fn from_code(code: i32, proto: impl Fn(i32) -> Option<E>) -> Self {
+        match proto(code) {
+            Some(e) => Failure::Proto(e),
+            None => Failure::Sys(Error::from_code(i64::from(code)).unwrap_or(Error::IoError)),
+        }
+    }
 }
 
 /// Chyby protokolu (vlastni, -1000..-1999). Systemove chyby (`abi`) jen pro selhani sluzby samotne (zapis souboru, kompozitor).
@@ -164,7 +190,7 @@ impl Scope {
 }
 
 /// Hodnota klice.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Value {
     Bool { v: bool },
     Int { v: i64 },
@@ -205,7 +231,7 @@ impl Value {
                 Self::Bool { v }
             }
             2 => {
-                let v = (r.u64()? as i64);
+                let v = r.u64()? as i64;
                 Self::Int { v }
             }
             3 => {
@@ -222,7 +248,7 @@ impl Value {
 }
 
 /// Moznost volby: id (hodnota) a popis pro cloveka.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChoiceOpt {
     pub id: String,
     pub label: String,
@@ -245,7 +271,7 @@ impl ChoiceOpt {
 }
 
 /// Druh hodnoty klice (rozhrani podle nej voli ovladaci prvek a nic nehada).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Kind {
     Bool {  },
     /// Cele cislo v mezich s krokem.
@@ -290,9 +316,9 @@ impl Kind {
                 Self::Bool {  }
             }
             2 => {
-                let min = (r.u64()? as i64);
-                let max = (r.u64()? as i64);
-                let step = (r.u64()? as i64);
+                let min = r.u64()? as i64;
+                let max = r.u64()? as i64;
+                let step = r.u64()? as i64;
                 Self::Int { min, max, step }
             }
             3 => {
@@ -309,7 +335,7 @@ impl Kind {
 }
 
 /// Popis klice.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct KeyInfo {
     pub key: String,
     pub label: String,
@@ -341,7 +367,7 @@ impl KeyInfo {
 }
 
 /// Ukon sluzby (ne nastaveni: odpojit medium, ...). Tabulka ukonu je pevna ve sluzbe, kazdy ma vlastni kontrolu opravneni; `targets` = platne argumenty prave ted (zivy seznam), jiny argument sluzba odmitne (`bad_value`).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ActionInfo {
     pub id: String,
     pub label: String,
@@ -371,7 +397,7 @@ impl ActionInfo {
 }
 
 /// Zpravy, ktere posila strana `client` (pozadavky, odpovedi na pozadavky druhe strany, chyba).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FromClient {
     /// Klice, ktere sluzba zna, od poradi `start`; `more` = dalsi stranka od `start + pocet`.
     List { start: u32 },
@@ -385,8 +411,6 @@ pub enum FromClient {
     Actions {  },
     /// Provede ukon `action` s argumentem `target` (id z `ActionInfo.targets`).
     Invoke { action: String, target: String },
-    /// Chybova odpoved (kod `abi::Error` nebo vlastni chyby protokolu).
-    ErrorMessage { code: i32 },
 }
 
 impl FromClient {
@@ -435,12 +459,6 @@ impl FromClient {
                 w.str(&target);
                 wr
             }
-            Self::ErrorMessage { code } => {
-                let mut wr = Writer::op(op::ERROR_MESSAGE);
-                let w = &mut wr;
-                w.i32(code);
-                wr
-            }
         };
         let data = w.finish();
         if data.len() > 65536 {
@@ -481,10 +499,6 @@ impl FromClient {
                 let target = get_str(r, 64)?;
                 Self::Invoke { action, target }
             }
-            op::ERROR_MESSAGE => {
-                let code = r.i32()?;
-                Self::ErrorMessage { code }
-            }
             _ => return Err(Error::NotSupported),
         };
         // Nadbytecne handly = chyba (zbytek dat smi byt: pole novejsi verze).
@@ -496,7 +510,7 @@ impl FromClient {
 }
 
 /// Zpravy, ktere posila strana `service` (pozadavky, odpovedi na pozadavky druhe strany, chyba).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FromService {
     /// Zmena klice (jen po `watch`).
     Changed { key: String, value: Value },
