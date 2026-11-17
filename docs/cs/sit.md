@@ -839,6 +839,7 @@ Hlavička požadavku `op u32, id u32, termín u64`, odpovědi `id u32, stav i32`
 | `flags` | `u8` |  |
 | `app` | `str(max 128)` |  |
 | `quota` | `Quota` |  |
+| `scope` | `u64` | Relace uživatele (0 = zdědit / bez relace). |
 
 **`AuditRecord`** (struktura, strict) Záznam auditu firewallu.
 

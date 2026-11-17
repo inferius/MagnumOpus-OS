@@ -306,7 +306,7 @@ in a user session. All callers go through it:
 
 | Caller | Path | Permission |
 |---|---|---|
-| the command `app revoke <app> [net\|gui\|audio\|all] [--session N]` | `powerproto` `APP_REVOKE` (18), the list `app` = `APP_LIST` (19) | own session without a question, another session the administration action `APP_REVOKE` (10) |
+| the command `app revoke <app> [net\|gui\|audio\|all] [--session N]` | `powerproto` `APP_REVOKE` (19), the list `app` = `APP_LIST` (20) | own session without a question, another session the administration action `APP_REVOKE` (10) |
 | Settings (GUI thread, batch D3) | the settings service in init calls `revoke::run` and `revoke::apps` directly | own session only |
 | logout, end of a remote session | `revoke::session_ended` | system |
 | `permissions revoke` (microphone) | `revoke::permission_revoked` | the session's user |

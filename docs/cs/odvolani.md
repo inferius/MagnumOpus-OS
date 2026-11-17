@@ -294,7 +294,7 @@ přes ni:
 
 | Volající | Cesta | Oprávnění |
 |---|---|---|
-| příkaz `app revoke <aplikace> [net\|gui\|audio\|all] [--session N]` | `powerproto` `APP_REVOKE` (18), seznam `app` = `APP_LIST` (19) | vlastní relace bez dotazu, cizí relace úkon správy `APP_REVOKE` (10) |
+| příkaz `app revoke <aplikace> [net\|gui\|audio\|all] [--session N]` | `powerproto` `APP_REVOKE` (19), seznam `app` = `APP_LIST` (20) | vlastní relace bez dotazu, cizí relace úkon správy `APP_REVOKE` (10) |
 | Nastavení (vlákno GUI, dávka D3) | služba nastavení v initu volá `revoke::run` a `revoke::apps` přímo | jen vlastní relace |
 | odhlášení, konec vzdálené relace | `revoke::session_ended` | systém |
 | `permissions revoke` (mikrofon) | `revoke::permission_revoked` | uživatel relace |

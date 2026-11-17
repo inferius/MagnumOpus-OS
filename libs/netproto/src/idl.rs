@@ -604,6 +604,8 @@ pub struct Restriction {
     pub flags: u8,
     pub app: String,
     pub quota: Quota,
+    /// Relace uzivatele (0 = zdedit / bez relace).
+    pub scope: u64,
 }
 
 impl Restriction {
@@ -614,6 +616,7 @@ impl Restriction {
         if self.app.len() > 128 { return Err(Error::InvalidArgs); }
         w.str(&self.app);
         self.quota.put(w, hs, ver)?;
+        w.u64(self.scope);
         Ok(())
     }
 
@@ -623,7 +626,8 @@ impl Restriction {
         let flags = r.u8()?;
         let app = get_str(r, 128)?;
         let quota = Quota::get(r, hs, ver, check)?;
-        Ok(Self { rights, policy, flags, app, quota })
+        let scope = r.u64()?;
+        Ok(Self { rights, policy, flags, app, quota, scope })
     }
 }
 

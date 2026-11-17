@@ -260,8 +260,8 @@ mod op {
     #[allow(dead_code)]
     pub const DEV_MODE: u32 = 15;
     pub const UPDATE: u32 = 17;
-    pub const APP_REVOKE: u32 = 18;
-    pub const APP_LIST: u32 = 19;
+    pub const APP_REVOKE: u32 = 19;
+    pub const APP_LIST: u32 = 20;
 
     pub const R_OK: u32 = 100;
     pub const R_FAILED: u32 = 101;
