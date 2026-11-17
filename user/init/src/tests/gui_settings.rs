@@ -63,12 +63,16 @@ pub fn settings_app(startup: &Startup) -> TestResult {
             // Zmena odjinud (jiny klient sluzby, jako shell `theme light`):
             // okno ji ukaze (odber zmen).
             let other = crate::settings::connect_test(SESSION, UID).map_err(|e| fail("druhy klient", e))?;
-            let set = settingsproto::Request::Set { req: 7, key: String::from("appearance.scheme"), value: settingsproto::Value::Choice(String::from("light")) };
-            other.write(&set.encode(), Vec::new()).map_err(|e| fail("zapis", e))?;
+            let set = settingsproto::FromClient::Set { key: String::from("appearance.scheme"), value: settingsproto::Value::choice("light") };
+            other.write(&set.to_bytes().map_err(|e| fail("kodovani", e))?, Vec::new()).map_err(|e| fail("zapis", e))?;
             wait_tree(&s.inspect, w.id, "zmena z listy v okne", |t| {
                 pump();
                 t.iter().any(|n| n.role == Role::Radio && n.name == "Světlý" && n.state & state::CHECKED != 0)
             })?;
+            // Druhy klient dostal ulozenou hodnotu (odpoved v poradi).
+            let m = other.read(Some(time::deadline_after(Duration::from_secs(5)))).map_err(|e| fail("odpoved druhemu klientovi", e))?;
+            let r = settingsproto::FromService::from_bytes(&m.data).map_err(|e| fail("odpoved", e))?;
+            check!(r == settingsproto::FromService::Stored { value: settingsproto::Value::choice("light") }, "odpoved na set: {r:?}");
             settle(&s.inspect)?;
             Ok(())
         })();

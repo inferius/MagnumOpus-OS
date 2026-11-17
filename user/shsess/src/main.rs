@@ -62,12 +62,9 @@ static INSTALLER: spin::Mutex<Option<Channel>> = spin::Mutex::new(None);
 /// Kanal sluzby nastaveni (`theme`, ...), ziskany od initu pri prvnim
 /// pouziti (stejna sluzba jako aplikace Nastaveni).
 static SETTINGS: spin::Mutex<Option<Channel>> = spin::Mutex::new(None);
-/// Cislo pozadavku na sluzbu nastaveni.
-static SETTINGS_REQ: core::sync::atomic::AtomicU32 = core::sync::atomic::AtomicU32::new(1);
-
-/// Kanal sluzby nastaveni (od initu pres kanal napajeni).
-fn settings_channel() -> Result<Channel, Error> {
-    let mut s = SETTINGS.lock();
+/// Kanal sluzby nastaveni (od initu pres kanal napajeni); `s` je zamceny
+/// [`SETTINGS`].
+fn settings_channel(s: &mut Option<Channel>) -> Result<&Channel, Error> {
     if s.is_none() {
         let guard = POWER.lock();
         let chan = guard.as_ref().ok_or(Error::NotSupported)?;
@@ -79,41 +76,46 @@ fn settings_channel() -> Result<Channel, Error> {
             _ => return Err(Error::Corrupted),
         }
     }
-    Ok(Channel::from_handle(s.as_ref().ok_or(Error::NotSupported)?.handle().duplicate(None)?))
+    s.as_ref().ok_or(Error::NotSupported)
 }
 
 /// Pozadavek na sluzbu nastaveni a jeho odpoved (systemova zmena ceka na
-/// potvrzeni spravce v dialogu, nejdele 2 minuty).
-fn settings_call(make: impl FnOnce(u32) -> settingsproto::Request) -> Result<settingsproto::Reply, Error> {
-    let ch = settings_channel()?;
-    let req = SETTINGS_REQ.fetch_add(1, core::sync::atomic::Ordering::Relaxed);
-    ch.write(&make(req).encode(), Vec::new())?;
-    let end = time::deadline_after(Duration::from_secs(120));
-    loop {
-        let m = ch.read(Some(end))?;
-        let r = settingsproto::Reply::decode(&m.data)?;
-        let mine = match &r {
-            settingsproto::Reply::Keys { req: q, .. } | settingsproto::Reply::Value { req: q, .. } | settingsproto::Reply::Result { req: q, .. } => *q == req,
-            settingsproto::Reply::Changed { .. } => false,
-        };
-        if mine {
-            return Ok(r);
+/// potvrzeni spravce v dialogu, nejdele 2 minuty). Odpovedi chodi v poradi
+/// pozadavku: zamek drzi kanal po celou dobu volani (ulohy shellu na
+/// pozadi se nepredbehnou) a po chybe cteni se kanal zahodi, aby pozdni
+/// odpoved nepatrila dalsimu volani.
+fn settings_call(req: settingsproto::FromClient) -> Result<settingsproto::FromService, Error> {
+    use settingsproto::FromService;
+    let mut s = SETTINGS.lock();
+    let r = (|| -> Result<Result<FromService, settingsproto::Failure>, Error> {
+        let ch = settings_channel(&mut s)?;
+        ch.write(&req.to_bytes()?, Vec::new())?;
+        let end = time::deadline_after(Duration::from_secs(120));
+        loop {
+            let m = ch.read(Some(end))?;
+            match FromService::from_bytes(&m.data)? {
+                // Shell zmeny neodebira; udalost by sem prisla jen omylem.
+                FromService::Changed { .. } => continue,
+                FromService::ErrorMessage { code } => return Ok(Err(settingsproto::Failure::from_code(code))),
+                r => return Ok(Ok(r)),
+            }
         }
-    }
+    })();
+    // Chyba prenosu (ne odpoved sluzby): kanal pryc.
+    let r = r.inspect_err(|_| *s = None)?;
+    r.map_err(Error::from)
 }
 
 fn settings_get(key: &str) -> Result<settingsproto::Value, Error> {
-    match settings_call(|req| settingsproto::Request::Get { req, key: String::from(key) })? {
-        settingsproto::Reply::Value { value, .. } => Ok(value),
-        settingsproto::Reply::Result { result: Err(e), .. } => Err(e),
+    match settings_call(settingsproto::FromClient::Get { key: String::from(key) })? {
+        settingsproto::FromService::Value { value } => Ok(value),
         _ => Err(Error::Corrupted),
     }
 }
 
 fn settings_set(key: &str, value: settingsproto::Value) -> Result<settingsproto::Value, Error> {
-    match settings_call(|req| settingsproto::Request::Set { req, key: String::from(key), value })? {
-        settingsproto::Reply::Value { value, .. } => Ok(value),
-        settingsproto::Reply::Result { result: Err(e), .. } => Err(e),
+    match settings_call(settingsproto::FromClient::Set { key: String::from(key), value })? {
+        settingsproto::FromService::Stored { value } => Ok(value),
         _ => Err(Error::Corrupted),
     }
 }
@@ -480,7 +482,7 @@ impl Env for SysEnv {
                     "auto" => "auto",
                     _ => return Err(Error::InvalidArgs),
                 };
-                settings_set(&alloc::format!("{pre}scheme"), Value::Choice(String::from(id)))?;
+                settings_set(&alloc::format!("{pre}scheme"), Value::choice(id))?;
             }
             (Some(k @ ("kontrast" | "pohyb")), Some(v)) => {
                 let on = match v {
@@ -489,16 +491,16 @@ impl Env for SysEnv {
                     _ => return Err(Error::InvalidArgs),
                 };
                 let key = if k == "kontrast" { "contrast" } else { "reduce_motion" };
-                settings_set(&alloc::format!("{pre}{key}"), Value::Bool(on))?;
+                settings_set(&alloc::format!("{pre}{key}"), Value::bool(on))?;
             }
             _ => return Err(Error::InvalidArgs),
         }
         let scheme = match settings_get(&alloc::format!("{pre}scheme"))? {
-            Value::Choice(c) if c == "light" => "svetly",
-            Value::Choice(c) if c == "dark" => "tmavy",
+            Value::Choice { v } if v == "light" => "svetly",
+            Value::Choice { v } if v == "dark" => "tmavy",
             _ => "auto",
         };
-        let yes = |v: Value| if v == Value::Bool(true) { "ano" } else { "ne" };
+        let yes = |v: Value| if v == Value::bool(true) { "ano" } else { "ne" };
         let contrast = yes(settings_get(&alloc::format!("{pre}contrast"))?);
         let motion = yes(settings_get(&alloc::format!("{pre}reduce_motion"))?);
         Ok(alloc::format!("{scheme} {contrast} {motion}"))

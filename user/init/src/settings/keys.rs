@@ -8,17 +8,13 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use libos::{Error, Result};
-use settingsproto::{Choice, KeyInfo, Kind, Scope, Value};
+use libos::Error;
+use settingsproto::{ChoiceOpt, Failure, KeyInfo, Kind, Scope, SettingsError, Value};
 use theme::{Pref, Scheme};
 
 const SCHEME: &str = "scheme";
 const CONTRAST: &str = "contrast";
 const MOTION: &str = "reduce_motion";
-
-fn choice(id: &str, label: &str) -> Choice {
-    Choice { id: String::from(id), label: String::from(label) }
-}
 
 fn scheme_id(s: Scheme) -> &'static str {
     match s {
@@ -61,10 +57,16 @@ pub fn list() -> Vec<KeyInfo> {
             label: alloc::format!("{pre}Motiv"),
             scope,
             writable: true,
-            kind: Kind::Choice(alloc::vec![choice("auto", "Podle denní doby"), choice("light", "Světlý"), choice("dark", "Tmavý")]),
+            kind: Kind::Choice {
+                options: alloc::vec![
+                    ChoiceOpt::new("auto", "Podle denní doby"),
+                    ChoiceOpt::new("light", "Světlý"),
+                    ChoiceOpt::new("dark", "Tmavý"),
+                ],
+            },
         });
-        v.push(KeyInfo { key: key_name(system, CONTRAST), label: alloc::format!("{pre}Vysoký kontrast"), scope, writable: true, kind: Kind::Bool });
-        v.push(KeyInfo { key: key_name(system, MOTION), label: alloc::format!("{pre}Omezit pohyb"), scope, writable: true, kind: Kind::Bool });
+        v.push(KeyInfo { key: key_name(system, CONTRAST), label: alloc::format!("{pre}Vysoký kontrast"), scope, writable: true, kind: Kind::Bool {} });
+        v.push(KeyInfo { key: key_name(system, MOTION), label: alloc::format!("{pre}Omezit pohyb"), scope, writable: true, kind: Kind::Bool {} });
     }
     v
 }
@@ -74,47 +76,47 @@ fn info(key: &str) -> Option<KeyInfo> {
 }
 
 /// Klic existuje, jde zapisovat a hodnota odpovida druhu.
-pub fn check(key: &str, value: &Value) -> Result<KeyInfo> {
-    let i = info(key).ok_or(Error::NotFound)?;
+pub fn check(key: &str, value: &Value) -> Result<KeyInfo, Failure> {
+    let i = info(key).ok_or(SettingsError::UnknownKey)?;
     if !i.writable {
-        return Err(Error::AccessDenied);
+        return Err(SettingsError::ReadOnly.into());
     }
     if !i.kind.accepts(value) {
-        return Err(Error::InvalidArgs);
+        return Err(SettingsError::BadValue.into());
     }
     Ok(i)
 }
 
 fn field_value(p: &Pref, field: &str) -> Value {
     match field {
-        SCHEME => Value::Choice(String::from(scheme_id(p.scheme))),
-        CONTRAST => Value::Bool(p.contrast),
-        _ => Value::Bool(p.reduce_motion),
+        SCHEME => Value::choice(scheme_id(p.scheme)),
+        CONTRAST => Value::bool(p.contrast),
+        _ => Value::bool(p.reduce_motion),
     }
 }
 
-fn with_field(mut p: Pref, field: &str, v: &Value) -> Result<Pref> {
+fn with_field(mut p: Pref, field: &str, v: &Value) -> Result<Pref, Failure> {
     match (field, v) {
-        (SCHEME, Value::Choice(id)) => p.scheme = scheme_of(id).ok_or(Error::InvalidArgs)?,
-        (CONTRAST, Value::Bool(b)) => p.contrast = *b,
-        (MOTION, Value::Bool(b)) => p.reduce_motion = *b,
-        _ => return Err(Error::InvalidArgs),
+        (SCHEME, Value::Choice { v }) => p.scheme = scheme_of(v).ok_or(SettingsError::BadValue)?,
+        (CONTRAST, Value::Bool { v }) => p.contrast = *v,
+        (MOTION, Value::Bool { v }) => p.reduce_motion = *v,
+        _ => return Err(SettingsError::BadValue.into()),
     }
     Ok(p)
 }
 
 /// Hodnota klice pro uzivatele `uid`.
-pub fn get(uid: u64, key: &str) -> Result<Value> {
-    let (system, field) = appearance_key(key).ok_or(Error::NotFound)?;
+pub fn get(uid: u64, key: &str) -> Result<Value, Failure> {
+    let (system, field) = appearance_key(key).ok_or(SettingsError::UnknownKey)?;
     let p = if system { crate::appearance::system() } else { crate::appearance::user(uid) };
     Ok(field_value(&p, field))
 }
 
 /// Uzivatelsky klic (bez dotazu): ulozit, poslat kompozitoru, ohlasit.
-pub fn set_user(uid: u64, key: &str, value: &Value) -> Result<Value> {
-    let (system, field) = appearance_key(key).ok_or(Error::NotFound)?;
+pub fn set_user(uid: u64, key: &str, value: &Value) -> Result<Value, Failure> {
+    let (system, field) = appearance_key(key).ok_or(SettingsError::UnknownKey)?;
     if system {
-        return Err(Error::AccessDenied);
+        return Err(SettingsError::Refused.into());
     }
     let old = crate::appearance::user(uid);
     let p = with_field(old, field, value)?;
@@ -124,14 +126,19 @@ pub fn set_user(uid: u64, key: &str, value: &Value) -> Result<Value> {
 }
 
 /// Systemovy klic: ukon spravy za relaci `session` (dialog), pak ulozit.
-pub fn set_system(session: u64, key: &str, value: &Value) -> Result<Value> {
-    let (system, field) = appearance_key(key).ok_or(Error::NotFound)?;
+pub fn set_system(session: u64, key: &str, value: &Value) -> Result<Value, Failure> {
+    let (system, field) = appearance_key(key).ok_or(SettingsError::UnknownKey)?;
     if !system {
-        return Err(Error::InvalidArgs);
+        return Err(SettingsError::UnknownKey.into());
     }
     let old = crate::appearance::system();
     let p = with_field(old, field, value)?;
-    crate::appearance::elevate_system(session, &p)?;
+    // Odmitnuti v dialogu (nebo relace bez prava zadat) = `refused`;
+    // jine chyby jsou selhani sluzby.
+    crate::appearance::elevate_system(session, &p).map_err(|e| match e {
+        Error::AccessDenied | Error::Canceled => Failure::Settings(SettingsError::Refused),
+        e => Failure::System(e),
+    })?;
     appearance_changed(None, &old, &p);
     Ok(field_value(&p, field))
 }
@@ -145,4 +152,9 @@ pub fn appearance_changed(uid: Option<u64>, old: &Pref, new: &Pref) {
             super::changed(uid, &key_name(uid.is_none(), field), &v);
         }
     }
+}
+
+/// Systemovy klic (`set` jde pres ukon spravy)?
+pub fn is_system(key: &str) -> bool {
+    info(key).is_some_and(|i| i.scope == Scope::System)
 }

@@ -96,11 +96,11 @@ fn note(t: &str) -> Node<Msg> {
 /// Prepinac klice (radek volby); bez hodnoty od sluzby neaktivni.
 fn bool_row<B: Backend>(s: &Settings<B>, key: &'static str, icon: &'static str, desc: &str) -> Option<Node<Msg>> {
     let info = s.info(key)?;
-    let on = matches!(s.value(key), Some(Value::Bool(true)));
+    let on = matches!(s.value(key), Some(Value::Bool { v: true }));
     let known = s.value(key).is_some();
     Some(
         switch(&info.label, on)
-            .on_toggle(move |b| Msg::Set(String::from(key), Value::Bool(b)))
+            .on_toggle(move |b| Msg::Set(String::from(key), Value::bool(b)))
             .setting_row(icon, desc)
             .disabled(!known || !info.writable || s.is_pending(key))
             .key(key),
@@ -110,7 +110,7 @@ fn bool_row<B: Backend>(s: &Settings<B>, key: &'static str, icon: &'static str, 
 fn look<B: Backend>(s: &Settings<B>) -> Node<Msg> {
     let mut v: Vec<Node<Msg>> = alloc::vec![h2("Vzhled")];
     if let Some(info) = s.info(SCHEME)
-        && let Kind::Choice(opts) = &info.kind
+        && let Kind::Choice { options: opts } = &info.kind
     {
         let sw = s.swatches();
         let cards: Vec<Card> = opts
@@ -126,13 +126,13 @@ fn look<B: Backend>(s: &Settings<B>) -> Node<Msg> {
             .collect();
         let ids: Vec<String> = opts.iter().map(|o| o.id.clone()).collect();
         let sel = match s.value(SCHEME) {
-            Some(Value::Choice(c)) => ids.iter().position(|i| i == c).unwrap_or(0),
+            Some(Value::Choice { v: c }) => ids.iter().position(|i| i == c).unwrap_or(0),
             _ => 0,
         };
         v.push(h3("Motiv"));
         v.push(
             ui::choice_cards(cards, sel)
-                .on_pick(move |k| Msg::Set(String::from(SCHEME), Value::Choice(ids.get(k).cloned().unwrap_or_default())))
+                .on_pick(move |k| Msg::Set(String::from(SCHEME), Value::Choice { v: ids.get(k).cloned().unwrap_or_default() }))
                 .disabled(s.value(SCHEME).is_none() || s.is_pending(SCHEME))
                 .key("motiv"),
         );

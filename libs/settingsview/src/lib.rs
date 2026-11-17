@@ -2,7 +2,10 @@
 //! a rozhrani nad knihovnou `ui`. Hodnoty cte a meni jen pres sluzbu
 //! nastaveni (`libs/settingsproto`); nic nedrzi jako vlastni kopii pravdy:
 //! po zmene ukaze hodnotu, kterou sluzba skutecne ulozila, a zmeny odjinud
-//! (lista, shell) prijdou udalosti `CHANGED`.
+//! (lista, shell) prijdou udalosti `changed`.
+//! - Odpovedi sluzby chodi v poradi pozadavku (ramovani `legacy tagged`):
+//!   model si drzi frontu ocekavanych odpovedi (`inflight`) a odpoved
+//!   paruje s jejim celem; udalost `changed` frontu nepouziva.
 //!
 //! - Kategorie vlevo (jen ty, pro ktere sluzba ma klice), stranka vpravo.
 //!   Volby, za kterymi neni sluzba, se nezobrazi (`docs/cs/nastaveni.md`);
@@ -21,12 +24,12 @@ mod test_backend;
 #[cfg(test)]
 mod tests;
 
-use alloc::collections::BTreeMap;
+use alloc::collections::{BTreeMap, VecDeque};
 use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use settingsproto::{KeyInfo, Reply, Request, Value};
+use settingsproto::{Failure, FromClient, FromService, KeyInfo, SettingsError, Value};
 use ui::{App, Cells, Node, col, column, row, table};
 
 pub use page::Page;
@@ -34,9 +37,10 @@ pub use test_backend::TestBackend;
 
 /// Spojeni se sluzbou nastaveni: odesle pozadavek; odpovedi, ktere jsou
 /// hned k dispozici (testovaci zdroj), vrati, ostatni prijdou pres
-/// [`Settings::reply`] (kanal, `App::external`).
+/// [`Settings::reply`] (kanal, `App::external`). Odpovedi v poradi
+/// pozadavku.
 pub trait Backend {
-    fn send(&mut self, req: Request) -> Vec<Reply>;
+    fn send(&mut self, req: FromClient) -> Vec<FromService>;
 }
 
 /// Spojeni se sluzbou pres kanal (zapisovac `send`).
@@ -51,19 +55,32 @@ impl ChannelBackend {
 }
 
 impl Backend for ChannelBackend {
-    fn send(&mut self, req: Request) -> Vec<Reply> {
-        (self.send)(req.encode());
+    fn send(&mut self, req: FromClient) -> Vec<FromService> {
+        // Zakodovat jde vzdy (klic a hodnota prosly kontrolou proti
+        // `KeyInfo` od sluzby, ktera ma stejne limity).
+        if let Ok(data) = req.to_bytes() {
+            (self.send)(data);
+        }
         Vec::new()
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Msg {
     /// Kategorie (index v [`Settings::pages`]).
     Page(usize),
     Search(String),
     /// Zmenit klic (posle se sluzbe).
     Set(String, Value),
+}
+
+/// Na co ceka odeslany pozadavek (odpovedi chodi v poradi).
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Expect {
+    Watch,
+    List,
+    Get(String),
+    Set(String),
 }
 
 /// Barvy nahledu motivu (pozadi svetleho a tmaveho rezimu z tokenu).
@@ -75,17 +92,16 @@ pub struct Swatches {
 
 pub struct Settings<B: Backend> {
     pub backend: B,
-    /// Klice od sluzby (`LIST`).
+    /// Klice od sluzby (`list`, po strankach).
     pub keys: Vec<KeyInfo>,
-    /// Hodnoty od sluzby (`GET`, `SET`, `CHANGED`).
+    /// Hodnoty od sluzby (`get`, `set`, `changed`).
     pub values: BTreeMap<String, Value>,
     page: Page,
     pub search: String,
     /// Text o posledni zmene ("Čekám na potvrzení…", chyba).
     pub status: String,
-    /// Klice, jejichz zmena ceka na odpoved (cislo pozadavku -> klic).
-    pending: BTreeMap<u32, String>,
-    next_req: u32,
+    /// Odeslane pozadavky bez odpovedi (v poradi odeslani).
+    inflight: VecDeque<Expect>,
     swatches: Swatches,
 }
 
@@ -98,59 +114,66 @@ impl<B: Backend> Settings<B> {
             page: Page::Look,
             search: String::new(),
             status: String::new(),
-            pending: BTreeMap::new(),
-            next_req: 1,
+            inflight: VecDeque::new(),
             swatches,
         };
-        s.send_req(|req| Request::Watch { req });
-        s.send_req(|req| Request::List { req });
+        s.send(FromClient::Watch {}, Expect::Watch);
+        s.send(FromClient::List { start: 0 }, Expect::List);
         s
     }
 
-    fn req(&mut self) -> u32 {
-        let r = self.next_req;
-        self.next_req = self.next_req.wrapping_add(1).max(1);
-        r
-    }
-
-    fn send_req(&mut self, make: impl FnOnce(u32) -> Request) -> u32 {
-        let req = self.req();
-        for r in self.backend.send(make(req)) {
+    fn send(&mut self, req: FromClient, e: Expect) {
+        self.inflight.push_back(e);
+        for r in self.backend.send(req) {
             self.reply(&r);
         }
-        req
     }
 
     /// Zprava od sluzby nastaveni.
-    pub fn reply(&mut self, r: &Reply) {
-        match r {
-            Reply::Keys { keys, .. } => {
-                self.keys = keys.clone();
-                let names: Vec<String> = self.keys.iter().map(|k| k.key.clone()).collect();
-                for key in names {
-                    self.send_req(|req| Request::Get { req, key });
+    pub fn reply(&mut self, r: &FromService) {
+        if let FromService::Changed { key, value } = r {
+            self.values.insert(key.clone(), value.clone());
+            return;
+        }
+        // Odpoved na nejstarsi pozadavek bez odpovedi.
+        let Some(e) = self.inflight.pop_front() else { return };
+        match (e, r) {
+            (Expect::List, FromService::Keys { keys, more }) => {
+                self.keys.extend(keys.iter().cloned());
+                if *more {
+                    let start = self.keys.len() as u32;
+                    self.send(FromClient::List { start }, Expect::List);
+                } else {
+                    let names: Vec<String> = self.keys.iter().map(|k| k.key.clone()).collect();
+                    for key in names {
+                        self.send(FromClient::Get { key: key.clone() }, Expect::Get(key));
+                    }
                 }
             }
-            Reply::Value { req, key, value } => {
-                self.values.insert(key.clone(), value.clone());
-                if self.pending.remove(req).is_some() {
+            (Expect::Get(key), FromService::Value { value }) => {
+                self.values.insert(key, value.clone());
+            }
+            (Expect::Set(key), FromService::Stored { value }) => {
+                self.values.insert(key, value.clone());
+                if !self.is_pending_any_set() {
                     self.status.clear();
                 }
             }
-            Reply::Changed { key, value } => {
-                self.values.insert(key.clone(), value.clone());
+            (Expect::Set(key), FromService::ErrorMessage { code }) => {
+                let what = self.keys.iter().find(|k| k.key == key).map_or(key.clone(), |k| k.label.clone());
+                self.status = match Failure::from_code(*code) {
+                    Failure::Settings(SettingsError::Refused) => format!("{what}: změna zamítnuta."),
+                    f => format!("{what}: změna se nepovedla ({}).", f.describe()),
+                };
             }
-            Reply::Result { req, result: Err(e) } => {
-                if let Some(key) = self.pending.remove(req) {
-                    let what = self.keys.iter().find(|k| k.key == key).map_or(key.clone(), |k| k.label.clone());
-                    self.status = match e {
-                        settingsproto::Error::AccessDenied => format!("{what}: změna zamítnuta."),
-                        e => format!("{what}: změna se nepovedla ({}).", e.name()),
-                    };
-                }
-            }
-            Reply::Result { .. } => {}
+            // Chyba get, list nebo watch: hodnota se neukaze (stranka bez
+            // ni volbu nezobrazi).
+            _ => {}
         }
+    }
+
+    fn is_pending_any_set(&self) -> bool {
+        self.inflight.iter().any(|e| matches!(e, Expect::Set(_)))
     }
 
     /// Stranky, pro ktere sluzba ma klice (a odpovidaji hledani).
@@ -179,7 +202,7 @@ impl<B: Backend> Settings<B> {
 
     /// Ceka klic na odpoved (systemovy klic: potvrzeni spravcem)?
     pub fn is_pending(&self, key: &str) -> bool {
-        self.pending.values().any(|k| k == key)
+        self.inflight.iter().any(|e| matches!(e, Expect::Set(k) if k == key))
     }
 
     pub fn swatches(&self) -> Swatches {
@@ -194,11 +217,7 @@ impl<B: Backend> Settings<B> {
         if system {
             self.status = String::from("Čekám na potvrzení správcem…");
         }
-        let req = self.req();
-        self.pending.insert(req, key.clone());
-        for r in self.backend.send(Request::Set { req, key, value }) {
-            self.reply(&r);
-        }
+        self.send(FromClient::Set { key: key.clone(), value }, Expect::Set(key));
     }
 }
 
@@ -251,7 +270,7 @@ impl<B: Backend> App for Settings<B> {
     }
 
     fn external(&mut self, data: &[u8]) -> bool {
-        match Reply::decode(data) {
+        match FromService::from_bytes(data) {
             Ok(r) => {
                 self.reply(&r);
                 true

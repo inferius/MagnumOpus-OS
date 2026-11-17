@@ -19,29 +19,37 @@ the `ELEVATE` administration action in
 <rect class="box" x="10" y="20" width="200" height="70" rx="6"/><text class="t b" x="110" y="45" text-anchor="middle">Settings app</text><text class="m" x="110" y="64" text-anchor="middle">session channel from init</text>
 <rect class="box" x="10" y="110" width="200" height="70" rx="6"/><text class="t b" x="110" y="135" text-anchor="middle">shell (theme, ...)</text><text class="m" x="110" y="154" text-anchor="middle">channel via powerproto Settings</text>
 <path class="ln" d="M210 55 L288 85" marker-end="url(#sn1)"/><path class="ln" d="M210 145 L288 115" marker-end="url(#sn1)"/>
-<text class="m" x="222" y="72">LIST GET SET WATCH</text>
+<text class="m" x="222" y="72">list get set watch</text>
 <rect class="acc" x="290" y="60" width="200" height="80" rx="6"/><text class="t b" x="390" y="85" text-anchor="middle">init: settings service</text><text class="m" x="390" y="104" text-anchor="middle">keys, rights per key,</text><text class="m" x="390" y="120" text-anchor="middle">ELEVATE for system keys</text>
 <path class="ln" d="M490 100 L568 100" marker-end="url(#sn1)"/>
 <rect class="ok" x="570" y="60" width="180" height="80" rx="6"/><text class="t b" x="660" y="85" text-anchor="middle">init modules</text><text class="m" x="660" y="104" text-anchor="middle">appearance (appearance.rs),</text><text class="m" x="660" y="120" text-anchor="middle">compositor, files</text>
-<path class="ln" d="M570 130 L492 130" marker-end="url(#sn1)"/><text class="m" x="500" y="150">CHANGED (bar, shell)</text>
+<path class="ln" d="M570 130 L492 130" marker-end="url(#sn1)"/><text class="m" x="500" y="150">changed (bar, shell)</text>
 </svg>
 
 ## The settingsproto protocol
 
-A message = an operation code `u32` + fields (`libs/wire`). The client sends
-a request number `req`, the reply returns it **[implemented]** (host
-`cargo test -p settingsproto`).
+Described in `libs/settingsproto/settingsproto.idl` ([IDL](idl.md),
+framing `legacy tagged`); the message code and the message table on the
+Czech page are generated **[implemented]** (host
+`cargo test -p settingsproto`, golden vectors).
 
 | Request | Reply | Meaning |
 |---|---|---|
-| `LIST` (1) | `KEYS` (100) | keys: name, label, scope (user, system), whether writable, value kind (`Bool`, `Int` with bounds and step, `Text` with length, `Choice` with options) |
-| `GET` (2) key | `VALUE` (101) or `RESULT` (102) with an error | the value |
-| `SET` (3) key, value | `VALUE` with the **actually stored** value or `RESULT` with an error | a change |
-| `WATCH` (4) | `RESULT`, then `CHANGED` (110) key, value | changes, whoever made them (bar, shell, another window) |
+| `list` (1) `start` | `keys` (101) a page of up to 16 keys, `more` | keys: name, label, scope (user, system), whether writable, value kind (`bool`, `int` with bounds and step, `text` with a byte limit, `choice` with options) |
+| `get` (2) key | `value` (102) | the value |
+| `set` (3) key, value | `stored` (103) with the **actually stored** value | a change |
+| `watch` (4) | `watching` (104), then `changed` (110) key, value | changes, whoever made them (bar, shell, another window) |
 
-Errors: unknown key `NOT_FOUND`, wrong kind or value outside the options
-`INVALID_ARGS`, a read-only key or a refused administration action
-`ACCESS_DENIED`. Never a silent success.
+- **Replies in request order** (legacy framing has no request numbers).
+  A system `set` waits for the administration dialog; further requests
+  of the same client wait in a queue behind it, other clients are not
+  blocked.
+- `list` is paged (16 keys per message, `more`) so the largest message
+  fits the 64 KiB channel limit.
+- Errors (`error_message` 199): `unknown_key`, `bad_value` (other kind,
+  out of bounds or options), `read_only`, `refused` (the administrator
+  refused); system `abi` errors only when the service itself fails. Never
+  a silent success.
 
 ## The service in init
 
@@ -51,10 +59,11 @@ Errors: unknown key `NOT_FOUND`, wrong kind or value outside the options
 - **The service enforces rights**, not the client: a user key applies to
   the channel's session user, a system key always goes through the
   `ELEVATE` administration action for this session (a system dialog with
-  confirmation). The action runs on a thread and the reply comes after it
-  **[implemented]**.
+  confirmation). The action runs on a thread and the reply comes after it;
+  the client's further requests wait behind it **[implemented]** (host
+  `settingsview::replies_pair_in_order_behind_pending_system_set`).
 - **One path:** changes from the bar (`launcher` channel), the shell and
-  the app go through the same init functions and watchers get `CHANGED`
+  the app go through the same init functions and watchers get `changed`
   **[verified in QEMU]** (test `gui: compd: Nastaveni: motiv pres sluzbu
   nastaveni, ucinek a zmena odjinud`).
 

@@ -4,7 +4,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use guiproto::a11y::{Role, actions, state};
-use settingsproto::{Reply, Request, Value};
+use settingsproto::{FromClient, FromService, Value};
 use ui::App;
 
 use crate::*;
@@ -42,9 +42,9 @@ fn act(s: &mut Settings<TestBackend>, u: &mut ui::Ui<Msg>, role: Role, name: &st
 fn loads_keys_and_values_from_service() {
     let s = app();
     // Odber zmen a seznam klicu hned na zacatku, hodnoty kazdeho klice.
-    assert!(matches!(s.backend.sent[0], Request::Watch { .. }));
-    assert!(matches!(s.backend.sent[1], Request::List { .. }));
-    assert_eq!(s.value("appearance.scheme"), Some(&Value::Choice("auto".into())));
+    assert!(matches!(s.backend.sent[0], FromClient::Watch {}));
+    assert!(matches!(s.backend.sent[1], FromClient::List { start: 0 }));
+    assert_eq!(s.value("appearance.scheme"), Some(&Value::choice("auto")));
     assert_eq!(s.pages(), alloc::vec![Page::Look, Page::Accessibility]);
     let u = ui_for(&s);
     let cats: Vec<String> = nodes(&u, Role::Row).into_iter().map(|n| n.name).collect();
@@ -60,8 +60,8 @@ fn theme_card_sets_value_and_shows_stored_value() {
     let mut s = app();
     let mut u = ui_for(&s);
     act(&mut s, &mut u, Role::Radio, "Tmavý");
-    assert!(s.backend.sent.iter().any(|r| matches!(r, Request::Set { key, value: Value::Choice(c), .. } if key == "appearance.scheme" && c == "dark")));
-    assert_eq!(s.value("appearance.scheme"), Some(&Value::Choice("dark".into())), "ulozena hodnota od sluzby");
+    assert!(s.backend.sent.iter().any(|r| matches!(r, FromClient::Set { key, value: Value::Choice { v } } if key == "appearance.scheme" && v == "dark")));
+    assert_eq!(s.value("appearance.scheme"), Some(&Value::choice("dark")), "ulozena hodnota od sluzby");
     assert!(nodes(&u, Role::Radio).iter().any(|n| n.name == "Tmavý" && n.state & state::CHECKED != 0));
 }
 
@@ -72,9 +72,10 @@ fn accessibility_switches_and_external_changes() {
     let mut u = ui_for(&s);
     assert!(nodes(&u, Role::Label).iter().any(|n| n.name == "Čtečka obrazovky"), "radek z navrhu jako zatim neni");
     act(&mut s, &mut u, Role::Switch, "Omezit pohyb");
-    assert_eq!(s.value("appearance.reduce_motion"), Some(&Value::Bool(true)));
-    // Zmena odjinud (lista, shell): udalost CHANGED.
-    assert!(s.external(&Reply::Changed { key: "appearance.contrast".into(), value: Value::Bool(true) }.encode()));
+    assert_eq!(s.value("appearance.reduce_motion"), Some(&Value::bool(true)));
+    // Zmena odjinud (lista, shell): udalost changed.
+    let ev = FromService::Changed { key: "appearance.contrast".into(), value: Value::bool(true) };
+    assert!(s.external(&ev.to_bytes().unwrap()));
     u.refresh(&s);
     assert!(nodes(&u, Role::Switch).iter().any(|n| n.name == "Vysoký kontrast" && n.state & state::CHECKED != 0));
 }
@@ -84,22 +85,20 @@ fn rejected_and_pending_changes() {
     let mut s = app();
     // Neznamy klic ani spatny druh se neposle.
     let before = s.backend.sent.len();
-    s.update(Msg::Set("neni.klic".into(), Value::Bool(true)));
-    s.update(Msg::Set("appearance.contrast".into(), Value::Text("ano".into())));
+    s.update(Msg::Set("neni.klic".into(), Value::bool(true)));
+    s.update(Msg::Set("appearance.contrast".into(), Value::Text { v: "ano".into() }));
     assert_eq!(s.backend.sent.len(), before);
     // Systemovy klic: ceka na potvrzeni, pak zamitnuti.
     s.backend.confirm = None;
-    s.update(Msg::Set("appearance.system.scheme".into(), Value::Choice("dark".into())));
+    s.update(Msg::Set("appearance.system.scheme".into(), Value::choice("dark")));
     assert!(s.is_pending("appearance.system.scheme"));
     assert_eq!(s.status, "Čekám na potvrzení správcem…");
-    let req = match s.backend.sent.last() {
-        Some(Request::Set { req, .. }) => *req,
-        _ => panic!(),
-    };
-    s.reply(&Reply::Result { req, result: Err(settingsproto::Error::AccessDenied) });
+    for r in s.backend.release(false, "appearance.system.scheme", Value::choice("dark")) {
+        s.reply(&r);
+    }
     assert!(!s.is_pending("appearance.system.scheme"));
     assert!(s.status.contains("zamítnuta"), "{}", s.status);
-    assert_eq!(s.value("appearance.system.scheme"), Some(&Value::Choice("auto".into())), "beze zmeny");
+    assert_eq!(s.value("appearance.system.scheme"), Some(&Value::choice("auto")), "beze zmeny");
 }
 
 #[test]
@@ -158,4 +157,35 @@ fn shots_pages() {
             let _ = std::fs::write(dir.join(alloc::format!("nastaveni-{pname}-{mname}.png")), gfx::png::encode(&px, w, h, w));
         }
     }
+}
+
+/// Odpovedi v poradi: zmena uzivatelskeho klice za cekajicim systemovym
+/// `set` dostane svou odpoved az po nem a model je nesplete.
+#[test]
+fn replies_pair_in_order_behind_pending_system_set() {
+    let mut s = app();
+    s.backend.confirm = None;
+    s.update(Msg::Set("appearance.system.scheme".into(), Value::choice("dark")));
+    s.update(Msg::Set("appearance.contrast".into(), Value::bool(true)));
+    assert!(s.is_pending("appearance.system.scheme") && s.is_pending("appearance.contrast"));
+    // Udalost mezi tim frontu nepouzije.
+    s.reply(&FromService::Changed { key: "appearance.reduce_motion".into(), value: Value::bool(true) });
+    for r in s.backend.release(true, "appearance.system.scheme", Value::choice("dark")) {
+        s.reply(&r);
+    }
+    assert_eq!(s.value("appearance.system.scheme"), Some(&Value::choice("dark")));
+    assert_eq!(s.value("appearance.contrast"), Some(&Value::bool(true)));
+    assert_eq!(s.value("appearance.reduce_motion"), Some(&Value::bool(true)));
+    assert!(!s.is_pending("appearance.contrast") && s.status.is_empty());
+}
+
+/// Seznam klicu po strankach (`more`): model si dalsi stranky vyzada.
+#[test]
+fn list_is_paged() {
+    let mut b = TestBackend::default();
+    b.page = 3;
+    let s = Settings::new(b, sw());
+    assert_eq!(s.keys.len(), 4);
+    assert!(s.backend.sent.iter().any(|r| matches!(r, FromClient::List { start: 3 })));
+    assert_eq!(s.value("appearance.system.scheme"), Some(&Value::choice("auto")));
 }

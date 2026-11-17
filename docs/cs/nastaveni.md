@@ -18,29 +18,101 @@ karty výběru a řádek volby v [Komponenty](komponenty.md), úkon správy
 <rect class="box" x="10" y="20" width="200" height="70" rx="6"/><text class="t b" x="110" y="45" text-anchor="middle">aplikace Nastavení</text><text class="m" x="110" y="64" text-anchor="middle">kanál relace od initu</text>
 <rect class="box" x="10" y="110" width="200" height="70" rx="6"/><text class="t b" x="110" y="135" text-anchor="middle">shell (theme, ...)</text><text class="m" x="110" y="154" text-anchor="middle">kanál přes powerproto Settings</text>
 <path class="ln" d="M210 55 L288 85" marker-end="url(#sn1)"/><path class="ln" d="M210 145 L288 115" marker-end="url(#sn1)"/>
-<text class="m" x="222" y="72">LIST GET SET WATCH</text>
+<text class="m" x="222" y="72">list get set watch</text>
 <rect class="acc" x="290" y="60" width="200" height="80" rx="6"/><text class="t b" x="390" y="85" text-anchor="middle">init: služba nastavení</text><text class="m" x="390" y="104" text-anchor="middle">klíče, oprávnění po klíči,</text><text class="m" x="390" y="120" text-anchor="middle">ELEVATE pro systémové</text>
 <path class="ln" d="M490 100 L568 100" marker-end="url(#sn1)"/>
 <rect class="ok" x="570" y="60" width="180" height="80" rx="6"/><text class="t b" x="660" y="85" text-anchor="middle">moduly initu</text><text class="m" x="660" y="104" text-anchor="middle">vzhled (appearance.rs),</text><text class="m" x="660" y="120" text-anchor="middle">kompozitor, soubory</text>
-<path class="ln" d="M570 130 L492 130" marker-end="url(#sn1)"/><text class="m" x="500" y="150">CHANGED (lišta, shell)</text>
+<path class="ln" d="M570 130 L492 130" marker-end="url(#sn1)"/><text class="m" x="500" y="150">changed (lišta, shell)</text>
 </svg>
 
 ## Protokol settingsproto
 
-Zpráva = kód operace `u32` + pole (`libs/wire`). Klient pošle číslo
-požadavku `req`, odpověď ho vrátí **[implementováno]** (host
-`cargo test -p settingsproto`).
+Popis v `libs/settingsproto/settingsproto.idl` ([IDL](idl.md), rámování
+`legacy tagged`); kód zpráv i tabulka níž jsou vygenerované
+**[implementováno]** (host `cargo test -p settingsproto`, zlaté vektory).
 
-| Požadavek | Odpověď | Význam |
+- **Odpovědi v pořadí požadavků** (rámování legacy nemá čísla
+  požadavků). Systémový `set` čeká na dialog správy; další požadavky
+  stejného klienta služba drží ve frontě za ním, jiné klienty neblokuje.
+- `list` je stránkovaný (16 klíčů na zprávu, `more`), aby se největší
+  zpráva vešla do limitu kanálu 64 KiB.
+- Chyby: `unknown_key`, `bad_value` (jiný druh, mimo meze nebo
+  možnosti), `read_only`, `refused` (správce úkon odmítl); systémové
+  `abi` chyby jen při selhání služby samotné. Nikdy tichý úspěch.
+
+<!-- idl:settingsproto -->
+
+*Vygenerováno z `libs/settingsproto/settingsproto.idl` (`cargo xtask idl`); neupravovat ručně.*
+
+Služba nastavení v initu: typované klíče (`appearance.scheme`, ...), které čte a mění aplikace Nastavení a shell. Klient nikdy nečte ani nepíše soubory v `/system`; oprávnění vynucuje služba (uživatelský klíč jen pro uživatele relace kanálu, systémový vždy přes úkon správy `ELEVATE`).
+
+Verze 1 (nejstarší přijatá 1), rámování `legacy tagged`, neznámá operace: odpověď `NOT_SUPPORTED`.
+
+| Zpráva | Číslo | Posílá | Pole | Popis |
+|---|---|---|---|---|
+| `list` | 1 | client | `start: u32` | Klíče, které služba zná, od pořadí `start`; `more` = další stránka od `start + počet`. |
+| `get` | 2 | client | `key: str(max 64)` | Hodnota klíče. |
+| `set` | 3 | client | `key: str(max 64)`, `value: Value` | Změna; odpověď nese skutečně uloženou hodnotu. Systémový klíč odpoví až po dialogu správy. |
+| `watch` | 4 | client | - | Odběr změn: po odpovědi chodí `changed` při každé změně, ať ji udělal kdokoli (lišta, shell, jiné okno). |
+| `error_message` | 199 | client | `code: i32` | Chybova odpoved (kod `abi::Error` nebo vlastni chyby protokolu). |
+| `changed` | 110 | service | `key: str(max 64)`, `value: Value` | Změna klíče (jen po `watch`). |
+| `keys` | 101 | service | `keys: list<KeyInfo>(max 16)`, `more: bool` | Odpoved na `list`. |
+| `value` | 102 | service | `value: Value` | Odpoved na `get`. |
+| `stored` | 103 | service | `value: Value` | Odpoved na `set`. |
+| `watching` | 104 | service | - | Odpoved na `watch`. |
+| `error_message` | 199 | service | `code: i32` | Chybova odpoved (kod `abi::Error` nebo vlastni chyby protokolu). |
+
+**`SettingsError`** (výčet, `i32`, strict) Chyby protokolu (vlastní, -1000..-1999). Systémové chyby (`abi`) jen pro selhání služby samotné (zápis souboru, kompozitor).
+
+| Hodnota | Jméno | Pole | Popis |
+|---|---|---|---|
+| -1000 | `unknown_key` | - | Služba klíč nezná. |
+| -1001 | `bad_value` | - | Hodnota jiného druhu, mimo meze nebo mimo možnosti klíče. |
+| -1002 | `read_only` | - | Klíč jen pro čtení. |
+| -1003 | `refused` | - | Správce úkon odmítl (nebo ho relace nesmí žádat). |
+
+**`Scope`** (výčet, `u8`, strict) Komu nastavení patří.
+
+| Hodnota | Jméno | Pole | Popis |
+|---|---|---|---|
+| 1 | `user` | - | Uživatel relace kanálu (změna bez dotazu). |
+| 2 | `system` | - | Celý počítač (změna jen po potvrzení správcem, `ELEVATE`). |
+
+**`Value`** (unie, `u8`, strict) Hodnota klíče.
+
+| Hodnota | Jméno | Pole | Popis |
+|---|---|---|---|
+| 1 | `bool` | `v: bool` |  |
+| 2 | `int` | `v: i64` |  |
+| 3 | `text` | `v: str(max 256)` |  |
+| 4 | `choice` | `v: str(max 64)` | Id možnosti volby. |
+
+**`ChoiceOpt`** (struktura, strict) Možnost volby: id (hodnota) a popis pro člověka.
+
+| Pole | Typ | Popis |
 |---|---|---|
-| `LIST` (1) | `KEYS` (100) | klíče: jméno, popis, rozsah (uživatel, systém), zda jde zapisovat, druh hodnoty (`Bool`, `Int` s mezemi a krokem, `Text` s délkou, `Choice` s možnostmi) |
-| `GET` (2) klíč | `VALUE` (101) nebo `RESULT` (102) s chybou | hodnota |
-| `SET` (3) klíč, hodnota | `VALUE` se **skutečně uloženou** hodnotou nebo `RESULT` s chybou | změna |
-| `WATCH` (4) | `RESULT`, pak `CHANGED` (110) klíč, hodnota | změny, ať je udělal kdokoli (lišta, shell, jiné okno) |
+| `id` | `str(max 64)` |  |
+| `label` | `str(max 120)` |  |
 
-Chyby: neznámý klíč `NOT_FOUND`, špatný druh nebo hodnota mimo možnosti
-`INVALID_ARGS`, klíč jen pro čtení nebo zamítnutý úkon správy
-`ACCESS_DENIED`. Nikdy tichý úspěch.
+**`Kind`** (unie, `u8`, strict) Druh hodnoty klíče (rozhraní podle něj volí ovládací prvek a nic nehádá).
+
+| Hodnota | Jméno | Pole | Popis |
+|---|---|---|---|
+| 1 | `bool` | - |  |
+| 2 | `int` | `min: i64`, `max: i64`, `step: i64` | Celé číslo v mezích s krokem. |
+| 3 | `text` | `max: u32` | Text nejvýš `max` bajtů. |
+| 4 | `choice` | `options: list<ChoiceOpt>(max 16)` | Jedna z možností. |
+
+**`KeyInfo`** (struktura, strict) Popis klíče.
+
+| Pole | Typ | Popis |
+|---|---|---|
+| `key` | `str(max 64)` |  |
+| `label` | `str(max 120)` |  |
+| `scope` | `Scope` |  |
+| `writable` | `bool` |  |
+| `kind` | `Kind` |  |
+<!-- /idl:settingsproto -->
 
 ## Služba v initu
 
@@ -50,9 +122,11 @@ Chyby: neznámý klíč `NOT_FOUND`, špatný druh nebo hodnota mimo možnosti
 - **Oprávnění vynucuje služba**, ne klient: uživatelský klíč platí pro
   uživatele relace kanálu, systémový jde vždy přes úkon správy `ELEVATE`
   za tuto relaci (systémový dialog s potvrzením). Úkon běží ve vlákně, odpověď
-  přijde až po něm **[implementováno]**.
+  přijde až po něm a další požadavky klienta čekají za ním
+  **[implementováno]** (host
+  `settingsview::replies_pair_in_order_behind_pending_system_set`).
 - **Jedna cesta:** změny z lišty (kanál `launcher`), shellu i aplikace
-  jdou přes stejné funkce initu a odběratelé dostanou `CHANGED`
+  jdou přes stejné funkce initu a odběratelé dostanou `changed`
   **[ověřeno v QEMU]** (test `gui: compd: Nastaveni: motiv pres sluzbu
   nastaveni, ucinek a zmena odjinud`).
 
