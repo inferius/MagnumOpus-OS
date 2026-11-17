@@ -566,6 +566,12 @@ pub fn revoke(s: &Startup) -> TestResult {
         let ended = run.process.wait_exit(Some(time::deadline_after(Duration::from_secs(10)))).is_ok();
         run.drain();
         println!("init: test wine: odvolani zavrelo okno; program {}; {}", if ended { "skoncil sam" } else { "bezel dal" }, run.text());
-        finish(s, w, run, "wintest gdi")
+        finish(s, w, run, "wintest gdi")?;
+        // Server prefixu (bez okna) prezil s odvolanou siti identity Wine
+        // (v systemu by ho eskalace `all` ukoncila s jobem aplikace): pryc,
+        // dalsi programy Wine si spusti novy.
+        let ended = super::wine::end_server(s)?;
+        println!("init: test wine: po odvolani server Wine ukoncen ({ended})");
+        Ok(())
     })
 }
