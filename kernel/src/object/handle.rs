@@ -132,6 +132,11 @@ impl HandleTable {
         self.entry(handle).map(|e| e.rights)
     }
 
+    /// Druh objektu a prava handlu (`HANDLE_INFO`).
+    pub fn info(&self, handle: Handle) -> Result<(super::ObjectType, Rights), Error> {
+        self.entry(handle).map(|e| (e.object.object_type(), e.rights))
+    }
+
     /// Objekt za handlem, pokud handle ma vsechna prava `required`.
     pub fn get(&self, handle: Handle, required: Rights) -> Result<Arc<dyn KernelObject>, Error> {
         let entry = self.entry(handle)?;

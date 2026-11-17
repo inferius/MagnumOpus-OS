@@ -142,7 +142,7 @@ fn launchd_jit_gate(s: &Startup) -> TestResult {
 /// cekani ridi (launchd muze po restartu libd obnovovat relaci pres
 /// listek, testovaci beh ho jinak neobsluhuje).
 fn launch(s: &Startup, fs: &FsClient, job: &Job) -> Result<Result<i64, (Error, String)>, String> {
-    let launch = crate::launch::client().map_err(|e| fail("kanal k launchd", e))?;
+    let launch = crate::ctl::launch(s)?;
     let params = libos::params::Params { cwd: b"/".to_vec(), args: vec![PROGRAM.as_bytes().to_vec()], env: Vec::new(), flags: 0, fds: Vec::new() }
         .encode()
         .map_err(|e| fail("blok parametru", e))?;
@@ -154,7 +154,8 @@ fn launch(s: &Startup, fs: &FsClient, job: &Job) -> Result<Result<i64, (Error, S
         .write(&req, vec![job.duplicate(None).map_err(|e| fail("job", e))?.into_handle(), own.into_channel().into_handle()])
         .map_err(|e| fail("LAUNCH", e))?;
     let end = time::deadline_after(Duration::from_secs(20));
-    let step = || crate::supervisor::SUPERVISOR.lock().step(s, Some(time::deadline_after(Duration::from_millis(2))));
+    // Supervisor (listky launchd po restartu libd) ridi init behem sady.
+    let step = || time::sleep(Duration::from_millis(2));
     let m = loop {
         if let Ok(m) = launch.try_read() {
             break m;

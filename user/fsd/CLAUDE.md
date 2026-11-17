@@ -33,3 +33,4 @@ Služba souborového systému nad knihovnou `libs/fs`. Startovní zpráva (kind 
 
 - Změna protokolu (`fsproto`) zasahuje všechny klienty (např. `shsess`, `accountd`, init); najdi je přes `grep fsproto */*/Cargo.toml`.
 - Přidání operace do `fsproto` bez úpravy docs cs+en nechá protokol nezdokumentovaný.
+- Scrub: kroky jen při `svc.scrubbing` (nastaví ho start služby a `SCRUB_START`); ustupuje požadavkům (`SCRUB_QUIET` 50 ms), ale pod zátěží aspoň krok za `SCRUB_FLOOR` (1 s). Dotazy na stav (`STATUS_OPS`) se do ticha nepočítají - jinak sledování scrubu scrub zastaví.

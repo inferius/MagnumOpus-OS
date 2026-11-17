@@ -366,9 +366,15 @@ pub const VMO_DIRTY: u64 = 80;
 /// `tgkill`). Proces si sva vlakna umi vyjmenovat i `PROCESS_THREADS`,
 /// nic noveho tim nedostane.
 pub const THREAD_SELF: u64 = 81;
+/// Popis vlastniho handlu volajiciho: `(handle) -> (prava << 32) | druh`
+/// (`ObjectType`, `Rights`). Jen druh objektu a prava handlu - zadne id
+/// objektu ani pocty odkazu (unik informaci). Neplatny handle =
+/// `BAD_HANDLE`. Pouziti: generovany kod protokolu (IDL) overi druh
+/// a prava prijatych handlu.
+pub const HANDLE_INFO: u64 = 82;
 
 /// Pocet definovanych syscallu (pro tabulky a testy).
-pub const COUNT: u64 = 82;
+pub const COUNT: u64 = 83;
 
 /// Operace `LOG_CONTROL`.
 pub mod log_op {

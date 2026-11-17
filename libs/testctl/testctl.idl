@@ -1,0 +1,56 @@
+/// Testovací kanál mezi initem a procesem systest (jen testovací sestavení). Init řídí pořadí sad, systest je spouští; během sady systest volá háčky do stavu initu.
+protocol testctl {
+    version 1;
+    min_version 1;
+    // Oba smery nesou pozadavky i odpovedi: odpovedi maji vlastni cisla.
+    framing legacy tagged;
+    unknown_method reply;
+
+    side init;
+    side systest;
+
+    const MAX_SUITE = 64;
+    const MAX_SERVICE = 32;
+
+    /// Chyby sady (vlastní chyby protokolu, -1000..-1999).
+    enum RunError : i32 strict {
+        /// Systest sadu nemá.
+        unknown_suite = -1000;
+    }
+
+    /// Stav služby v registru supervisoru.
+    struct ServiceState strict {
+        /// Generace (roste s každým restartem).
+        generation: u64;
+        /// Služba běží (ne jen startuje).
+        running: bool;
+    }
+
+    /// Chybová odpověď: kód `abi::Error` nebo vlastní chyby protokolu.
+    error_message @199 (code: i32);
+
+    /// Spusť všechny testy sady (jméno ze SUITES initu); systest vypisuje řádky [ok] a [SELHAL] sám.
+    call run @1 from init (suite: str(max MAX_SUITE))
+        -> done @101 (passed: u32, failed: u32) error RunError;
+
+    /// Konec běhu (systest skončí s kódem 0).
+    oneway quit @2 from init ();
+
+    /// Generace služby v registru supervisoru (testy obnovy). Veřejný protokol ji nemá: klienti ji nepotřebují, lístek ji zakryje.
+    call generation @10 from systest (service: str(max MAX_SERVICE))
+        -> generation_ok @110 (state: opt<ServiceState>) error abi;
+
+    /// Záměrný pád služby (jen KILLABLE v initu); vrátí generaci před pádem. Veřejný protokol zabíjení služeb nemá a mít nebude.
+    call kill @11 from systest (service: str(max MAX_SERVICE))
+        -> kill_ok @111 (generation: u64) error abi;
+
+    /// Init přestane řídit supervisor (test pořadí: pád libd před zpracováním ADOPT).
+    call hold @12 from systest () -> hold_ok @112 () error abi;
+
+    /// Init znovu řídí supervisor.
+    call release @13 from systest () -> release_ok @113 () error abi;
+
+    /// Nový klientský kanál launchd (každý program testu vlastní; klientský kanál launchd další neumí vytvořit).
+    call launch @14 from systest ()
+        -> launch_ok @114 (client: handle<channel, read|write|transfer>) error abi;
+}

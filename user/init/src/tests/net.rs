@@ -20,6 +20,8 @@ use netproto::io::{Read, Write};
 use netproto::{Net, Policy, Rule, Target, proto, rights};
 
 use super::{Test, TestResult, fail, net_service};
+pub(super) use testkit::nettest::{DNS_TIMEOUT, HOST, Ports, configured, host, ports};
+use testkit::nettest::ports_quiet;
 use crate::{check, check_eq};
 
 pub const TESTS: &[Test] = &[
@@ -45,15 +47,10 @@ pub const TESTS: &[Test] = &[
     ("DNS: resolver hostitele pres slirp (jen --net-online)", online_dns),
 ];
 
-/// Hostitel ze site slirp.
-pub(super) const HOST: IpAddr = IpAddr::V4(Ipv4Addr::new(10, 0, 2, 2));
 /// Jmena, ktera zna pomocny server DNS (viz `xtask/src/nethelper.rs`).
 const TEST_NAME: &str = "test.magnumopus";
 const TEST_ADDR: IpAddr = IpAddr::V4(Ipv4Addr::new(10, 0, 2, 77));
 const ECHO_NAME: &str = "echo.magnumopus";
-/// Limit dotazu DNS v testech: s rezervou pro beh pod TCG a zatezi (cela
-/// sada s FS a GUI). Lokalni server odpovida hned, resolver opakuje po 1 s.
-pub(super) const DNS_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub(super) fn net() -> Result<&'static Net, String> {
     net_service()
@@ -61,57 +58,7 @@ pub(super) fn net() -> Result<&'static Net, String> {
         .ok_or_else(|| String::from("sluzba site nebezi (chybi sitova karta?)"))
 }
 
-/// Porty pomocnych serveru z `net-test`.
-pub(super) struct Ports {
-    pub echo: u16,
-    pub udp_echo: u16,
-    pub dns: u16,
-    pub closed: u16,
-    /// Hlasi slirp odmitnuti spojeni na hostitele (RST)? Na Windows ne.
-    pub refuses: bool,
-    reset: u16,
-    pub callback: u16,
-    /// Port v hostovi, na ktery slirp presmeruje spojeni z hostitele
-    /// (`hostfwd`).
-    pub forwarded: u16,
-}
 
-pub(super) fn ports(s: &Startup, test: &str) -> Result<Option<Ports>, String> {
-    let p = ports_quiet(s)?;
-    if p.is_none() {
-        println!("[preskoceno] sit: {test}: chybi pomocne servery (jen `cargo xtask test`)");
-    }
-    Ok(p)
-}
-
-fn ports_quiet(s: &Startup) -> Result<Option<Ports>, String> {
-    let fs = Initfs::open(s).map_err(|e| fail("initfs", e))?;
-    let Some(cfg) = fs.find("net-test") else {
-        return Ok(None);
-    };
-    let text = core::str::from_utf8(cfg).map_err(|_| String::from("net-test neni UTF-8"))?;
-    let get = |key: &str| -> Result<u16, String> {
-        text.lines()
-            .filter_map(|l| l.split_once('='))
-            .find(|(k, _)| k.trim() == key)
-            .and_then(|(_, v)| v.trim().parse().ok())
-            .ok_or_else(|| format!("net-test: chybi {key}"))
-    };
-    Ok(Some(Ports {
-        echo: get("echo")?,
-        udp_echo: get("udp_echo")?,
-        dns: get("dns")?,
-        closed: get("closed")?,
-        refuses: get("refuses")? != 0,
-        reset: get("reset")?,
-        callback: get("callback")?,
-        forwarded: get("forwarded")?,
-    }))
-}
-
-pub(super) fn host(port: u16) -> SocketAddr {
-    SocketAddr::new(HOST, port)
-}
 
 /// Neovereny systemovy resolver (zaloha za dnsd) na pomocnem serveru DNS
 /// hostitele - v testech se nikdy neptat skutecneho DNS Windows/slirp.
@@ -134,11 +81,6 @@ fn root_dns_dhcp(net: &Net, check: impl FnOnce() -> TestResult, p: Option<&Ports
     r
 }
 
-pub(super) fn configured(net: &Net) -> Result<(), String> {
-    net.wait_configured(Some(Duration::from_secs(15)))
-        .map(|_| ())
-        .map_err(|e| fail("DHCP", e))
-}
 
 fn dhcp(s: &Startup) -> TestResult {
     let net = net()?;

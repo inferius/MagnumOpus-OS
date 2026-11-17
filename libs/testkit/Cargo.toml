@@ -9,3 +9,4 @@ description = "Spolecne pomucky testu userspace (init, systest)"
 [dependencies]
 libos = { path = "../libos" }
 fsproto = { path = "../fsproto" }
+netproto = { path = "../netproto", features = ["client"] }
