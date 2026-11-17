@@ -212,20 +212,34 @@ call connect @6 from client (h: handle<channel, read|write|transfer>(1))
   legacy nepopíše - převedou se až s přechodem na `v1`. Převod
   existujícího protokolu do `.idl` nemění bajty (ověří zlaté vektory
   proti dnešnímu kódu).
-- **`framing v1`** **[navrženo]**: hlavička před poli -
-  `u32` číslo operace, `u16` příznaky (požadavek, odpověď, událost,
-  oneway, chyba, zrušení), `u16` délka hlavičky, `u64` číslo požadavku,
-  pak kontext operace: `u64` termín (absolutní ns, 0 = bez), `u64` id
-  rodiče pro trasování, místo pro další pole kontextu (délka hlavičky).
-  Odpovědi se párují podle čísla požadavku: víc souběžných dotazů na
-  jedné relaci (netproto v2). **Termín** je v monotónních hodinách
-  systému (ns od startu, `libos::time::now()`, stejné na obou stranách
-  kanálu); příjemce po termínu smí požadavek zahodit a odpovědět
-  `TIMED_OUT`. **Zrušení** = zpráva `cancel` s číslem požadavku; je to
-  žádost, ne záruka - odpověď ještě může přijít a volající ji podle
-  čísla požadavku zahodí. Termín a zrušení předává generovaný kód
-  aplikaci (volitelně obslouží). Klíčové slovo jazyk zná od začátku; implementace přijde
-  s prvním protokolem, který ji potřebuje.
+- **`framing v1`** **[navrženo]**: dnešní hlavička `netproto` bajt po
+  bajtu (první protokol v1 se tak převede bajtově shodně):
+  - požadavek: `u32` číslo operace, `u32` číslo požadavku (id, nenulové),
+    `u64` termín, pak pole;
+  - odpověď: `u32` id, `i32` stav (0 nebo kód chyby), pak pole (jen při
+    stavu 0);
+  - událost serveru: `u32` id = **0**, `u32` číslo operace, pole;
+  - zrušení: číslo operace `0xFFFF_FFFF`, v hlavičce id rušeného
+    požadavku; vlastní odpověď nemá, rušený požadavek odpoví `CANCELED`.
+
+  Odpovědi se párují podle id: víc souběžných dotazů na jedné relaci,
+  odpovědi v libovolném pořadí. Generovaný klient nikdy nepošle id 0
+  a id jsou v rámci relace jedinečná, dokud nepřijde odpověď (hlídá
+  generovaný kód). **Termín** je v monotónních hodinách systému (ns od
+  startu, `libos::time::now()`, stejné na obou stranách kanálu;
+  `u64::MAX` = bez termínu, 0 = zkus jednou); příjemce po termínu smí
+  požadavek zahodit a odpovědět `TIMED_OUT`. **Zrušení** je žádost, ne
+  záruka - odpověď ještě může přijít a volající ji podle id zahodí.
+- **Verze ve v1:** každý protokol v1 má vyhrazenou operaci `VERSION`
+  (`0xFFFF_FFFE`) -> `(version: u32, min_version: u32)`, generovanou
+  automaticky; neznámá (`NOT_SUPPORTED`) = verze 1. Protokoly si tak
+  nevymýšlejí vlastní `HELLO`; protokol může verzi navíc vracet i ve své
+  operaci (netproto `INFO`), zdroj pravdy je `version` v `.idl`.
+- **Rozšíření hlavičky** (id rodiče pro trasování, příznaky, kontext) je
+  **nová verze rámování** (`framing v2`), ne další operace ani druhá
+  zpráva se stejným id. Až budou všichni klienti na generovaném kódu, je
+  to jedna regenerace a jeden commit; udělá se s prvním skutečným
+  uživatelem trasování.
 
 ### Dekódování a testy
 
