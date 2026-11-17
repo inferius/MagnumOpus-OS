@@ -545,6 +545,22 @@ start and TLS support (`__declspec(thread)`) come from our
 `xtask/src/wine/wincrt.c`; resources (`.rc`) from `llvm-rc`. `cargo xtask
 wine-putty` builds only PuTTY over a ready SDK.
 
+## Windows programs from the GUI (Usability point 3)
+
+**Status:** decided on 16 Nov 2026 (coordinator: Q1–Q8 A, proposal
+`bod3-programy-windows-navrh.md`). Work in progress, step by step.
+
+| Step | Status |
+|---|---|
+| 1 Applications from disk (`/apps/<id>/`, registry, start in a session; [Applications](applications.md)) | **[verified in QEMU]** x86_64 and aarch64 (suite `gui`) |
+| 2 Wine as an application from disk (`/apps/org.winehq.wine/app.manifest.toml`, name "Programy Windows"), opening `.exe`, `.com`, `.msi`, `.bat`, `.cmd` through `[[run]]` ([associations](file-manager.md#opening-files-and-type-associations)) | **[verified in QEMU]** x86_64 (test `wine: otevreni .exe`: `putty.exe` through the association starts Wine from the registry, PuTTY window) |
+| 3 Prefix per user (`~/.wine`, `HOME` from the session), notification on the first start | prefix **[implemented]** (`HOME` from the session), notification **[designed]** |
+| 4 Shortcuts from installers (`winemenubuilder` -> launcher entries with a PNG icon), PuTTY MSI install test | **[designed]** |
+| 5 Raster application icons and window identity by `.exe` | **[designed]** |
+| 6 Uninstall from the launcher | **[designed]** |
+| 7 "Downloaded from the internet" warning (`sys.origin`, `warn_origin` for exe, msi, bat; [associations](file-manager.md#opening-files-and-type-associations)) | **[verified in QEMU]** x86_64 and aarch64 (suite `gui`: Esc cancels, Enter runs, the mark stays) |
+| Wine in the USB image and installation (`--wine`, checkbox in the installer) | **[designed]** |
+
 ## Network from Windows programs (W4b)
 
 **Status:** decided on 16 Nov 2026 (coordinator: 1A transferable socket,

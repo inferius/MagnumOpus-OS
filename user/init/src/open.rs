@@ -10,6 +10,14 @@
 //! - Aplikace se vola akci z manifestu pres kompozitor (kanal volajiciho
 //!   `actions system`); kdyz nebezi, init ji spusti v relaci a volani
 //!   zopakuje.
+//! - Asociace `[[run]]` (aplikace z disku, napr. Wine pro `.exe`):
+//!   aplikace se spusti s cestou v argumentech (`appdisk::launch`),
+//!   pracovni adresar = slozka souboru; akce se nevola.
+//! - `[[run]] warn_origin`: soubor se znackou puvodu (`sys.origin`, cte se
+//!   relaci FS uzivatele; zapsat ji smi jen system a `fetch`) se spusti
+//!   az po systemovem dialogu kompozitoru (vlastni kanal `dialog` initu):
+//!   Spustit (Enter) / Zrusit (Esc). Rozhodnuti se neuklada, znacka
+//!   zustava. Bez kompozitoru se soubor se znackou nespusti.
 //! - Omezeni: kompozitor vybira aplikaci podle id, ne podle relace (vic
 //!   prihlasenych uzivatelu soucasne zatim neni).
 
@@ -50,16 +58,69 @@ struct Pending {
     deadline: u64,
 }
 
+/// Spusteni aplikace s cestou (`[[run]]`), ceka na smycku se supervisorem.
+struct RunReq {
+    session: u64,
+    app: String,
+    args: Vec<String>,
+    cwd: String,
+    reply: Channel,
+}
+
 #[derive(Default)]
 struct State {
     sessions: Vec<SessionOpen>,
     caller: Option<Channel>,
     pending: Vec<Pending>,
+    runs: Vec<RunReq>,
+    /// Spusteni cekajici na dialog puvodu (id dialogu).
+    asks: Vec<(u32, RunReq)>,
+    /// Kanal systemovych dialogu kompozitoru (`control::DIALOG`).
+    dialog: Option<Channel>,
     registry: Option<Registry>,
     next_call: u32,
 }
 
-static OPEN: spin::Mutex<State> = spin::Mutex::new(State { sessions: Vec::new(), caller: None, pending: Vec::new(), registry: None, next_call: 1 });
+static OPEN: spin::Mutex<State> =
+    spin::Mutex::new(State { sessions: Vec::new(), caller: None, pending: Vec::new(), runs: Vec::new(), asks: Vec::new(), dialog: None, registry: None, next_call: 1 });
+
+/// Volby dialogu puvodu: Enter = Spustit, Esc (posledni) = Zrusit.
+pub const ORIGIN_OPTIONS: [&str; 2] = ["Spustit", "Zrušit"];
+
+/// Text dialogu puvodu: jmeno souboru a adresa z `sys.origin`
+/// (`<adresa>\n<cas>`).
+pub fn origin_text(path: &str, origin: &[u8]) -> String {
+    let name = path.rsplit('/').next().unwrap_or(path);
+    let text = String::from_utf8_lossy(origin);
+    let url = text.lines().next().unwrap_or("").trim();
+    let url: String = url.chars().take(200).collect();
+    if url.is_empty() {
+        alloc::format!("Soubor „{name}“ je stažený z internetu. Spustit ho?")
+    } else {
+        alloc::format!("Soubor „{name}“ je stažený z internetu ({url}). Spustit ho?")
+    }
+}
+
+/// (Testy) Kanal dialogu kompozitoru testu.
+pub fn set_dialog(c: Channel) {
+    OPEN.lock().dialog = Some(c);
+}
+
+/// Asociace `[[run]]` pro soubor `path`: (id aplikace, argumenty, pracovni
+/// adresar, `warn_origin`); `None` = soubor se otevira jinak.
+pub fn run_target(path: &str) -> Option<(String, Vec<String>, String, bool)> {
+    let mut s = OPEN.lock();
+    if s.registry.is_none() {
+        s.registry = Some(registry());
+    }
+    let a = s.registry.as_ref()?.resolve(path, false)?.assoc().clone();
+    let args = a.run_args(path)?;
+    let cwd = match path.rfind('/') {
+        Some(0) | None => String::from("/"),
+        Some(i) => String::from(&path[..i]),
+    };
+    Some((a.app, args, cwd, a.warn_origin))
+}
 
 /// Otevreni relace: novy kanal sluzby.
 pub fn open_session(session: u64) -> Result<()> {
@@ -110,18 +171,30 @@ pub fn wait_handles(items: &mut Vec<(Handle, Signals)>) {
     {
         items.push((h, rd));
     }
+    if let Some(c) = &s.dialog
+        && let Ok(h) = c.handle().duplicate(None)
+    {
+        items.push((h, rd));
+    }
+}
+
+/// Registr asociaci znovu pri dalsi zadosti (zmena aplikaci z disku).
+pub fn invalidate() {
+    OPEN.lock().registry = None;
 }
 
 fn registry() -> Registry {
     let fs: Option<&Initfs> = crate::install::STARTUP_INITFS.get();
-    let texts: Vec<(&str, String)> = crate::gui::DESKTOP_APPS
+    let mut texts: Vec<(String, String)> = crate::gui::DESKTOP_APPS
         .iter()
         .filter_map(|p| {
             let t = fs?.find(&alloc::format!("{p}.manifest.toml"))?;
-            Some((*p, String::from(core::str::from_utf8(t).ok()?)))
+            Some((String::from(*p), String::from(core::str::from_utf8(t).ok()?)))
         })
         .collect();
-    let (r, errors) = Registry::build(texts.iter().map(|(p, t)| (*p, t.as_str())));
+    // Aplikace z disku: program = id aplikace (spusti `appdisk::launch`).
+    texts.extend(crate::appdisk::all().into_iter().map(|a| (a.id, a.manifest)));
+    let (r, errors) = Registry::build(texts.iter().map(|(p, t)| (p.as_str(), t.as_str())));
     for e in errors {
         println!("init: asociace typu: {e}");
     }
@@ -197,9 +270,44 @@ fn poll_with(mut launcher: Option<(&Startup, &mut Supervisor)>) {
     // Spustit v relaci a zavolat znovu (kompozitor ma klienta hned po
     // spusteni; akci aplikace zpracuje, az se rozbehne). Bez zamku sluzby:
     // spusteni spravce souboru si bere konec kanalu sluzby (`endpoint`).
+    // Odpovedi dialogu puvodu.
+    let mut answers = Vec::new();
+    if let Some(d) = &s.dialog {
+        while let Ok(m) = d.try_read() {
+            match guiproto::control::DialogReply::decode(&m.data) {
+                Ok(guiproto::control::DialogReply::Answer { id, choice, .. }) => answers.push((id, choice == 0)),
+                Ok(guiproto::control::DialogReply::Cancelled { id }) => answers.push((id, false)),
+                _ => {}
+            }
+        }
+    }
+    for (id, run) in answers {
+        let Some(i) = s.asks.iter().position(|(x, _)| *x == id) else { continue };
+        let (_, r) = s.asks.remove(i);
+        if run {
+            println!("init: uzivatel spusteni stazeneho souboru potvrdil ({})", r.app);
+            s.runs.push(r);
+        } else {
+            println!("init: uzivatel spusteni stazeneho souboru zrusil ({})", r.app);
+            reply(&r.reply, Reply::Failed(String::from("spuštění zrušeno")));
+        }
+    }
+    let runs = core::mem::take(&mut s.runs);
     drop(s);
+    for r in runs {
+        let reply_msg = match launcher.as_mut() {
+            Some((_, sup)) => match crate::appdisk::launch(sup, &r.app, Some(r.args), Some(r.cwd), r.session) {
+                Ok(_) => Reply::Opened(r.app.clone()),
+                Err(e) => Reply::Failed(alloc::format!("{} nejde spustit: {e}", r.app)),
+            },
+            None => Reply::Failed(String::from("spouštění programů jen v běžném běhu")),
+        };
+        reply(&r.reply, reply_msg);
+    }
     for mut p in launch {
         let r = match launcher.as_mut() {
+            // Aplikace z disku: pres launchd v relaci (`appdisk`).
+            Some((_, sup)) if crate::appdisk::find(&p.program).is_some() => Some(crate::appdisk::launch(sup, &p.program, None, None, p.session).map(|_| 0)),
             Some((startup, sup)) => crate::gui::GUI.lock().as_mut().map(|g| crate::gui::launch_app(g, startup, sup, &p.program, p.session)),
             None => Some(Err(Error::NotFound)),
         };
@@ -234,8 +342,57 @@ fn request(s: &mut State, session: u64, path: String, app_only: bool, reply_ch: 
         let ext = if is_dir { String::new() } else { openwith::extension(&path) };
         return reply(&reply_ch, Reply::NoApp(ext));
     };
+    // `[[run]]`: spustit aplikaci z disku s cestou (jen aplikace z disku;
+    // `warn_origin` = dotaz u stazeneho souboru, krok 7 bodu 3).
+    if let Some(args) = a.run_args(&path) {
+        if crate::appdisk::find(&a.app).is_none() {
+            return reply(&reply_ch, Reply::Failed(alloc::format!("{} není nainstalovaná", a.app)));
+        }
+        let cwd = match path.rfind('/') {
+            Some(0) | None => String::from("/"),
+            Some(i) => String::from(&path[..i]),
+        };
+        let r = RunReq { session, app: a.app, args, cwd, reply: reply_ch };
+        // Stazeny soubor: znacka puvodu (cte relace uzivatele), pak dialog.
+        let origin = if a.warn_origin {
+            s.sessions.iter().find(|o| o.session == session).and_then(|o| o.fs.as_ref()).and_then(|fs| fs.get_xattr(&path, fsproto::perm::ORIGIN_XATTR).ok())
+        } else {
+            None
+        };
+        match origin {
+            Some(v) => ask_origin(s, &path, &v, r),
+            None => s.runs.push(r),
+        }
+        return;
+    }
     let p = Pending { call: 0, session, program: a.program, app: a.app, action: a.action, path, reveal, reply: reply_ch, launched: false, deadline: time::now() + PENDING_NS };
     send_call(s, p);
+}
+
+/// Systemovy dialog pred spustenim stazeneho souboru.
+fn ask_origin(s: &mut State, path: &str, origin: &[u8], r: RunReq) {
+    if s.dialog.is_none() {
+        s.dialog = crate::gui::GUI.lock().as_ref().and_then(|g| g.channel(guiproto::control::DIALOG.as_bytes()).ok());
+    }
+    let Some(d) = &s.dialog else {
+        return reply(&r.reply, Reply::Failed(String::from("stažený soubor nejde spustit bez potvrzení (grafické rozhraní neběží)")));
+    };
+    let id = s.next_call;
+    s.next_call = s.next_call.wrapping_add(1).max(1);
+    let app = crate::appdisk::find(&r.app).map_or_else(|| r.app.clone(), |a| a.name);
+    let req = guiproto::control::DialogRequest::Ask {
+        id,
+        kind: guiproto::control::DialogKind::Confirm,
+        app,
+        text: origin_text(path, origin),
+        options: ORIGIN_OPTIONS.iter().map(|o| String::from(*o)).collect(),
+    };
+    if d.write(&req.encode(), Vec::new()).is_err() {
+        s.dialog = None;
+        return reply(&r.reply, Reply::Failed(String::from("stažený soubor nejde spustit bez potvrzení (kompozitor neodpovídá)")));
+    }
+    println!("init: soubor {path} je stazeny, ptam se pred spustenim");
+    s.asks.push((id, r));
 }
 
 fn send_call(s: &mut State, mut p: Pending) {

@@ -514,6 +514,22 @@ a podporu TLS (`__declspec(thread)`) dává náš `xtask/src/wine/wincrt.c`;
 prostředky (`.rc`) `llvm-rc`. `cargo xtask wine-putty` přeloží jen PuTTY
 nad hotovým SDK.
 
+## Programy Windows z GUI (bod 3 Použitelnosti)
+
+**Stav:** rozhodnuto 16. 11. 2026 (koordinátor: Q1–Q8 A, návrh
+`bod3-programy-windows-navrh.md`). Rozpracováno po krocích.
+
+| Krok | Stav |
+|---|---|
+| 1 Aplikace z disku (`/apps/<id>/`, registr, spuštění v relaci; [Aplikace](aplikace.md)) | **[ověřeno v QEMU]** x86_64 i aarch64 (sada `gui`) |
+| 2 Wine jako aplikace z disku (`/apps/org.winehq.wine/app.manifest.toml`, jméno „Programy Windows“), otevření `.exe`, `.com`, `.msi`, `.bat`, `.cmd` přes `[[run]]` ([asociace](spravce-souboru.md#otevírání-souborů-a-asociace-typů)) | **[ověřeno v QEMU]** x86_64 (test `wine: otevreni .exe`: `putty.exe` přes asociaci spustí Wine z registru, okno PuTTY) |
+| 3 Prefix na uživatele (`~/.wine`, `HOME` z relace), oznámení při prvním spuštění | prefix **[implementováno]** (`HOME` z relace), oznámení **[navrženo]** |
+| 4 Zástupci z instalátoru (`winemenubuilder` → položky spouštěče s ikonou PNG), test instalace PuTTY MSI | **[navrženo]** |
+| 5 Rastrové ikony aplikací a identita okna podle `.exe` | **[navrženo]** |
+| 6 Odinstalace ze spouštěče | **[navrženo]** |
+| 7 Varování „staženo z internetu“ (`sys.origin`, `warn_origin` u exe, msi, bat; [asociace](spravce-souboru.md#otevírání-souborů-a-asociace-typů)) | **[ověřeno v QEMU]** x86_64 i aarch64 (sada `gui`: Esc zruší, Enter spustí, značka zůstane) |
+| Wine v obrazu USB a instalace (`--wine`, zatržítko v instalátoru) | **[navrženo]** |
+
 ## Síť z programů Windows (W4b)
 
 **Stav:** rozhodnuto 16. 11. 2026 (koordinátor: 1A přenositelný socket,

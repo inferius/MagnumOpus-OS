@@ -345,9 +345,11 @@ i aarch64). Spouští je služba `launchd` (`user/launchd`, protokol
 Rozhraní registru (`launchproto::Registry`: jméno příkazu -> zdroj
 programu a aplikace) **[implementováno]**; dnes ho launchd plní
 z manifestů v initfs **[ověřeno v QEMU]** (test `std-proc`, příkaz
-`std-proc-kid`). Napojení na instalované aplikace **[navrženo]**
-(viz [Architektura](architektura.md), Aplikace): balíčky na libovolném
-svazku (`/svazky/<jméno>`) přidají své příkazy do stejného registru;
+`std-proc-kid`). Aplikace z disku (`/apps/<id>/app.manifest.toml`)
+přidávají své příkazy do stejného registru a launchd najde program i podle
+id aplikace (`Source::App`) **[ověřeno v QEMU]** (viz
+[Aplikace](aplikace.md#hledání-programu-podle-jména)). Balíčky na libovolném
+svazku (`/svazky/<jméno>`) **[navrženo]** přidají své příkazy do stejného registru;
 aplikace na odpojeném svazku = chyba `NOT_MOUNTED` se jménem svazku, ne
 „nenalezeno“. Spouštění přímo z cizích FS (FAT, NTFS bez našich práv)
 jen s výslovným příznakem `ALLOW_FOREIGN` **[navrženo]** (cizí FS se
