@@ -326,7 +326,10 @@ ze kterého běží systém, ani zavaděč.
   z `/system/config/aktualizace.toml`),
 - **ESP:** pohled jen na naši ESP, ze které se startovalo (níže),
 - **FS:** jen `/system/update` (připojené jako `/stav`, vlastník uživatel
-  `updated` 904; nejvyšší známá verze) - jiné soubory nevidí; nastavení
+  `updated` 904; nejvyšší známá verze) - jiné soubory nevidí. Složku
+  a právo průchodu `/` a `/system` pro 904 zakládá init při každém startu
+  hned po FS (`update::prepare`, jako u logd), ne až se spuštěním služby:
+  popis oprávnění kořene je tak stejný, ať aktualizace běží, nebo ne; nastavení
   `aktualizace.toml` čte init a pošle ho službě ve startovní zprávě,
 - **kanál `grants`** ke službě účtů (ověření grantu úkonu `SYSTEM_UPDATE`),
 - kanál od initu (příkaz `update` ze shellu, událost „start zdravý“).

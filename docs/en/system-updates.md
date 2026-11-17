@@ -343,7 +343,10 @@ overwrites the file the system runs from, nor the loader.
 - **ESP:** a view of only our ESP the system booted from (below),
 - **FS:** only `/system/update` (mounted as `/stav`, owned by the
   `updated` user 904; the highest known version) - it does not see other
-  files; init reads the settings `aktualizace.toml` and sends them to the
+  files. Init creates the directory and the traverse right on `/` and
+  `/system` for 904 at every boot right after the FS (`update::prepare`,
+  like for logd), not only when the service starts: the permissions of the
+  root are thus the same whether updates run or not; init reads the settings `aktualizace.toml` and sends them to the
   service in the start message,
 - **the `grants` channel** to the accounts service (checking the grant of
   the `SYSTEM_UPDATE` action),

@@ -106,6 +106,24 @@ fn server_rule(server: &str) -> Option<Rule> {
     Some(Rule::port(proto::TCP, target, url.port))
 }
 
+/// Rozlozeni FS pro `updated` (kazdy start, hned po FS jako logd):
+/// `/system/update` patri uzivateli 904, ten smi projit `/` a `/system`
+/// (relace FS ma jen tento adresar jako `/stav`). Zalozeni pri startu
+/// systemu, ne pri spusteni sluzby: ACL korene je pak stejne, at
+/// aktualizace bezi, nebo ne. Opakovane volani nic nemeni.
+pub fn prepare(devices: &Devices) -> Result<()> {
+    let fs = devices.fs.as_ref().ok_or(Error::NotFound)?;
+    for dir in ["/system", STATE_DIR] {
+        match fs.create(dir, fsproto::kind::DIR) {
+            Ok(()) | Err(Error::AlreadyExists) => {}
+            Err(e) => return Err(e),
+        }
+    }
+    fs.set_owner(STATE_DIR, UPDATED_USER)?;
+    crate::system::grant_traverse(fs, "/", UPDATED_USER)?;
+    crate::system::grant_traverse(fs, "/system", UPDATED_USER)
+}
+
 /// Spusti `updated`, je-li zapnuty nebo je start zkusebni.
 pub fn start(devices: &Devices, sup: &mut Supervisor) {
     let slot = SLOT.get().copied().unwrap_or_default();
@@ -134,18 +152,9 @@ pub(crate) fn spawn(devices: &Devices, mut sup: Option<&mut Supervisor>, slot: &
     if esp.is_none() {
         println!("init: ESP, ze ktere system startoval (GUID {}), nenalezena (aktualizace nepujdou)", updateproto::control::hex(&slot.esp_part_guid));
     }
-    // FS: jen /system/update, vlastnik sluzba.
-    match fs.create("/system", fsproto::kind::DIR) {
-        Ok(()) | Err(Error::AlreadyExists) => {}
-        Err(e) => return Err(e),
-    }
-    match fs.create(STATE_DIR, fsproto::kind::DIR) {
-        Ok(()) | Err(Error::AlreadyExists) => {}
-        Err(e) => return Err(e),
-    }
-    fs.set_owner(STATE_DIR, UPDATED_USER)?;
-    crate::system::grant_traverse(fs, "/", UPDATED_USER)?;
-    crate::system::grant_traverse(fs, "/system", UPDATED_USER)?;
+    // FS: jen /system/update, vlastnik sluzba (rozlozeni zalozil
+    // `prepare` pri startu; tady jen pro jistotu, bez zmeny).
+    prepare(devices)?;
     let recipe = crate::fsd::Recipe::User { user: UPDATED_USER, groups: Vec::new(), mounts: vec![Mount::new("/stav", STATE_DIR, 0)] };
     let (session, lease) = match sup.as_deref_mut() {
         Some(s) => s.session("fsd", recipe.encode())?,
@@ -313,6 +322,15 @@ pub fn health(sup: &Supervisor) {
 #[cfg(feature = "tests")]
 pub fn running() -> bool {
     UPDATED.lock().is_some()
+}
+
+/// Ukonci `updated` a pocka na konec (uklid sady `aktualizace`).
+#[cfg(feature = "tests")]
+pub fn stop() {
+    if let Some(u) = UPDATED.lock().take() {
+        let _ = u.process.kill();
+        let _ = u.process.wait_exit(Some(time::deadline_after(Duration::from_secs(5))));
+    }
 }
 
 /// Za kolik sekund [`test_health`] skoncil (potvrzenim nebo limitem).
