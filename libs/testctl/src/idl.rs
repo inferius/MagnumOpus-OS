@@ -54,6 +54,12 @@ fn get_str(r: &mut Reader, max: usize) -> Result<String> {
     core::str::from_utf8(r.take(n)?).map(String::from).map_err(|_| Error::InvalidArgs)
 }
 
+fn get_array<const N: usize>(r: &mut Reader) -> Result<[u8; N]> {
+    let mut a = [0u8; N];
+    a.copy_from_slice(r.take(N)?);
+    Ok(a)
+}
+
 fn get_bytes(r: &mut Reader, max: usize) -> Result<Vec<u8>> {
     let n = r.u32()? as usize;
     if n > max {
@@ -73,8 +79,8 @@ fn take_handle<H, I: Iterator<Item = H>>(hs: &mut I, kind: u32, rights: u32, che
 }
 
 /// Chyba volani: vlastni chyba protokolu (`E`, kody -1000..-1999), nebo
-/// systemova (`abi::Error`). Parovani odpovedi ve `legacy tagged` dela
-/// volajici (odpovedi v poradi pozadavku).
+/// systemova (`abi::Error`). Parovani odpovedi: `legacy tagged` v poradi
+/// pozadavku (dela volajici), `v1` podle cisla pozadavku.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Failure<E> {
     Proto(E),

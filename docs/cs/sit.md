@@ -627,6 +627,13 @@ operace (`netproto::msg`):
   už část prošla, odpoví počtem přijatých bajtů. Neznámé nebo hotové
   `id` služba ignoruje.
 - Zprávu bez platné hlavičky služba zahodí (nemá číslo, kam odpovědět).
+- **`VERSION`** (op `0xFFFF_FFFE`, vyhrazená operace rámování v1, na
+  každém kanálu) → verze u32, nejstarší přijatá u32; starší netd bez ní
+  odpoví `NOT_SUPPORTED` = verze 1 (`Net::protocol_version`).
+- Limity odpovědí (`netproto.idl`): `AUDIT` nejvýš 128 záznamů (další
+  přes `next`), text záznamu nejvýš 255 B, `STATS` nejvýš 256 aplikací,
+  `RESOLVE` nejvýš 256 adres; každá odpověď se tak vejde do zprávy
+  kanálu.
 
 Nový socket nebo relace jde v handlech odpovědi. Kódování: čísla
 little-endian, adresa IP = rodina u8 (4/6) + 4/16 B, `socket_addr` =
@@ -682,7 +689,185 @@ protokolu u32 (od verze 2).
 (od u16, do u16)...], bind_scope u8 (0 síť i loopback, 1 jen loopback). Pravidlo = protokoly u8, druh cíle u8
 (0 libovolný, 1 síť: adresa + prefix u8, 2 jméno: řetězec), port od u16,
 port do u16. Služba odmítne (`INVALID_ARGS`) prázdné protokoly, prefix
-delší než adresa, neplatné jméno a víc než 256 pravidel nebo 16 vrstev.
+delší než adresa, neplatné jméno a víc než 240 pravidel nebo 16 vrstev.
+
+### Popis v IDL
+
+**[implementováno]** Protokol popisuje `libs/netproto/netproto.idl`
+(rámování `v1` = hlavička výše bajt po bajtu, [IDL](idl.md)); generovaný
+kód je `netproto::idl`, zlaté vektory hlídají shodu s drátem.
+
+<!-- idl:netproto -->
+
+*Vygenerováno z `libs/netproto/netproto.idl` (`cargo xtask idl`); neupravovat ručně.*
+
+Protokol síťové služby `netd`: kanál relace (capability k síti) a kanál každého socketu. Na jednom kanálu může být víc požadavků najednou, odpovědi se párují podle id. Termín je absolutní čas monotónních hodin v ns; vypršení = `TIMED_OUT`, zrušení (`CANCEL`) = `CANCELED`. Operace relace, spojení, naslouchání, UDP a navázaného socketu sdílí jeden prostor čísel; operace na nesprávném druhu kanálu = `NOT_SUPPORTED`.
+
+Verze 2 (nejstarší přijatá 1), rámování `v1`, neznámá operace: odpověď `NOT_SUPPORTED`.
+
+Hlavička požadavku `op u32, id u32, termín u64`, odpovědi `id u32, stav i32` (pole jen při stavu 0), události serveru `id = 0, op u32`. Vyhrazené operace: `CANCEL` (0xFFFFFFFF, id rušeného požadavku) a `VERSION` (0xFFFFFFFE, `→ version: u32, min_version: u32`).
+
+| Operace | Číslo | Posílá | Pole | Odpověď | Popis |
+|---|---|---|---|---|---|
+| `info` | 1 | client | - | `info: Info` | Stav rozhraní (právo `INFO`). |
+| `wait_configured` | 2 | client | - | `info: Info` | Počká, až má rozhraní adresu (do termínu). |
+| `tcp_connect` | 3 | client | `target: SocketAddr`, `buffers: Buffers` | `local: SocketAddr`, `stream: handle<channel>` | Spojení TCP (blokující do navázání; čas dotazu uživateli se nepočítá). |
+| `tcp_listen` | 4 | client | `local: SocketAddr`, `backlog: u16`, `buffers: Buffers` | `local: SocketAddr`, `listener: handle<channel>` | Naslouchání TCP (`0.0.0.0` nebo adresa rozhraní). |
+| `udp_bind` | 5 | client | `local: SocketAddr`, `buffers: Buffers` | `local: SocketAddr`, `socket: handle<channel>` | Socket UDP. |
+| `resolve` | 6 | client | `name: str(max 255)`, `family: u8`, `server: opt<SocketAddr>` | `addrs: list<Ip>(max 256)`, `ttl: u32` | Překlad jména (rodina 0 = obě, 4, 6; vlastní server volitelně). |
+| `ping` | 7 | client | `addr: Ip`, `seq: u16`, `size: u16` | `rtt_ns: u64` | ICMP echo: doba odezvy v ns. |
+| `restrict` | 8 | client | `restriction: Restriction` | `session: handle<channel>` | Užší relace (právo `RESTRICT` pro novou identitu). |
+| `set_dns` | 9 | client | `servers: list<SocketAddr>(max 8)` | - | Systémové servery DNS (právo `CONFIGURE`); prázdný seznam = servery z DHCP. |
+| `audit` | 10 | client | `from: u64`, `max: u16` | `next: u64`, `records: list<AuditRecord>(max 128)` | Záznamy auditu od pořadového čísla (právo `AUDIT`). |
+| `stats` | 11 | client | - | `profile: str(max 64)`, `apps: list<AppStats>(max 256)` | Profil sítě a provoz aplikací (právo `AUDIT`). |
+| `tcp_bind` | 12 | client | `local: SocketAddr` | `local: SocketAddr`, `bound: handle<channel>` | Navázaný socket TCP (port obsazený hned). |
+| `tcp_connect_start` | 13 | client | `target: SocketAddr`, `buffers: Buffers` | `local: SocketAddr`, `bound: handle<channel>` | Neblokující spojení: socket hned, připojuje se na pozadí (`READINESS`, `SOCK_ERROR`). (od verze 2) |
+| `send` | 20 | client | `data: bytes(rest)` | `accepted: u32` | Data (nejvýš `MAX_IO`) -> přijato bajtů. |
+| `recv` | 21 | client | `max: u32`, `flags: u8` (od 2) | `data: bytes(rest)` | Nejvýš `max` bajtů; prázdná data = konec proudu. Příznak 1 = jen přečíst (`MSG_PEEK`). |
+| `shutdown` | 22 | client | - | - | Ukončí zápis (FIN). |
+| `addrs` | 23 | client | - | `local: SocketAddr`, `remote: SocketAddr` | Místní a vzdálená adresa. |
+| `accept` | 30 | client | - | `remote: SocketAddr`, `local: SocketAddr`, `stream: handle<channel>` | Přijme spojení. |
+| `local_addr` | 31 | client | - | `local: SocketAddr` | Místní adresa (naslouchání, UDP, navázaný socket). |
+| `listen` | 32 | client | `backlog: u16`, `buffers: Buffers` | `local: SocketAddr` | Naslouchání z navázaného portu. |
+| `connect` | 33 | client | `target: SocketAddr`, `buffers: Buffers` | `local: SocketAddr` | Spojení z navázaného portu. |
+| `connect_start` | 34 | client | `target: SocketAddr`, `buffers: Buffers` | `local: SocketAddr` | Neblokující spojení z navázaného portu. (od verze 2) |
+| `send_to` | 40 | client | `target: SocketAddr`, `data: bytes(rest)` | - | Datagram na cíl (na místo ve frontě nejvýš 5 s). |
+| `recv_from` | 41 | client | `max: u32` | `from: SocketAddr`, `data: bytes(rest)` | Datagram (nejvýš `max` bajtů) a odesílatel. |
+| `readiness` | 50 | client | - | `event: handle<event, wait>` | Event připravenosti (bity `ready`, klient má jen `WAIT`). |
+| `dup` | 51 | client | - | `channel: handle<channel>` | Nový kanál ke stejnému socketu. |
+| `kind` | 52 | client | - | `kind: SockKind` | Druh objektu (navázaný socket mohl jiný kanál převést). |
+| `sock_error` | 53 | client | - | `code: i32` | Chyba neblokujícího připojení (0 = žádná), přečtení ji vynuluje (`SO_ERROR`). (od verze 2) |
+
+**`Ip`** (unie, `u8`, strict) Adresa IP: rodina (4 nebo 6) a oktety.
+
+| Hodnota | Jméno | Pole | Popis |
+|---|---|---|---|
+| 4 | `v4` | `octets: array<u8, 4>` |  |
+| 6 | `v6` | `octets: array<u8, 16>` |  |
+
+**`SocketAddr`** (struktura, strict) Adresa a port.
+
+| Pole | Typ | Popis |
+|---|---|---|
+| `ip` | `Ip` |  |
+| `port` | `u16` |  |
+
+**`Buffers`** (struktura, strict) Velikost bufferu socketu v bajtech (0 = výchozí 64 KiB, služba omezí na 4 KiB..16 MiB).
+
+| Pole | Typ | Popis |
+|---|---|---|
+| `rx` | `u32` |  |
+| `tx` | `u32` |  |
+
+**`IfAddr`** (struktura, strict) Adresa rozhraní s délkou prefixu.
+
+| Pole | Typ | Popis |
+|---|---|---|
+| `ip` | `Ip` |  |
+| `prefix` | `u8` |  |
+
+**`Info`** (struktura, strict) Stav rozhraní.
+
+| Pole | Typ | Popis |
+|---|---|---|
+| `mac` | `array<u8, 6>` |  |
+| `mtu` | `u16` |  |
+| `flags` | `u8` | Bit 0 linka nahoře, bit 1 rozhraní má adresu. |
+| `addr` | `opt<IfAddr>` |  |
+| `gateway` | `opt<Ip>` |  |
+| `dns` | `list<Ip>(max 255)` |  |
+| `rights` | `u32` | Práva relace, která se ptala. |
+| `unauthenticated_fallback` | `bool` | Profil sítě dovoluje neověřené DNS a NTP jako zálohu. |
+| `version` | `u32` | Verze protokolu služby. |
+
+**`PortRange`** (struktura, strict) Rozsah portů včetně mezí.
+
+| Pole | Typ | Popis |
+|---|---|---|
+| `lo` | `u16` |  |
+| `hi` | `u16` |  |
+
+**`Target`** (unie, `u8`, strict) Cíl pravidla.
+
+| Hodnota | Jméno | Pole | Popis |
+|---|---|---|---|
+| 0 | `any` | - |  |
+| 1 | `net` | `addr: Ip`, `prefix: u8` |  |
+| 2 | `host` | `name: str(max 255)` |  |
+
+**`Rule`** (struktura, strict) Pravidlo omezení: protokoly (bity `proto`), cíl, porty.
+
+| Pole | Typ | Popis |
+|---|---|---|
+| `protos` | `u8` |  |
+| `target` | `Target` |  |
+| `ports` | `PortRange` |  |
+
+**`BindScope`** (výčet, `u8`, strict) Kde smí relace přijímat.
+
+| Hodnota | Jméno | Pole | Popis |
+|---|---|---|---|
+| 0 | `any` | - | Síť i loopback. |
+| 1 | `loopback` | - | Jen loopback. |
+
+**`Policy`** (struktura, strict) Jedna vrstva omezení (`None` = bez omezení).
+
+| Pole | Typ | Popis |
+|---|---|---|
+| `connect` | `opt<list<Rule>(max 240)>` |  |
+| `bind` | `opt<list<PortRange>(max 240)>` |  |
+| `bind_scope` | `BindScope` |  |
+
+**`Quota`** (struktura, strict) Rozpočet identity.
+
+| Pole | Typ | Popis |
+|---|---|---|
+| `sockets` | `u32` |  |
+| `bytes` | `u64` |  |
+| `ops` | `u32` |  |
+
+**`Restriction`** (struktura, strict) Užší relace: práva, vrstva omezení, příznaky (`layer_flags`), identita, rozpočet.
+
+| Pole | Typ | Popis |
+|---|---|---|
+| `rights` | `u32` |  |
+| `policy` | `Policy` |  |
+| `flags` | `u8` |  |
+| `app` | `str(max 128)` |  |
+| `quota` | `Quota` |  |
+
+**`AuditRecord`** (struktura, strict) Záznam auditu firewallu.
+
+| Pole | Typ | Popis |
+|---|---|---|
+| `seq` | `u64` |  |
+| `time` | `u64` | Čas (ns od startu). |
+| `kind` | `u8` |  |
+| `app` | `str(max 128)` |  |
+| `proto` | `u8` |  |
+| `remote` | `opt<SocketAddr>` |  |
+| `local_port` | `u16` |  |
+| `detail` | `str(max 255)` |  |
+
+**`AppStats`** (struktura, strict) Provoz aplikace.
+
+| Pole | Typ | Popis |
+|---|---|---|
+| `app` | `str(max 128)` |  |
+| `sent` | `u64` |  |
+| `received` | `u64` |  |
+| `sockets` | `u64` |  |
+
+**`SockKind`** (výčet, `u8`, flexible) Druh objektu kanálu.
+
+| Hodnota | Jméno | Pole | Popis |
+|---|---|---|---|
+| 0 | `session` | - |  |
+| 1 | `stream` | - |  |
+| 2 | `listener` | - |  |
+| 3 | `udp` | - |  |
+| 4 | `bound` | - |  |
+<!-- /idl:netproto -->
 
 ## DNS
 

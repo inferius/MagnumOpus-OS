@@ -1,4 +1,4 @@
-//! Generator Rustu (`framing legacy tagged`): typy, zpravy po stranach
+//! Generator Rustu (`framing legacy tagged`; `v1` v `gen_v1.rs`): typy, zpravy po stranach
 //! kanalu, kodovani a dekodovani nad `libs/wire`. Dekodovani nikdy
 //! nepanikari a nealokuje podle neovereneho cisla (pocet a delka se
 //! porovnaji s limitem a se zbytkem zpravy driv nez alokace).
@@ -6,7 +6,7 @@
 use std::fmt::Write as _;
 
 use super::check::{HANDLE_KINDS, MAX_DATA, RIGHTS, max_size};
-use super::parse::{Field, Kind, Protocol, Ty, TypeDef, Value};
+use super::parse::{Field, Framing, Kind, Protocol, Ty, TypeDef, Value};
 
 pub fn camel(s: &str) -> String {
     s.split('_').map(|p| {
@@ -15,11 +15,11 @@ pub fn camel(s: &str) -> String {
     }).collect()
 }
 
-fn upper(s: &str) -> String {
+pub(super) fn upper(s: &str) -> String {
     s.to_ascii_uppercase()
 }
 
-fn has_handles(p: &Protocol, ty: &Ty) -> bool {
+pub(super) fn has_handles(p: &Protocol, ty: &Ty) -> bool {
     match ty {
         Ty::Handle(..) => true,
         Ty::List(e, _, _) | Ty::Opt(e) => has_handles(p, e),
@@ -45,6 +45,7 @@ fn rty(ty: &Ty) -> String {
         Ty::Str(_) => "String".into(),
         Ty::Bytes(_) => "Vec<u8>".into(),
         Ty::List(e, _, _) => format!("Vec<{}>", rty(e)),
+        Ty::Array(n) => format!("[u8; {n}]"),
         Ty::Opt(e) => format!("Option<{}>", rty(e)),
         Ty::Named(n) => camel(n),
         Ty::Handle(_, _, 1) => "H".into(),
@@ -53,7 +54,7 @@ fn rty(ty: &Ty) -> String {
 }
 
 /// Struktury a unie s handly jsou genericke (`<H>`).
-fn rty_g(p: &Protocol, ty: &Ty) -> String {
+pub(super) fn rty_g(p: &Protocol, ty: &Ty) -> String {
     match ty {
         Ty::Named(n) if has_handles(p, ty) => format!("{}<H>", camel(n)),
         Ty::List(e, _, _) => format!("Vec<{}>", rty_g(p, e)),
@@ -79,6 +80,7 @@ fn min_size(p: &Protocol, ty: &Ty) -> u64 {
         Ty::U64 | Ty::I64 => 8,
         Ty::Bytes(None) | Ty::Handle(..) => 0,
         Ty::List(_, _, w) => u64::from(*w),
+        Ty::Array(n) => *n,
         Ty::Named(n) => match p.types.iter().find(|t| t.name() == n) {
             Some(TypeDef::Enum { repr, .. }) | Some(TypeDef::Union { repr, .. }) => super::check::repr_size(repr),
             Some(TypeDef::Struct { fields, .. }) => fields.iter().filter(|f| f.since.is_none()).map(|f| min_size(p, &f.ty)).sum(),
@@ -107,9 +109,12 @@ fn put(p: &Protocol, out: &mut String, ty: &Ty, v: &str, ind: &str) {
             writeln!(out, "{ind}w.bytes(&{v});").unwrap();
         }
         Ty::Bytes(None) => writeln!(out, "{ind}w.bytes(&{v});").unwrap(),
+        Ty::Array(_) => writeln!(out, "{ind}w.bytes(&{v});").unwrap(),
         Ty::List(e, max, wd) => {
             writeln!(out, "{ind}if {v}.len() > {max} {{ return Err(Error::InvalidArgs); }}").unwrap();
-            if *wd == 2 {
+            if *wd == 1 {
+                writeln!(out, "{ind}w.u8({v}.len() as u8);").unwrap();
+            } else if *wd == 2 {
                 writeln!(out, "{ind}w.u16({v}.len() as u16);").unwrap();
             } else {
                 writeln!(out, "{ind}w.u32({v}.len() as u32);").unwrap();
@@ -151,10 +156,15 @@ fn get(p: &Protocol, ty: &Ty) -> String {
         Ty::Bytes(None) => "r.rest().to_vec()".into(),
         Ty::List(e, max, wd) => format!(
             "{{ let n = {}; if n > {max} || n.saturating_mul({}) > r_left(r) {{ return Err(Error::InvalidArgs); }} let mut v = Vec::with_capacity(n); for _ in 0..n {{ v.push({}); }} v }}",
-            if *wd == 2 { "r.u16()? as usize" } else { "r.u32()? as usize" },
+            match wd {
+                1 => "r.u8()? as usize",
+                2 => "r.u16()? as usize",
+                _ => "r.u32()? as usize",
+            },
             min_size(p, e),
             get(p, e)
         ),
+        Ty::Array(n) => format!("get_array::<{n}>(r)?"),
         Ty::Opt(e) => format!("match r.u8()? {{ 0 => None, 1 => Some({}), _ => return Err(Error::InvalidArgs) }}", get(p, e)),
         Ty::Named(n) => format!("{}::get(r, hs, ver, check)?", camel(n)),
         Ty::Handle(k, rights, 1) => format!("take_handle(hs, {}, {:#x}, check)?", kind_num(k), rights_mask(rights)),
@@ -178,7 +188,7 @@ fn default_expr(f: &Field) -> String {
 }
 
 /// Zapis poli (s ohledem na `since`); pole jsou v promennych stejneho jmena.
-fn put_fields(p: &Protocol, out: &mut String, fields: &[Field], prefix: &str, ind: &str) {
+pub(super) fn put_fields(p: &Protocol, out: &mut String, fields: &[Field], prefix: &str, ind: &str) {
     for f in fields {
         let v = format!("{prefix}{}", f.name);
         if let Some(s) = f.since {
@@ -191,11 +201,12 @@ fn put_fields(p: &Protocol, out: &mut String, fields: &[Field], prefix: &str, in
     }
 }
 
-fn get_fields(p: &Protocol, out: &mut String, fields: &[Field], ind: &str) {
+pub(super) fn get_fields(p: &Protocol, out: &mut String, fields: &[Field], ind: &str) {
     for f in fields {
         let g = get(p, &f.ty);
         match f.since {
-            Some(s) => writeln!(out, "{ind}let {} = if ver >= {s} {{ {g} }} else {{ {} }};", f.name, default_expr(f)).unwrap(),
+            // Starsi odesilatel pole nema (zprava konci driv): vychozi hodnota.
+            Some(s) => writeln!(out, "{ind}let {} = if ver >= {s} && !r.is_empty() {{ {g} }} else {{ {} }};", f.name, default_expr(f)).unwrap(),
             None => writeln!(out, "{ind}let {} = {g};", f.name).unwrap(),
         }
     }
@@ -215,13 +226,13 @@ pub fn ascii(d: &str) -> String {
         .collect()
 }
 
-fn doc(out: &mut String, d: &str, ind: &str) {
+pub(super) fn doc(out: &mut String, d: &str, ind: &str) {
     if !d.is_empty() {
         writeln!(out, "{ind}/// {}", ascii(d)).unwrap();
     }
 }
 
-fn field_list(fields: &[Field]) -> String {
+pub(super) fn field_list(fields: &[Field]) -> String {
     fields.iter().map(|f| f.name.clone()).collect::<Vec<_>>().join(", ")
 }
 
@@ -259,14 +270,22 @@ pub fn side_msgs(p: &Protocol, side: &str) -> Vec<Msg> {
     v
 }
 
-pub fn generate(p: &Protocol, src_name: &str) -> String {
-    let mut o = String::new();
+/// Zacatek souboru: hlavicka, importy, verze a konstanty.
+pub(super) fn prologue(p: &Protocol, o: &mut String, src_name: &str) {
     writeln!(o, "// Vygenerovano z `{src_name}` (`cargo xtask idl`); rucne neupravovat.").unwrap();
     writeln!(o, "// Jazyk a pravidla: docs/cs/idl.md.").unwrap();
     writeln!(o, "#![allow(clippy::all, unused_variables, unused_mut, dead_code)]").unwrap();
     writeln!(o).unwrap();
-    writeln!(o, "use alloc::string::String;\nuse alloc::vec::Vec;\n\nuse abi::{{Error, Result}};\nuse wire::{{Reader, Writer}};\n").unwrap();
-    writeln!(o, "/// Verze protokolu.\npub const VERSION: u32 = {};\n/// Nejstarsi verze, kterou strana prijme.\npub const MIN_VERSION: u32 = {};", p.version, p.min_version).unwrap();
+    writeln!(o, "use alloc::string::String;
+use alloc::vec::Vec;
+
+use abi::{{Error, Result}};
+use wire::{{Reader, Writer}};
+").unwrap();
+    writeln!(o, "/// Verze protokolu.
+pub const VERSION: u32 = {};
+/// Nejstarsi verze, kterou strana prijme.
+pub const MIN_VERSION: u32 = {};", p.version, p.min_version).unwrap();
     for (n, v) in &p.consts {
         // Limity a jine nezaporne konstanty jako usize (pouziti s delkami),
         // zaporne jako i64.
@@ -276,6 +295,14 @@ pub fn generate(p: &Protocol, src_name: &str) -> String {
             writeln!(o, "pub const {n}: i64 = {v};").unwrap();
         }
     }
+}
+
+pub fn generate(p: &Protocol, src_name: &str) -> String {
+    if p.framing == Framing::V1 {
+        return super::gen_v1::generate(p, src_name);
+    }
+    let mut o = String::new();
+    prologue(p, &mut o, src_name);
     writeln!(o, "\n/// Cisla operaci.\npub mod op {{").unwrap();
     let mut seen = Vec::new();
     for side in &p.sides {
@@ -301,9 +328,9 @@ pub fn generate(p: &Protocol, src_name: &str) -> String {
     o
 }
 
-const FAILURE: &str = r#"/// Chyba volani: vlastni chyba protokolu (`E`, kody -1000..-1999), nebo
-/// systemova (`abi::Error`). Parovani odpovedi ve `legacy tagged` dela
-/// volajici (odpovedi v poradi pozadavku).
+pub(super) const FAILURE: &str = r#"/// Chyba volani: vlastni chyba protokolu (`E`, kody -1000..-1999), nebo
+/// systemova (`abi::Error`). Parovani odpovedi: `legacy tagged` v poradi
+/// pozadavku (dela volajici), `v1` podle cisla pozadavku.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Failure<E> {
     Proto(E),
@@ -323,7 +350,7 @@ impl<E> Failure<E> {
 
 "#;
 
-const HELPERS: &str = r#"/// Zbyva bajtu ve zprave (kontrola poctu pred alokaci).
+pub(super) const HELPERS: &str = r#"/// Zbyva bajtu ve zprave (kontrola poctu pred alokaci).
 fn r_left(r: &Reader) -> usize {
     r.left()
 }
@@ -342,6 +369,12 @@ fn get_str(r: &mut Reader, max: usize) -> Result<String> {
         return Err(Error::InvalidArgs);
     }
     core::str::from_utf8(r.take(n)?).map(String::from).map_err(|_| Error::InvalidArgs)
+}
+
+fn get_array<const N: usize>(r: &mut Reader) -> Result<[u8; N]> {
+    let mut a = [0u8; N];
+    a.copy_from_slice(r.take(N)?);
+    Ok(a)
 }
 
 fn get_bytes(r: &mut Reader, max: usize) -> Result<Vec<u8>> {
@@ -364,7 +397,7 @@ fn take_handle<H, I: Iterator<Item = H>>(hs: &mut I, kind: u32, rights: u32, che
 
 "#;
 
-fn gen_type(p: &Protocol, o: &mut String, t: &TypeDef) {
+pub(super) fn gen_type(p: &Protocol, o: &mut String, t: &TypeDef) {
     match t {
         TypeDef::Enum { name, repr, strict, variants, doc: d, .. } => {
             let n = camel(name);

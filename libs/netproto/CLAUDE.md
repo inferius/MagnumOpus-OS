@@ -4,8 +4,9 @@ Protokol sítě: zprávy mezi programy a službou `netd` (relace a sockety), mez
 
 ## Klíčové soubory
 
-- `src/msg.rs` - hlavička v2: dotaz `op, id, deadline`, odpověď `id, status`; `CANCEL`.
-- `src/client.rs` - `Net`, `TcpBound` (navázaný socket: `TCP_BIND`, převod na místě, `current` podle `KIND`), `TcpStream`, `TcpListener`, `UdpSocket`, `Deadline`; `src/client/mux.rs` - sdílený kanál (směrování odpovědí podle čísla, futex) a `CancelToken`.
+- `netproto.idl` - popis protokolu relace a socketů (`framing v1`, [IDL](../../docs/cs/idl.md)); `src/idl.rs`, `src/idl_tests.rs`, `vectors/` generuje `cargo xtask idl` (ručně neměnit). `src/idl_conv.rs` převody na veřejné typy, `src/tests_idl.rs` shoda generovaného kódu s ručním kódováním netd.
+- `src/msg.rs` - hlavička v2 pro ruční kódování v netd: dotaz `op, id, deadline`, odpověď `id, status`; `CANCEL`.
+- `src/client.rs` - na generovaném kódu (`idl::FromClient`, `<Op>Reply`): `Net`, `TcpBound` (navázaný socket: `TCP_BIND`, převod na místě, `current` podle `KIND`), `TcpStream`, `TcpListener`, `UdpSocket`, `Deadline`; `src/client/mux.rs` - sdílený kanál (směrování odpovědí podle čísla, futex) a `CancelToken`.
 - `src/lib.rs` - kódy operací (`op`), `Info`, `Buffers`, `DIRECTION_QUEUE`; `src/auth.rs` - relace, vrstvy, rozpočet (`Quota`: sockety, bajty, souběžné dotazy).
 - `src/link.rs` - ovladač karty <-> netd (jiný protokol, bez hlavičky v2).
 - `ready` (v `lib.rs`) - bity připravenosti socketu na eventu (`USER_0..3`); `Readiness` v `client.rs` = základ backendu mio.
@@ -13,7 +14,8 @@ Protokol sítě: zprávy mezi programy a službou `netd` (relace a sockety), mez
 ## Invarianty
 
 - Každá zpráva na kanálu relace a socketu má hlavičku v2; starý formát se nečte (převádějí se všichni klienti najednou).
-- Číslo dotazu je jedinečné mezi rozpracovanými na kanálu a nikdy 0; termín je absolutní čas `libos::time::now` v ns, `u64::MAX` = bez limitu.
+- Nová operace nebo pole = změna `netproto.idl` + `cargo xtask idl` + ruční kódování v netd ve stejném commitu (hlídá `tests_idl.rs`); limity v `.idl` (`MAX_RULES`, `MAX_AUDIT`, ...) musí sedět s knihovnou (test `limits_match_library`).
+- Číslo dotazu (`idl::Ids` v `Mux`) je jedinečné mezi rozpracovanými na kanálu a nikdy 0; termín je absolutní čas `libos::time::now` v ns, `u64::MAX` = bez limitu.
 - Klientské typy jsou `Send + Sync` a metody berou `&self`; jedno vlákno nesmí kvůli `Mux` platit syscall navíc.
 - Pozdní odpověď (dotaz vypršel nebo byl zrušen) se zahodí i s handly; kanál se kvůli ní nezavírá.
 - `Policy` na drátě: `connect`, `bind`, `bind_scope` (u8, `BindScope`); nová pole jen na konec a v jednom commitu se všemi, kdo `Policy` skládají (`manifest`, `fwd`, testy).
@@ -25,5 +27,5 @@ Protokol sítě: zprávy mezi programy a službou `netd` (relace a sockety), mez
 
 ## Pasti
 
-- Změna hlavičky nebo kódů operací zasahuje `netd`, `compd` (ručně skládaný `INFO` v `status.rs`), osrt (`std::net`) a všechny programy s `Net`.
+- Změna hlavičky nebo kódů operací zasahuje `netd` (kóduje ručně), `compd` (`INFO` přes `idl` v `status.rs`), osrt (`std::net`) a všechny programy s `Net`.
 - `into_channel` vrací `BAD_STATE`, když socket drží klon nebo na něm běží dotaz.

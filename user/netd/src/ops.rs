@@ -268,6 +268,11 @@ pub fn on_message(stack: &mut Stack, o: &mut Obj, data: Vec<u8>, created: &mut V
         dup(o, h.id, created);
         return;
     }
+    // Vyhrazena operace `VERSION` (framing v1, vygenerovany `netproto::idl`).
+    if h.op == netproto::idl::op::VERSION {
+        let _ = o.ch.write(&netproto::idl::VersionReply::CURRENT.encode(h.id), Vec::new());
+        return;
+    }
     if h.op == op::SOCK_ERROR {
         let mut w = Writer::new();
         w.u32(o.conn_error.take().map_or(0, |e| e.code()) as u32);

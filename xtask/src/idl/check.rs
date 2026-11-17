@@ -43,6 +43,7 @@ pub fn max_size(p: &Protocol, ty: &Ty) -> (u64, u64) {
         Ty::Str(n) => (2 + n, 0),
         Ty::Bytes(Some(n)) => (4 + n, 0),
         Ty::Bytes(None) => (0, 0),
+        Ty::Array(n) => (*n, 0),
         Ty::List(e, n, w) => {
             let (b, h) = max_size(p, e);
             (u64::from(*w) + n * b, n * h)
@@ -94,8 +95,11 @@ pub fn check(p: &Protocol) -> Vec<((usize, usize), String)> {
     if p.sides.is_empty() {
         e.push((top, String::from("chybi strany kanalu ('side jmeno;')")));
     }
-    if p.framing != Framing::LegacyTagged {
-        e.push((top, String::from("generator zatim umi jen 'framing legacy tagged' (status, signed a v1 jsou v jazyce, generovani prijde s prvnim protokolem, ktery je potrebuje)")));
+    if !matches!(p.framing, Framing::LegacyTagged | Framing::V1) {
+        e.push((top, String::from("generator zatim umi jen 'framing legacy tagged' a 'v1' (status a signed jsou v jazyce, generovani prijde s prvnim protokolem, ktery je potrebuje)")));
+    }
+    if p.framing == Framing::V1 {
+        check_v1(p, &mut e);
     }
     // Typy.
     for t in &p.types {
@@ -122,9 +126,15 @@ pub fn check(p: &Protocol) -> Vec<((usize, usize), String)> {
                 }
             }
         }
-        // Legacy: vnorene flexible struktury a unie nesou delku = neni dnesni drat.
-        if p.framing != Framing::V1 {
-            let rule = "v legacy smi byt flexible jen zprava a enum; vnorena struktura/unie je strict (nebo 'sized', kdyz dnesni kod delku nese)";
+        // Vnorene flexible struktury a unie nesou delku: v legacy to neni
+        // dnesni drat, ve v1 to generator zatim neumi (prijde s prvnim
+        // protokolem, ktery to potrebuje).
+        {
+            let rule = if p.framing == Framing::V1 {
+                "v1: vnorena flexible struktura/unie (s delkou) generator zatim neumi; strict"
+            } else {
+                "v legacy smi byt flexible jen zprava a enum; vnorena struktura/unie je strict (nebo 'sized', kdyz dnesni kod delku nese)"
+            };
             match t {
                 TypeDef::Struct { strict: false, sized: false, name, at, .. } | TypeDef::Union { strict: false, name, at, .. } => {
                     e.push((*at, format!("{name}: {rule}")));
@@ -202,8 +212,9 @@ pub fn check(p: &Protocol) -> Vec<((usize, usize), String)> {
         }
         for (n, f) in msgs {
             let (b, h) = fields_size(p, f);
-            if 4 + b > MAX_DATA {
-                e.push((m.at, format!("{n}: nejvetsi zprava {} B > limit kanalu {MAX_DATA} B (strankovani nebo handle<vmo>)", 4 + b)));
+            let head = if p.framing == Framing::V1 { 16 } else { 4 };
+            if head + b > MAX_DATA {
+                e.push((m.at, format!("{n}: nejvetsi zprava {} B > limit kanalu {MAX_DATA} B (strankovani nebo handle<vmo>)", head + b)));
             }
             if h > MAX_HANDLES {
                 e.push((m.at, format!("{n}: az {h} handlu > limit {MAX_HANDLES}")));
@@ -211,6 +222,32 @@ pub fn check(p: &Protocol) -> Vec<((usize, usize), String)> {
         }
     }
     e
+}
+
+/// Pravidla `framing v1`: dve strany, pozadavky (call, oneway) posila jen
+/// klient, udalosti jen server; chyby jsou ve stavu odpovedi.
+fn check_v1(p: &Protocol, e: &mut Vec<((usize, usize), String)>) {
+    if p.sides.len() != 2 {
+        e.push(((1, 1), String::from("v1: prave dve strany (klient a server)")));
+    }
+    if p.error_message.is_some() {
+        e.push(((1, 1), String::from("v1: error_message nema (chyba je stav v hlavicce odpovedi)")));
+    }
+    let client = p.methods.iter().find(|m| m.kind == Kind::Call).map(|m| m.from.as_str());
+    for m in &p.methods {
+        if m.op >= 0xFFFF_FFF0 {
+            e.push((m.at, format!("{}: cisla 0xFFFF_FFF0.. jsou vyhrazena (CANCEL, VERSION)", m.name)));
+        }
+        if m.name == "version" || m.name == "cancel" {
+            e.push((m.at, format!("{}: jmeno vyhrazene operace", m.name)));
+        }
+        let from_client = Some(m.from.as_str()) == client;
+        match m.kind {
+            Kind::Call | Kind::Oneway if !from_client => e.push((m.at, format!("{}: v1 posila pozadavky jen jedna strana ({})", m.name, client.unwrap_or("?")))),
+            Kind::Event if from_client => e.push((m.at, format!("{}: udalost posila server, ne klient", m.name))),
+            _ => {}
+        }
+    }
 }
 
 fn check_since(p: &Protocol, s: Option<u32>, at: (usize, usize), what: &str, e: &mut Vec<((usize, usize), String)>) {
@@ -245,6 +282,9 @@ fn check_field(p: &Protocol, f: &Field, e: &mut Vec<((usize, usize), String)>) {
 fn check_ty(p: &Protocol, ty: &Ty, at: (usize, usize), what: &str, e: &mut Vec<((usize, usize), String)>) {
     match ty {
         Ty::Str(n) if *n > u64::from(u16::MAX) => e.push((at, format!("{what}: str nejvys 65535 B (delka u16)"))),
+        Ty::List(_, n, w) if (*w == 1 && *n > 255) || (*w == 2 && *n > 65535) => {
+            e.push((at, format!("{what}: limit {n} se nevejde do sirky poctu")));
+        }
         Ty::List(el, _, _) | Ty::Opt(el) => check_ty(p, el, at, what, e),
         Ty::Named(n) if !p.types.iter().any(|t| t.name() == n) => e.push((at, format!("{what}: neznamy typ {n}"))),
         Ty::Handle(k, rights, _) => {
