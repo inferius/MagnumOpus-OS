@@ -29,6 +29,34 @@ Příklad:
   (test `gui: compd: pad ovladace displeje`).
 ```
 
+## Jazyky
+
+**Zdroj pravdy je `docs/cs`** (rozhodnutí uživatele z 16. 11. 2026).
+Angličtina se **generuje při vydání**, neudržuje se při každé změně:
+
+- Nová nebo změněná stránka se píše jen česky. V `docs/README.md` může
+  mít anglický sloupec bez odkazu; anglický web pak ukáže českou stránku
+  s poznámkou. Chybějící anglická verze není chyba ani varování
+  (`cargo xtask docs`, testy).
+- Existující `docs/en` zůstává, ale může být starší než čeština; obnoví
+  se při vydání.
+
+### Anglická verze při vydání **[navrženo]**
+
+- **Kdo:** koordinátor jako krok vydání, jedno vlákno pro celou knihu (ne
+  po stránkách během vývoje).
+- **Z čeho:** `docs/cs` v revizi vydání; překlad strojem (model) stránku
+  po stránce do `docs/en`, jména souborů podle tabulky v `docs/README.md`
+  (anglické jméno ze sloupce English, chybějící vymyslí a zapíše).
+- **Kontrola:** `cargo xtask docs` s volbou pro vydání, kde chybějící
+  anglická stránka **je** chyba; stejné kapitoly (počet `##`) a kotvy
+  jako cs, značky stavu převedené (`[implementováno]` ->
+  `[implemented]`), odkazy a kotvy platné, bloky kódu a cesty beze změny
+  (porovnání s cs). Ručně: názvy v menu, terminologie (glosář cs-en
+  v `docs/en/README.md`) a tabulky s čísly měření.
+- **Výsledek:** commit „docs/en pro vydání X“; až do dalšího vydání se en
+  nemění.
+
 ## Jeden zdroj pravdy
 
 Každá věc má **jednu vlastnickou stránku** (ovladač displeje
@@ -72,9 +100,10 @@ Ryzen 7 5800X)“. Čísla bez podmínek se neporovnávají.
 - značky stavu odpovídají kódu v této větvi,
 - vlastnická stránka je aktuální, souhrny jen odkazují,
 - nová tvrzení mají test, nová čísla podmínky,
-- cs a en verze říkají totéž,
+- česká stránka je aktuální (angličtina se generuje při vydání, viz Jazyky),
 - `CLAUDE.md` složky (deník pro agenty) odpovídá změně: aktualizovat ho, když se změní její invarianty nebo klíčové soubory,
 - `cargo xtask docs` projde. Kromě odkazů a kotev kontroluje značky stavu
   (neznámá značka je chyba) a vypíše varování: měření bez revize
-  sestavení, cs a en verze s jiným počtem kapitol. Varování ze staré
+  sestavení, existující cs a en verze s jiným počtem kapitol (stránka jen
+  česky varování nedává). Varování ze staré
   dokumentace postupně odstraňuje audit po dávkách sloučení.

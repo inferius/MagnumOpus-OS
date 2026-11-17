@@ -36,6 +36,9 @@ use crate::docs_books::{BOOKS, BookDef, PageDef, read_index};
 
 const LANGS: [(&str, &str); 2] = [("cs", "Česky"), ("en", "English")];
 
+/// Poznamka na anglickem webu u stranky, ktera je jen cesky.
+const EN_PENDING: &str = "This page is only in Czech for now; the English version is generated at release time.";
+
 /// Vyrenderovana stranka.
 struct Rendered {
     file: String,
@@ -85,6 +88,15 @@ pub fn build(root: &Path, out: &Path) -> Result<PathBuf> {
         for (li, (lang, _)) in LANGS.iter().enumerate() {
             let mut rendered = Vec::new();
             for page in pages.iter() {
+                // Stranka jen cesky: anglicky web ukaze cesky text s poznamkou
+                // (anglictina se generuje pri vydani, docs/cs/dokumentace.md).
+                if li == 1 && page.en_missing {
+                    let md = fs::read_to_string(src.join("cs").join(&page.files[0]))
+                        .map_err(|e| format!("{}/cs/{}: {e}", book.src, page.files[0]))?;
+                    let md = format!("*{EN_PENDING}*\n\n{md}");
+                    rendered.push(render(&page.files[0], &md, book));
+                    continue;
+                }
                 let md = fs::read_to_string(src.join(lang).join(&page.files[li]))
                     .map_err(|e| format!("{}/{lang}/{}: {e}", book.src, page.files[li]))?;
                 crate::docs_check::page(lang, &page.files[li], &md, &mut errors, &mut warnings);
@@ -99,7 +111,7 @@ pub fn build(root: &Path, out: &Path) -> Result<PathBuf> {
             check_design_links(&book.web_dir(lang), &rendered, book, &root.join("design"), &mut errors);
             built.push(Built { book: bi, li, pages: pages.clone(), rendered });
         }
-        for (pi, page) in pages.iter().enumerate() {
+        for (pi, page) in pages.iter().enumerate().filter(|(_, p)| !p.en_missing) {
             crate::docs_check::pair(&page.files[0], h2[0][pi], &page.files[1], h2[1][pi], &mut warnings);
         }
     }

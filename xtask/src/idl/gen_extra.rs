@@ -165,7 +165,7 @@ pub fn vectors_and_tests(p: &Protocol) -> (Vec<(String, Vec<u8>)>, String) {
 /// Fuzz cil (cargo-fuzz, ve WSL): vsechny dekodery s libovolnymi bajty.
 pub fn fuzz(p: &Protocol, crate_name: &str) -> (String, String) {
     let cargo = format!(
-        "# Vygenerovano (`cargo xtask idl`): fuzz cil dekoderu protokolu {name}.\n# Spusteni ve WSL: cargo fuzz run decode (v teto slozce).\n[package]\nname = \"{name}-fuzz\"\nversion = \"0.0.0\"\npublish = false\nedition = \"2024\"\n\n[package.metadata]\ncargo-fuzz = true\n\n[dependencies]\nlibfuzzer-sys = \"0.4\"\n{crate_name} = {{ path = \"../../libs/{crate_name}\" }}\n\n[[bin]]\nname = \"decode\"\npath = \"fuzz_targets/decode.rs\"\ntest = false\ndoc = false\nbench = false\n\n[workspace]\nmembers = [\".\"]\n",
+        "# Vygenerovano (`cargo xtask idl`): fuzz cil dekoderu protokolu {name}.\n# Spusteni ve WSL z korene repozitare: cargo fuzz run --fuzz-dir fuzz/{name} decode\n[package]\nname = \"{name}-fuzz\"\nversion = \"0.0.0\"\npublish = false\nedition = \"2024\"\n\n[package.metadata]\ncargo-fuzz = true\n\n[dependencies]\nlibfuzzer-sys = \"0.4\"\n{crate_name} = {{ path = \"../../libs/{crate_name}\" }}\n\n[[bin]]\nname = \"decode\"\npath = \"fuzz_targets/decode.rs\"\ntest = false\ndoc = false\nbench = false\n\n[workspace]\nmembers = [\".\"]\n",
         name = p.name
     );
     let mut d = String::from("// Vygenerovano (`cargo xtask idl`); rucne neupravovat.\n#![no_main]\n\nuse libfuzzer_sys::fuzz_target;\n\nfuzz_target!(|data: &[u8]| {\n    let n = data.first().map_or(0, |b| usize::from(*b % 4));\n    let rest = data.get(1..).unwrap_or(&[]);\n");
