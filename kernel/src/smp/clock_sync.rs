@@ -3,90 +3,88 @@
 //! (`arch::CYCLE_COUNTER_SYNCED`, napr. aarch64) se nepouziva.
 //!
 //! Hodiny jadra predpokladaji stejny citac na vsech CPU. Firmware ho
-//! obvykle synchronizuje, ale neni to zaruceno. Mereni: BSP si poznamena
-//! cas t0, da signal, AP odpovi svou hodnotou a BSP si poznamena t1. Posun
-//! = hodnota AP - (t0 + t1) / 2, s nejistotou t1 - t0. Z nekolika kol se
-//! bere to s nejmensi nejistotou. Posun vetsi nez nejistota se opravi
-//! (pokud to CPU umi), jinak se aspon zaloguje.
+//! obvykle synchronizuje, ale neni to zaruceno. Dohodu BSP a AP (kola
+//! mereni, predani korekce) dela `apstart::ClockSync`: obe strany cekaji
+//! jen do terminu a kdyz to jedna vzda, druha to pozna. Na pretizenem
+//! hostiteli (QEMU) se tak start nezasekne, jen se citac nezkontroluje.
 
-use core::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, Ordering};
+use apstart::{Answer, ClockSync, Measure};
 
 use crate::{arch, log};
 
-const ROUNDS: u32 = 8;
-/// Jak dlouho AP ceka na mereni (pozde nabehnuvsi CPU se nesmi zaseknout).
-const ANSWER_TIMEOUT_NS: u64 = 100_000_000;
+const ROUNDS: u64 = 8;
+/// Jak dlouho BSP ceka na odpovedi AP (mereni i prevzeti korekce zvlast).
+const BSP_TIMEOUT_NS: u64 = 500_000_000;
+/// Jak dlouho AP ceka na mereni: dele nez BSP, ten si startu AP vsimne
+/// az po chvili (kontroluje ho po 200 us, na hostiteli i pozdeji).
+const AP_TIMEOUT_NS: u64 = 1_000_000_000;
 
-static GO: AtomicU32 = AtomicU32::new(0);
-static DONE: AtomicU32 = AtomicU32::new(0);
-static AP_VALUE: AtomicU64 = AtomicU64::new(0);
-static FIX: AtomicI64 = AtomicI64::new(0);
-static FIX_READY: AtomicBool = AtomicBool::new(false);
+static SYNC: ClockSync = ClockSync::new();
 
-/// Pripravi mereni pro dalsi AP (vola BSP pred jeho startem).
-pub fn reset() {
-    GO.store(0, Ordering::Release);
-    DONE.store(0, Ordering::Release);
-    FIX_READY.store(false, Ordering::Release);
+fn deadline(timeout: u64) -> u64 {
+    arch::now_ns().saturating_add(timeout)
 }
 
-/// Strana BSP: zmeri posun prave nastartovaneho AP a preda mu korekci.
-pub fn measure_and_fix(hw_id: u32) {
-    let mut best_window = u64::MAX;
-    let mut best_offset = 0i64;
-    for round in 1..=ROUNDS {
-        let t0 = arch::cycle_counter();
-        GO.store(round, Ordering::Release);
-        while DONE.load(Ordering::Acquire) != round {
-            core::hint::spin_loop();
+/// Strana BSP: zmeri posun prave nastartovaneho AP `index` a preda mu
+/// korekci. Vse s terminem.
+pub fn measure_and_fix(index: u64, hw_id: u32) {
+    let m = SYNC.measure(index, ROUNDS, deadline(BSP_TIMEOUT_NS), arch::now_ns, arch::cycle_counter);
+    let (offset, window) = match m {
+        Measure::Offset { offset, window } => (offset, window),
+        Measure::ApGaveUp => {
+            log::warn!(
+                "citac cyklu CPU ({} {hw_id}) nezmeren: CPU mereni vzdalo (BSP se k nemu dostal pozde), pokracuji bez kontroly",
+                arch::HW_ID_NAME
+            );
+            return;
         }
-        let t1 = arch::cycle_counter();
-        let window = t1.wrapping_sub(t0);
-        if window < best_window {
-            best_window = window;
-            let mid = t0 + window / 2;
-            best_offset = AP_VALUE.load(Ordering::Acquire).wrapping_sub(mid) as i64;
+        Measure::TimedOut => {
+            log::warn!(
+                "citac cyklu CPU ({} {hw_id}) nezmeren: CPU neodpovedelo do {} ms, pokracuji bez kontroly",
+                arch::HW_ID_NAME,
+                BSP_TIMEOUT_NS / 1_000_000
+            );
+            return;
         }
-    }
-    let fix = if best_offset.unsigned_abs() > best_window {
+    };
+    let fix = if offset.unsigned_abs() > window {
         log::warn!(
-            "citac cyklu CPU ({} {hw_id}) je posunuty o {best_offset} tiku proti BSP (nejistota {best_window}), opravuji",
+            "citac cyklu CPU ({} {hw_id}) je posunuty o {offset} tiku proti BSP (nejistota {window}), opravuji",
             arch::HW_ID_NAME
         );
-        -best_offset
+        -offset
     } else {
         log::debug!(
-            "citac cyklu CPU ({} {hw_id}): posun {best_offset} tiku, v ramci nejistoty {best_window}",
+            "citac cyklu CPU ({} {hw_id}): posun {offset} tiku, v ramci nejistoty {window}",
             arch::HW_ID_NAME
         );
         0
     };
-    FIX.store(fix, Ordering::Release);
-    FIX_READY.store(true, Ordering::Release);
+    if !SYNC.publish(index, fix, deadline(BSP_TIMEOUT_NS), arch::now_ns) && fix != 0 {
+        log::warn!(
+            "CPU ({} {hw_id}) korekci citace cyklu neprevzalo do terminu: cas na nem bude posunuty",
+            arch::HW_ID_NAME
+        );
+    }
 }
 
-/// Strana AP: odpovida na mereni a aplikuje korekci.
-pub fn answer() {
-    let deadline = arch::now_ns().saturating_add(ANSWER_TIMEOUT_NS);
-    for round in 1..=ROUNDS {
-        while GO.load(Ordering::Acquire) != round {
-            if arch::now_ns() > deadline {
-                log::warn!("mereni posunu citace cyklu neprobehlo, pokracuji bez nej");
-                return;
+/// Strana AP `index`: odpovida na mereni a aplikuje korekci.
+pub fn answer(index: u64) {
+    match SYNC.answer(index, ROUNDS, deadline(AP_TIMEOUT_NS), arch::now_ns, arch::cycle_counter) {
+        Answer::Fix(fix) => {
+            if fix != 0 && !arch::adjust_cycle_counter(fix) {
+                log::error!(
+                    "CPU neumi opravit citac cyklu (posun {} tiku): cas na tomto CPU bude posunuty",
+                    -fix
+                );
             }
-            core::hint::spin_loop();
         }
-        AP_VALUE.store(arch::cycle_counter(), Ordering::Release);
-        DONE.store(round, Ordering::Release);
-    }
-    while !FIX_READY.load(Ordering::Acquire) {
-        core::hint::spin_loop();
-    }
-    let fix = FIX.load(Ordering::Acquire);
-    if fix != 0 && !arch::adjust_cycle_counter(fix) {
-        log::error!(
-            "CPU neumi opravit citac cyklu (posun {} tiku): cas na tomto CPU bude posunuty",
-            -fix
-        );
+        Answer::TimedOut => {
+            log::warn!(
+                "mereni posunu citace cyklu neprobehlo do {} ms, pokracuji bez nej",
+                AP_TIMEOUT_NS / 1_000_000
+            )
+        }
+        Answer::Abandoned => log::warn!("mereni posunu citace cyklu zrusil BSP, pokracuji bez nej"),
     }
 }

@@ -44,10 +44,14 @@ The loader writes through the firmware console (screen and serial) as
 | `realny cas neni znamy (firmware ani RTC ho nedaly)` | W | `CLOCK_REALTIME` returns `NOT_SUPPORTED`; `fsd` uses the time since boot (files will be dated 1970). On a PC this means a broken clock or a dead CMOS battery. |
 | `chybi volna pamet pod 1 MiB, bezim jen na jednom CPU` | W | Starting other CPUs needs two free pages below 1 MiB. The system continues on one CPU. |
 | `nedostatek pameti pro zasobnik CPU N` | E | The next CPU is not started. |
-| `CPU s APIC ID N se neohlasilo, dalsi CPU nestartuji` | E | The CPU did not respond to INIT-SIPI-SIPI within ~400 ms. Its stack and startup code stay reserved (in case it comes up later); no further CPUs are started. |
+| `CPU s APIC ID N se neohlasilo do terminu: preskakuji ho, system pobezi s mene CPU` (aarch64 `MPIDR`) | E | The CPU did not respond to INIT-SIPI-SIPI within ~400 ms (aarch64 PSCI CPU_ON within ~1 s). The start is cancelled: x86 sends it an INIT (stops it), its stack and startup data stay reserved, and should it come up later anyway it stops itself. Further CPUs get fresh startup data and keep starting. On real HW = a broken or very slow core; in QEMU a heavily overloaded host. |
+| `dalsi CPU nestartuji (nejsou cista data startu)` | E | After a few (x86: 3) skipped CPUs the reserve of pages below 1 MiB for new trampolines ran out (aarch64: memory for a parameter page). The system runs with the CPUs that came up. |
+| `bezi jen N z M CPU (duvod vyse)` | W | Some CPUs from ACPI are not running; the reason is in the messages above. Otherwise `bezi N z N CPU` (I). |
 | `citac cyklu CPU (APIC ID N) je posunuty o X tiku proti BSP ..., opravuji` | W | This CPU's TSC is not in sync with the first CPU. The kernel adjusts it via `IA32_TSC_ADJUST`. |
 | `CPU neumi opravit citac cyklu (posun X tiku): cas na tomto CPU bude posunuty` | E | The offset is large and the CPU lacks `IA32_TSC_ADJUST`. Time on this CPU differs; wait deadlines may be inaccurate. |
-| `mereni posunu citace cyklu neprobehlo, pokracuji bez nej` | W | The CPU came up late (after the timeout); its TSC was not checked. |
+| `mereni posunu citace cyklu neprobehlo do 1000 ms, pokracuji bez nej` (reported by the new CPU) | W | The first CPU did not get to the measurement in time (in QEMU an overloaded host); this CPU's TSC was not checked. The first CPU notices and continues (`... nezmeren: CPU mereni vzdalo ...`). |
+| `citac cyklu CPU (APIC ID N) nezmeren: CPU neodpovedelo do 500 ms, pokracuji bez kontroly` | W | The new CPU did not answer the measurement; the first CPU cancels it and the start continues (the new CPU reports `mereni ... zrusil BSP`). Previously the start could wait here forever. |
+| `CPU (APIC ID N) korekci citace cyklu neprevzalo do terminu: cas na nem bude posunuty` | W | The offset was measured but the new CPU did not take the correction in time; its time may be offset. |
 | `necekane preruseni, vektor N` | W | An interrupt arrived that nobody handles (device interrupts are not used yet). A single occurrence is harmless. |
 | `prilis mnoho prepsani urovne logu, X ignorovan` | W | At most 16 modules can have their own log level. |
 

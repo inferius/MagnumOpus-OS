@@ -91,6 +91,7 @@ members = [
     "libs/mediaproto",
     "libs/renderproto",
     "libs/yuv",
+    "libs/apstart",
     "libs/schedcore",
     "libs/term",
     "libs/virtio",

@@ -222,6 +222,20 @@ impl CpuStarter for Psci {
         }
     }
 
+    /// PSCI neumi zastavit cizi CPU (CPU_OFF jen samo sebe): pozdni CPU
+    /// dobehne se svymi starymi parametry (stranka mu zustane navzdy, stub
+    /// zustane namapovany - `finish` se pak nevola) a v `ap_entry` se samo
+    /// zastavi. Dalsi CPU dostane novou stranku parametru.
+    fn abandon(&mut self, _hw_id: u32) -> bool {
+        match mm::phys::alloc_frame_zeroed() {
+            Some(p) => {
+                self.params = p;
+                true
+            }
+            None => false,
+        }
+    }
+
     fn finish(self) {
         mm::unmap_identity_page(PhysAddr::new(self.stub));
         mm::phys::free_pages(self.params, 0);

@@ -139,20 +139,28 @@ mod labels {
     }
 }
 
-/// Najde `N` volnych stranek pod 1 MiB (alokator tuto pamet nespravuje,
-/// je vyhrazena pro start CPU). Stranku 0 vynechava.
-fn low_pages<const N: usize>(boot_info: &BootInfo) -> Option<[u64; N]> {
+/// Kolik CPU, ktera se neohlasi, jde preskocit: kazde si navzdy necha svou
+/// trampolinu (2 stranky pod 1 MiB), dalsi CPU dostane novou.
+const SPARE_STARTS: usize = 3;
+const LOW_PAGES: usize = 2 * (1 + SPARE_STARTS);
+
+/// Najde az `LOW_PAGES` volnych stranek pod 1 MiB (alokator tuto pamet
+/// nespravuje, je vyhrazena pro start CPU). Stranku 0 vynechava. Vraci
+/// stranky a jejich pocet.
+fn low_pages(boot_info: &BootInfo) -> ([u64; LOW_PAGES], usize) {
     // SAFETY: BootInfo overeny pri startu.
     let regions = unsafe { boot_info.memory_map() };
-    let mut pages = regions
+    let pages = regions
         .iter()
         .filter(|r| matches!(r.kind, MemoryKind::Usable | MemoryKind::Reclaimable))
         .flat_map(|r| (r.start.max(0x1000)..r.end().min(0x10_0000)).step_by(4096));
-    let mut out = [0; N];
-    for slot in &mut out {
-        *slot = pages.next()?;
+    let mut out = [0; LOW_PAGES];
+    let mut n = 0;
+    for (slot, page) in out.iter_mut().zip(pages) {
+        *slot = page;
+        n += 1;
     }
-    Some(out)
+    (out, n)
 }
 
 /// Pripravi trampolinu pro start AP (`api::Smp::prepare_cpu_start`).
@@ -161,17 +169,26 @@ fn low_pages<const N: usize>(boot_info: &BootInfo) -> Option<[u64; N]> {
 ///
 /// Volat jednou, na BSP, po inicializaci pameti.
 pub unsafe fn prepare(boot_info: &BootInfo) -> Option<Trampoline> {
-    let Some([code, pml4]) = low_pages::<2>(boot_info) else {
+    let (pages, n) = low_pages(boot_info);
+    if n < 2 {
         log::warn!("chybi volna pamet pod 1 MiB, bezim jen na jednom CPU");
         return None;
-    };
+    }
     // SAFETY: obe stranky jsou volna RAM pod 1 MiB, kterou alokator nespravuje.
-    Some(unsafe { Trampoline::new(code, pml4) })
+    let mut t = unsafe { Trampoline::new(pages[0], pages[1]) };
+    t.spare = pages;
+    t.next_spare = 2;
+    t.spare_len = n;
+    Some(t)
 }
 
-/// Pripravena trampolina ve dvou strankach pod 1 MiB.
+/// Pripravena trampolina ve dvou strankach pod 1 MiB (a rezerva stranek
+/// pro dalsi trampoliny po preskocenem CPU).
 pub struct Trampoline {
     code: u64,
+    spare: [u64; LOW_PAGES],
+    next_spare: usize,
+    spare_len: usize,
 }
 
 impl Trampoline {
@@ -232,7 +249,7 @@ impl Trampoline {
         // SAFETY: obe stranky jsou cele PML4 (512 polozek) v prime mape.
         unsafe { core::ptr::copy_nonoverlapping(src, dst_pml4, 512) };
 
-        Self { code }
+        Self { code, spare: [0; LOW_PAGES], next_spare: 0, spare_len: 0 }
     }
 }
 
@@ -274,6 +291,25 @@ impl CpuStarter for Trampoline {
         } else {
             CpuStartResult::TimedOut
         }
+    }
+
+    /// INIT vrati CPU do cekani na SIPI (dalsi SIPI uz jde jen jinym CPU);
+    /// kdyby INIT nezabral, pozdni CPU cte svou starou trampolinu (zustava
+    /// i s identickym mapovanim) a v `ap_entry` se zastavi. Dalsi CPU dostane
+    /// novou trampolinu z rezervy.
+    fn abandon(&mut self, apic_id: u32) -> bool {
+        apic::send_init(apic_id);
+        time::busy_wait_ns(10_000_000);
+        if self.next_spare + 2 > self.spare_len {
+            return false;
+        }
+        let (code, pml4) = (self.spare[self.next_spare], self.spare[self.next_spare + 1]);
+        // SAFETY: stranky z rezervy jsou volna RAM pod 1 MiB, nikdo je
+        // nepouziva (kazda trampolina bere jine).
+        let fresh = unsafe { Trampoline::new(code, pml4) };
+        self.code = fresh.code;
+        self.next_spare += 2;
+        true
     }
 
     /// Zrusi docasne identicke mapovani.

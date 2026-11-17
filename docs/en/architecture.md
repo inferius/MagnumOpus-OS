@@ -1072,7 +1072,7 @@ only through a fixed contract. Status: the interface is implemented by
 | `DeviceIrq` | device interrupt number range, MSI message | vectors 48..239, 0xFEE.. | LPIs from 8192 via ITS |
 | `LegacyIo` | I/O ports and legacy interrupt lines (ISA IRQ) for on-board devices without PCI ([PS/2](input.md#the-ps2-driver)) | `in`/`out`, IOAPIC (MADT overrides) | `NOT_SUPPORTED` |
 | `Iommu` | DMA translation domains (`IommuDomain`) | VT-d, AMD-Vi | SMMUv3 |
-| `Smp` | starting other CPUs (`CpuStarter`) | INIT-SIPI, trampoline below 1 MiB | PSCI CPU_ON |
+| `Smp` | starting other CPUs (`CpuStarter`; `abandon` = skip a CPU that did not report) | INIT-SIPI, trampoline below 1 MiB; a CPU that did not report gets an INIT, the next CPU a new trampoline | PSCI CPU_ON; a CPU that did not report keeps its parameter page, the next CPU gets a new one |
 | `PlatformInfo` | ACPI tables the generic part does not know | MADT, HPET, DMAR, IVRS | MADT (GICC/GICD/ITS), GTDT, IORT, SPCR |
 | `Diagnostics` | debug serial port, stack trace, QEMU exit, own tests | COM1, `rbp`, isa-debug-exit | PL011, `x29`, semihosting |
 

@@ -1021,7 +1021,7 @@ obě architektury projdou všemi testy.
 | `DeviceIrq` | rozsah čísel přerušení zařízení, zpráva MSI | vektory 48..239, 0xFEE.. | LPI od 8192 přes ITS |
 | `LegacyIo` | I/O porty a staré linky přerušení (ISA IRQ) pro zařízení na desce bez PCI ([PS/2](vstup.md#ovladač-ps2)) | `in`/`out`, IOAPIC (přepisy z MADT) | `NOT_SUPPORTED` |
 | `Iommu` | domény překladu DMA (`IommuDomain`) | VT-d, AMD-Vi | SMMUv3 |
-| `Smp` | start dalších CPU (`CpuStarter`) | INIT-SIPI, trampolína pod 1 MiB | PSCI CPU_ON |
+| `Smp` | start dalších CPU (`CpuStarter`; `abandon` = neohlášené CPU přeskočit) | INIT-SIPI, trampolína pod 1 MiB; neohlášené CPU dostane INIT, další CPU novou trampolínu | PSCI CPU_ON; neohlášené CPU si nechá stránku parametrů, další CPU novou |
 | `PlatformInfo` | ACPI tabulky, které obecná část nezná | MADT, HPET, DMAR, IVRS | MADT (GICC/GICD/ITS), GTDT, IORT, SPCR |
 | `Diagnostics` | ladicí sériová linka, výpis zásobníku, konec QEMU, vlastní testy | COM1, `rbp`, isa-debug-exit | PL011, `x29`, semihosting |
 

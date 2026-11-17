@@ -42,10 +42,14 @@ Loader píše přes konzoli firmware (obrazovka i sériová linka) ve formátu
 | `realny cas neni znamy (firmware ani RTC ho nedaly)` | W | `CLOCK_REALTIME` vrací `NOT_SUPPORTED`; `fsd` použije čas od startu (soubory budou mít datum 1970). Na PC to znamená vadné hodiny nebo vybitou baterii CMOS. |
 | `chybi volna pamet pod 1 MiB, bezim jen na jednom CPU` | W | Pro start dalších CPU jsou potřeba dvě volné stránky pod 1 MiB. Systém běží dál na jednom CPU. |
 | `nedostatek pameti pro zasobnik CPU N` | E | Další CPU se nespustí. |
-| `CPU s APIC ID N se neohlasilo, dalsi CPU nestartuji` | E | CPU nereagovalo na INIT-SIPI-SIPI do ~400 ms. Jeho zásobník a startovací kód zůstávají vyhrazené (kdyby naběhlo později); další CPU se už nespouštějí. |
+| `CPU s APIC ID N se neohlasilo do terminu: preskakuji ho, system pobezi s mene CPU` (aarch64 `MPIDR`) | E | CPU nereagovalo na INIT-SIPI-SIPI do ~400 ms (aarch64 PSCI CPU_ON do ~1 s). Start se zruší: x86 mu pošle INIT (zastaví ho), jeho zásobník a startovací data zůstanou vyhrazené, a kdyby přesto naběhlo později, samo se zastaví. Další CPU dostanou nová startovací data a startují dál. Na reálném HW = vadné nebo velmi pomalé jádro; v QEMU silně přetížený hostitel. |
+| `dalsi CPU nestartuji (nejsou cista data startu)` | E | Po několika (x86: 3) přeskočených CPU došla rezerva stránek pod 1 MiB na nové trampolíny (aarch64: paměť na stránku parametrů). Systém běží s CPU, která už naběhla. |
+| `bezi jen N z M CPU (duvod vyse)` | W | Některá CPU z ACPI neběží; důvod je v hláškách výše. Jinak `bezi N z N CPU` (I). |
 | `citac cyklu CPU (APIC ID N) je posunuty o X tiku proti BSP ..., opravuji` | W | TSC tohoto CPU není synchronní s prvním CPU. Jádro ho posune přes `IA32_TSC_ADJUST`. |
 | `CPU neumi opravit citac cyklu (posun X tiku): cas na tomto CPU bude posunuty` | E | Posun je velký a CPU nemá `IA32_TSC_ADJUST`. Čas na tomto CPU se liší; termíny čekání mohou být nepřesné. |
-| `mereni posunu citace cyklu neprobehlo, pokracuji bez nej` | W | CPU naběhlo pozdě (po vypršení času); TSC se neověřil. |
+| `mereni posunu citace cyklu neprobehlo do 1000 ms, pokracuji bez nej` (hlásí nové CPU) | W | První CPU se k měření nedostalo včas (v QEMU přetížený hostitel); TSC tohoto CPU se neověřil. První CPU to pozná a pokračuje (`... nezmeren: CPU mereni vzdalo ...`). |
+| `citac cyklu CPU (APIC ID N) nezmeren: CPU neodpovedelo do 500 ms, pokracuji bez kontroly` | W | Nové CPU na měření neodpovědělo; první CPU měření zruší a start pokračuje (nové CPU hlásí `mereni ... zrusil BSP`). Dřív zde start mohl čekat navždy. |
+| `CPU (APIC ID N) korekci citace cyklu neprevzalo do terminu: cas na nem bude posunuty` | W | Posun se změřil, ale nové CPU korekci nepřevzalo včas; čas na něm může být posunutý. |
 | `necekane preruseni, vektor N` | W | Přišlo přerušení, které nikdo neobsluhuje (zatím se nepoužívají přerušení zařízení). Jednotlivý výskyt je neškodný. |
 | `prilis mnoho prepsani urovne logu, X ignorovan` | W | Maximálně 16 modulů může mít vlastní úroveň logu. |
 

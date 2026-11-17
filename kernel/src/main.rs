@@ -181,7 +181,11 @@ extern "C" fn kernel_main(boot_info: u64) -> ! {
     sched::init_cpu(0, arch::cpu_hw_id());
     sched::topo::set_platform(platform);
     let cpus = smp::start_secondary_cpus(platform, boot_info);
-    log::info!("bezi {cpus} z {} CPU", platform.cpus.len());
+    if cpus < platform.cpus.len() {
+        log::warn!("bezi jen {cpus} z {} CPU (duvod vyse)", platform.cpus.len());
+    } else {
+        log::info!("bezi {cpus} z {} CPU", platform.cpus.len());
+    }
 
     sched::spawn("boot", sched::Qos::Normal, move || boot_main(boot_info));
     sched::idle_loop()
