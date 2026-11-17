@@ -9,10 +9,8 @@ use ui::App;
 
 use crate::*;
 
-fn sw() -> Swatches {
-    let l = theme::Theme::builtin(theme::Mode::Light).color.bg;
-    let d = theme::Theme::builtin(theme::Mode::Dark).color.bg;
-    Swatches { light: l, dark: d }
+fn sw() -> Tokens {
+    Tokens::builtin()
 }
 
 fn app() -> Settings<TestBackend> {
@@ -188,4 +186,30 @@ fn list_is_paged() {
     assert_eq!(s.keys.len(), 4);
     assert!(s.backend.sent.iter().any(|r| matches!(r, FromClient::List { start: 3 })));
     assert_eq!(s.value("appearance.system.scheme"), Some(&Value::choice("auto")));
+}
+
+/// Vetsi cile kliknuti (Pristupnost, sekce Ovladani): prepinac meni klic
+/// sluzby, popis bere velikosti z tokenu.
+#[test]
+fn large_targets_row_sets_key() {
+    let mut b = TestBackend::default();
+    b.keys.push(settingsproto::KeyInfo {
+        key: "appearance.large_targets".into(),
+        label: "Větší cíle kliknutí".into(),
+        scope: settingsproto::Scope::User,
+        writable: true,
+        kind: settingsproto::Kind::Bool {},
+    });
+    b.values.insert("appearance.large_targets".into(), Value::bool(false));
+    let mut s = Settings::new(b, sw());
+    s.update(Msg::Page(1));
+    let mut u = ui_for(&s);
+    let t = Tokens::builtin();
+    let hint = alloc::format!("Nejmenší cíl {} px místo {} px.", t.hit_touch, t.hit_fine);
+    assert!(u.a11y().iter().any(|n| n.name == hint || n.value == hint), "popis z tokenu: {:?}", u.a11y().iter().map(|n| (n.name.clone(), n.value.clone())).collect::<Vec<_>>());
+    act(&mut s, &mut u, Role::Switch, "Větší cíle kliknutí");
+    assert_eq!(s.value("appearance.large_targets"), Some(&Value::bool(true)));
+    // Hledani najde stranku podle popisu klice.
+    s.update(Msg::Search("cíle".into()));
+    assert_eq!(s.pages(), alloc::vec![Page::Accessibility]);
 }

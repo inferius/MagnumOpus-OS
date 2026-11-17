@@ -19,6 +19,7 @@ pub enum Page {
 const SCHEME: &str = "appearance.scheme";
 const CONTRAST: &str = "appearance.contrast";
 const MOTION: &str = "appearance.reduce_motion";
+const TARGETS: &str = "appearance.large_targets";
 
 impl Page {
     pub const ALL: [Page; 2] = [Page::Look, Page::Accessibility];
@@ -53,7 +54,7 @@ impl Page {
     fn keys(self) -> &'static [&'static str] {
         match self {
             Page::Look => &[SCHEME],
-            Page::Accessibility => &[CONTRAST, MOTION],
+            Page::Accessibility => &[CONTRAST, MOTION, TARGETS],
         }
     }
 
@@ -112,7 +113,7 @@ fn look<B: Backend>(s: &Settings<B>) -> Node<Msg> {
     if let Some(info) = s.info(SCHEME)
         && let Kind::Choice { options: opts } = &info.kind
     {
-        let sw = s.swatches();
+        let sw = s.tokens();
         let cards: Vec<Card> = opts
             .iter()
             .map(|o| {
@@ -154,5 +155,10 @@ fn accessibility<B: Backend>(s: &Settings<B>) -> Node<Msg> {
     v.push(label("Čtečka obrazovky").setting_row("eye", "Zatím není: strom přístupnosti už aplikace posílají, čtečka ho zatím nečte."));
     v.push(h3("Pohyb"));
     v.extend(bool_row(s, MOTION, "gauge", "Změna motivu a přechody proběhnou bez animace."));
+    if s.info(TARGETS).is_some() {
+        let t = s.tokens();
+        v.push(h3("Ovládání"));
+        v.extend(bool_row(s, TARGETS, "accessibility", &alloc::format!("Nejmenší cíl {} px místo {} px.", t.hit_touch, t.hit_fine)));
+    }
     column(v)
 }

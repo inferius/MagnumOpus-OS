@@ -15,6 +15,8 @@ use theme::{Pref, Scheme};
 const SCHEME: &str = "scheme";
 const CONTRAST: &str = "contrast";
 const MOTION: &str = "reduce_motion";
+const TARGETS: &str = "large_targets";
+const FIELDS: [&str; 4] = [SCHEME, CONTRAST, MOTION, TARGETS];
 
 fn scheme_id(s: Scheme) -> &'static str {
     match s {
@@ -39,7 +41,7 @@ fn appearance_key(key: &str) -> Option<(bool, &str)> {
         Some(f) => (true, f),
         None => (false, key.strip_prefix("appearance.")?),
     };
-    [SCHEME, CONTRAST, MOTION].contains(&field).then_some((system, field))
+    FIELDS.contains(&field).then_some((system, field))
 }
 
 fn key_name(system: bool, field: &str) -> String {
@@ -48,6 +50,14 @@ fn key_name(system: bool, field: &str) -> String {
 
 /// Vsechny klice (poradi = poradi v rozhrani).
 pub fn list() -> Vec<KeyInfo> {
+    let mut v = appearance_list();
+    v.extend(super::keyboard::list());
+    #[cfg(feature = "tests")]
+    v.extend(super::testkey::list());
+    v
+}
+
+fn appearance_list() -> Vec<KeyInfo> {
     let mut v = Vec::new();
     for system in [false, true] {
         let scope = if system { Scope::System } else { Scope::User };
@@ -67,6 +77,7 @@ pub fn list() -> Vec<KeyInfo> {
         });
         v.push(KeyInfo { key: key_name(system, CONTRAST), label: alloc::format!("{pre}Vysoký kontrast"), scope, writable: true, kind: Kind::Bool {} });
         v.push(KeyInfo { key: key_name(system, MOTION), label: alloc::format!("{pre}Omezit pohyb"), scope, writable: true, kind: Kind::Bool {} });
+        v.push(KeyInfo { key: key_name(system, TARGETS), label: alloc::format!("{pre}Větší cíle kliknutí"), scope, writable: true, kind: Kind::Bool {} });
     }
     v
 }
@@ -91,6 +102,7 @@ fn field_value(p: &Pref, field: &str) -> Value {
     match field {
         SCHEME => Value::choice(scheme_id(p.scheme)),
         CONTRAST => Value::bool(p.contrast),
+        TARGETS => Value::bool(p.large_targets),
         _ => Value::bool(p.reduce_motion),
     }
 }
@@ -100,6 +112,7 @@ fn with_field(mut p: Pref, field: &str, v: &Value) -> Result<Pref, Failure> {
         (SCHEME, Value::Choice { v }) => p.scheme = scheme_of(v).ok_or(SettingsError::BadValue)?,
         (CONTRAST, Value::Bool { v }) => p.contrast = *v,
         (MOTION, Value::Bool { v }) => p.reduce_motion = *v,
+        (TARGETS, Value::Bool { v }) => p.large_targets = *v,
         _ => return Err(SettingsError::BadValue.into()),
     }
     Ok(p)
@@ -107,6 +120,13 @@ fn with_field(mut p: Pref, field: &str, v: &Value) -> Result<Pref, Failure> {
 
 /// Hodnota klice pro uzivatele `uid`.
 pub fn get(uid: u64, key: &str) -> Result<Value, Failure> {
+    if let Some(v) = super::keyboard::get(key) {
+        return Ok(v);
+    }
+    #[cfg(feature = "tests")]
+    if let Some(v) = super::testkey::get(key) {
+        return Ok(v);
+    }
     let (system, field) = appearance_key(key).ok_or(SettingsError::UnknownKey)?;
     let p = if system { crate::appearance::system() } else { crate::appearance::user(uid) };
     Ok(field_value(&p, field))
@@ -127,6 +147,14 @@ pub fn set_user(uid: u64, key: &str, value: &Value) -> Result<Value, Failure> {
 
 /// Systemovy klic: ukon spravy za relaci `session` (dialog), pak ulozit.
 pub fn set_system(session: u64, key: &str, value: &Value) -> Result<Value, Failure> {
+    if key.starts_with("keyboard.") {
+        return super::keyboard::set(session, key, value);
+    }
+    #[cfg(feature = "tests")]
+    if key == super::testkey::KEY {
+        let _ = session;
+        return super::testkey::set(value);
+    }
     let (system, field) = appearance_key(key).ok_or(SettingsError::UnknownKey)?;
     if !system {
         return Err(SettingsError::UnknownKey.into());
@@ -146,7 +174,7 @@ pub fn set_system(session: u64, key: &str, value: &Value) -> Result<Value, Failu
 /// Zmena volby vzhledu (sluzba nastaveni, lista, shell): odberatelum
 /// klice, ktere se zmenily (`uid` `None` = systemova volba).
 pub fn appearance_changed(uid: Option<u64>, old: &Pref, new: &Pref) {
-    for field in [SCHEME, CONTRAST, MOTION] {
+    for field in FIELDS {
         let v = field_value(new, field);
         if field_value(old, field) != v {
             super::changed(uid, &key_name(uid.is_none(), field), &v);

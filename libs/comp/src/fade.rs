@@ -112,6 +112,11 @@ impl Comp {
         }
         let x = (now.saturating_sub(f.start) as f32 / 1_000_000.0 / f.ms as f32).clamp(0.0, 1.0);
         let t = if x >= 1.0 { 256 } else { (f.curve.at(x) * 256.0 + 0.5) as u32 };
+        // Diagnostika (stav `fade_mid`): pod zatezi smi prechod mezisnimky
+        // preskocit (svizne ma prednost pred efektem), testy na tom nestoji.
+        if t > 0 && t < 256 {
+            self.appearance.fade_mid += 1;
+        }
         let t0 = self.prof.start();
         let lut = self.fade_lut.get_or_insert_with(|| Box::new(Lut::new()));
         let stride = canvas.stride() as usize;

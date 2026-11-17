@@ -83,11 +83,25 @@ enum Expect {
     Set(String),
 }
 
-/// Barvy nahledu motivu (pozadi svetleho a tmaveho rezimu z tokenu).
+/// Hodnoty z tokenu, ktere stranky ukazuji (nacteno jednou pri startu,
+/// ne pri kazdem `view`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct Swatches {
+pub struct Tokens {
+    /// Barvy nahledu motivu (pozadi svetleho a tmaveho rezimu).
     pub light: u32,
     pub dark: u32,
+    /// Nejmensi cil okna bez a s volbou Vetsi cile (`size.hit_min_fine`,
+    /// `size.hit_min_touch`, px).
+    pub hit_fine: u32,
+    pub hit_touch: u32,
+}
+
+impl Tokens {
+    /// Z vestavenych tokenu (`design/tokens.toml`).
+    pub fn builtin() -> Self {
+        let (l, d) = (theme::Theme::builtin(theme::Mode::Light), theme::Theme::builtin(theme::Mode::Dark));
+        Self { light: l.color.bg, dark: d.color.bg, hit_fine: l.size.hit_min_fine, hit_touch: l.size.hit_min_touch }
+    }
 }
 
 pub struct Settings<B: Backend> {
@@ -102,11 +116,11 @@ pub struct Settings<B: Backend> {
     pub status: String,
     /// Odeslane pozadavky bez odpovedi (v poradi odeslani).
     inflight: VecDeque<Expect>,
-    swatches: Swatches,
+    tokens: Tokens,
 }
 
 impl<B: Backend> Settings<B> {
-    pub fn new(backend: B, swatches: Swatches) -> Self {
+    pub fn new(backend: B, tokens: Tokens) -> Self {
         let mut s = Self {
             backend,
             keys: Vec::new(),
@@ -115,7 +129,7 @@ impl<B: Backend> Settings<B> {
             search: String::new(),
             status: String::new(),
             inflight: VecDeque::new(),
-            swatches,
+            tokens,
         };
         s.send(FromClient::Watch {}, Expect::Watch);
         s.send(FromClient::List { start: 0 }, Expect::List);
@@ -205,8 +219,8 @@ impl<B: Backend> Settings<B> {
         self.inflight.iter().any(|e| matches!(e, Expect::Set(k) if k == key))
     }
 
-    pub fn swatches(&self) -> Swatches {
-        self.swatches
+    pub fn tokens(&self) -> Tokens {
+        self.tokens
     }
 
     fn set(&mut self, key: String, value: Value) {

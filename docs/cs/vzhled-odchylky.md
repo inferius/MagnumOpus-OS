@@ -115,7 +115,7 @@ Aplikace Nastavení ([nastaveni.html](../../design/nastaveni.html),
 |---|---|---|---|---|---|
 | O27 | **Zobrazené kategorie:** jen Vzhled a Přístupnost (D1). Zabezpečení, Síť, Zařízení, Účty, O systému přibydou s dávkami; **AI a agenti** a **profily zabezpečení** se nezobrazí (agent i síť AI jsou pevně v kódu, profily by ovládaly jen pár skutečných voleb). | [nastaveni.html](../../design/nastaveni.html) | aplikace | P2 | po dávkách |
 | O28 | **Vzhled: poloha lišty** chybí (lišta má pevnou polohu, služba ji neumí). Písmo systému je jen informace (návrh ho tak má). | [nastaveni.html](../../design/nastaveni.html) (Vzhled) | aplikace, comp | P3 | M |
-| O29 | **Přístupnost:** chybí velikost písma, vždy zvýraznit fokus a větší cíle (základ `text_scale` a `hit_min_touch` existuje, nic ho nečte); čtečka obrazovky je řádek „Zatím není“. Sekce Náhled (ukázkový text a tlačítko) chybí. | [nastaveni.html](../../design/nastaveni.html) (Přístupnost) | ui, comp | P2 | L |
+| O29 | **Přístupnost:** chybí velikost písma (samostatná dávka po D5 s auditem všech oken) a vždy zvýraznit fokus; čtečka obrazovky je řádek „Zatím není“. Větší cíle kliknutí jsou hotové, ale nejmenší cíl je z tokenů 44 px místo 32 px (návrh píše 48 místo 40; okna dnes dostávají `size.hit_min_fine` = 32, ne `hit_min` = 40). Sekce Náhled (ukázkový text a tlačítko) chybí. | [nastaveni.html](../../design/nastaveni.html) (Přístupnost) | ui, comp | P2 | L |
 | O30 | **Navigace kategorií** je seznam bez rámečku (`table(..).plain()`) bez podkladu `surface_2` a čáry vpravo; nadpisy sekcí (`h3`) bez většího odsazení nahoře. | [nastaveni.html](../../design/nastaveni.html) | aplikace, ui | P3 | S |
 
 ## Doplněno do prototypů

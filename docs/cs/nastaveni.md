@@ -137,7 +137,9 @@ Verze 1 (nejstarší přijatá 1), rámování `legacy tagged`, neznámá operac
 | `appearance.scheme` | uživatel | `auto`, `light`, `dark` | `/system/config/vzhled/<uid>.toml` (init), kompozitor |
 | `appearance.contrast` | uživatel | ano/ne | totéž |
 | `appearance.reduce_motion` | uživatel | ano/ne | totéž |
+| `appearance.large_targets` | uživatel | ano/ne (Větší cíle kliknutí: nejmenší cíl oken `size.hit_min_touch` místo `size.hit_min_fine`, kompozitor pošle oknům nový kontext) | totéž |
 | `appearance.system.*` | systém (`ELEVATE APPEARANCE_SYSTEM`) | totéž | `/system/config/vzhled/system.toml` (přihlašovací obrazovka) |
+| `keyboard.layout` | systém (`ELEVATE SYSTEM_SETTING`) | rozložení z `keymap::LayoutId` (`cz`, `us`) | `/system/config/system.toml` (`klavesnice`, první = hlavní, další přepíná levý Alt + levý Shift); hned do `inputd` |
 
 ## Aplikace Nastavení
 
@@ -153,10 +155,17 @@ Verze 1 (nejstarší přijatá 1), rámování `legacy tagged`, neznámá operac
   odjinud přijdou událostí **[ověřeno v QEMU]**.
 - Stránky: **Vzhled** (motiv: karty Podle denní doby, Světlý, Tmavý
   s náhledem; písmo systému jako informace) a **Přístupnost** (vysoký
-  kontrast, omezit pohyb, čtečka obrazovky „Zatím není“)
-  **[implementováno]** (host `cargo test -p settingsview`).
-- Další stránky po dávkách: Zařízení (zvuk, klávesnice, úložiště), Účty,
-  Síť a O systému, Zabezpečení **[navrženo]**.
+  kontrast, omezit pohyb, čtečka obrazovky „Zatím není“; Ovládání: větší
+  cíle kliknutí) **[implementováno]** (host `cargo test -p settingsview`),
+  větší cíle od přepínače po větší řádky okna **[ověřeno v QEMU]** (test
+  `gui: compd: Nastaveni: motiv pres sluzbu nastaveni ...`).
+- **Zařízení** (D2): Zvuk (hlavní hlasitost a ztlumení, výstup, vstup),
+  Klávesnice (rozložení pro celý počítač přes úkon správy), Úložiště
+  (systémový disk, vyměnitelná média s Odpojit). Návrh
+  [nastaveni.html#dev](../../design/nastaveni.html), snímky
+  `design/snimky/nastaveni/zarizeni-{svetly,tmavy}.png` **[navrženo]**.
+- Další stránky po dávkách: Účty, Síť a O systému, Zabezpečení
+  **[navrženo]**.
 
 ## Shell
 

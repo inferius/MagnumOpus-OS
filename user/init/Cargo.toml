@@ -22,6 +22,7 @@ tests = ["dep:bootsplash", "dep:yuv", "dep:fileops", "dep:testctl", "dep:testkit
 
 [dependencies]
 installplan = { workspace = true }
+keymap = { path = "../../libs/keymap" }
 # Barvy vzhledu v testech GUI (stejne tokeny jako kompozitor).
 theme = { path = "../../libs/theme" }
 # Test determinismu startovniho obrazu (sada displej).

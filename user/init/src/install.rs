@@ -69,6 +69,27 @@ fn start() -> Result<Installd> {
     Ok(Installd { _process: process, control })
 }
 
+/// Vychozi nastaveni systemu (bez `system.toml`).
+pub fn default_settings() -> Settings {
+    Settings::parse("")
+}
+
+/// `/system/config/system.toml` (zapsal instalator, meni sluzba nastaveni);
+/// chybi-li nebo nejde cist, vychozi.
+pub fn load_settings() -> Settings {
+    let Some(fs) = crate::system::devices().and_then(|d| d.fs.as_ref()) else { return default_settings() };
+    match crate::certs::load(fs, config::PATH) {
+        Ok(Some((data, _))) => Settings::parse(&String::from_utf8_lossy(&data)),
+        _ => default_settings(),
+    }
+}
+
+/// Zapise `system.toml` (sluzba nastaveni po ukonu spravy; atomicky).
+pub fn store_settings(s: &Settings) -> Result<()> {
+    let fs = crate::system::devices().and_then(|d| d.fs.as_ref()).ok_or(Error::NotFound)?;
+    crate::certs::store(fs, config::PATH, s.to_toml().as_bytes()).map(|_| ())
+}
+
 /// Nastaveni z `/system/config/system.toml` (zapsal instalator): pasmo
 /// a hodiny pro sluzbu casu, rozlozeni klavesnice pro sluzbu vstupu.
 /// Chybi-li soubor (zive USB, starsi instalace), plati vychozi.

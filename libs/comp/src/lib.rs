@@ -450,6 +450,7 @@ impl Comp {
             secure: self.dialogs.secure_active(),
             // Prechod ze startovni obrazovky ridi sluzba (compd).
             splash: false,
+            fade_mid: self.appearance.fade_mid,
         }
     }
 }

@@ -53,6 +53,9 @@
 .themes button { border: 2px solid var(--c-border); border-radius: var(--r-card); background: var(--c-surface); padding: var(--s2); cursor: pointer; font-size: var(--t-small-size); text-align: left; }
 .themes button[aria-checked="true"] { border-color: var(--c-accent); background: var(--c-accent-soft); font-weight: 600; }
 .themes .pv { height: 64px; border-radius: 8px; margin-bottom: var(--s2); display: flex; overflow: hidden; }
+.slider { -webkit-appearance: none; appearance: none; height: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--c-accent) var(--v, 60%), var(--c-surface-3) var(--v, 60%)); }
+.slider::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; border-radius: 9px; background: var(--c-surface); border: 2px solid var(--c-accent); }
+.slider::-moz-range-thumb { width: 14px; height: 14px; border-radius: 9px; background: var(--c-surface); border: 2px solid var(--c-accent); }
 .preview-text { padding: var(--s4); border-radius: var(--r-card); border: 1px solid var(--c-border); background: var(--c-surface); }
 .sys-ov { position: absolute; inset: 0; z-index: 900; }
 @media (max-width: 900px) { .sx { grid-template-columns: 1fr; } .snav { display: none; } .opt { grid-template-columns: 1fr; } .opt .oi { display: none; } .opt .ctl { justify-content: flex-start; } }
@@ -90,7 +93,8 @@
 document.addEventListener('mo-ready', function () {
   var CATS = [['security', 'shieldcheck', 'Zabezpečení'], ['look', 'palette', 'Vzhled'], ['a11y', 'accessibility', 'Přístupnost'], ['net', 'wifi', 'Síť'],
     ['dev', 'keyboard', 'Zařízení'], ['ai', 'agent', 'AI a agenti'], ['users', 'user', 'Účty'], ['about', 'info', 'O systému']];
-  var cur = 'security';
+  // Kategorie z adresy (#dev) pro odkazy a snimky; jinak Zabezpeceni.
+  var cur = CATS.some(function (c) { return '#' + c[0] === location.hash; }) ? location.hash.slice(1) : 'security';
 
   // ---- Profily a volby -----------------------------------------------------
   // Hodnota kazde volby v profilech [standardni, prisny, volny]; poradi voleb v select = od nejvolnejsi.
@@ -171,6 +175,30 @@ document.addEventListener('mo-ready', function () {
       '<div class="opt"><span class="oi">' + ic('accessibility') + '</span><div><div class="t" id="l-tg">Větší cíle kliknutí</div><div class="h">Nejmenší cíl 48 px místo 40 px.</div></div><div class="ctl"><button class="switch" role="switch" id="tg" aria-labelledby="l-tg" aria-checked="false"></button></div></div>' +
       '<h3>Náhled</h3><div class="preview-text"><b>Příliš žluťoučký kůň</b> úpěl ďábelské ódy. <button class="btn small primary">Tlačítko</button> <a href="#" onclick="return false">odkaz</a></div>';
   }
+  // ---- Zarizeni ----------------------------------------------------------------
+  // Zvuk (volba uzivatele, uklada se k uctu), klavesnice (cely pocitac,
+  // potvrdi spravce) a uloziste (misto, odpojeni media).
+  var dev = { vol: 60, muted: false, out: 0, inp: 0, kb: 0, media: true, ejected: false };
+  var OUTS = ['Reproduktory (HD Audio)', 'Sluchátka USB'], INS = ['Automaticky', 'Mikrofon (HD Audio)'], KBS = ['Česká (QWERTZ)', 'Anglická (US)'];
+  function sel(id, label, vals, v) {
+    return '<select class="input" id="' + id + '" aria-labelledby="' + label + '">' + vals.map(function (x, i) { return '<option value="' + i + '"' + (i === v ? ' selected' : '') + '>' + x + '</option>'; }).join('') + '</select>';
+  }
+  function devices() {
+    return '<h2>Zařízení</h2>' +
+      '<h3>Zvuk</h3>' +
+      '<div class="opt"><span class="oi">' + ic(dev.muted ? 'volume-off' : 'volume') + '</span><div><div class="t" id="l-vol">Hlavní hlasitost</div><div class="h">Ukládá se k tvému účtu a po přihlášení se obnoví. Stejnou hlasitost mění lišta i klávesy médií.</div></div>' +
+      '<div class="ctl"><button class="btn small ghost icon" id="mute" aria-label="' + (dev.muted ? 'Zrušit ztlumení' : 'Ztlumit') + '" aria-pressed="' + dev.muted + '">' + ic(dev.muted ? 'volume-off' : 'volume', 's') + '</button>' +
+      '<input class="slider" type="range" min="0" max="100" value="' + dev.vol + '" style="--v:' + dev.vol + '%;width:180px" id="vol" aria-labelledby="l-vol"><span class="chip mono" id="vol-v">' + dev.vol + ' %</span></div></div>' +
+      '<div class="opt"><span class="oi">' + ic('audio-output') + '</span><div><div class="t" id="l-out">Výstup</div><div class="h">Když zvolené zařízení chybí, hraje výchozí; volba se vrátí, až se zařízení připojí.</div></div><div class="ctl">' + sel('out', 'l-out', OUTS, dev.out) + '</div></div>' +
+      '<div class="opt"><span class="oi">' + ic('mic') + '</span><div><div class="t" id="l-in">Vstup</div><div class="h">Mikrofon pro aplikace, kterým jsi ho povolil.</div></div><div class="ctl">' + sel('in', 'l-in', INS, dev.inp) + '</div></div>' +
+      '<h3>Klávesnice</h3>' +
+      '<div class="opt"><span class="oi">' + ic('keyboard-layout') + '</span><div><div class="t" id="l-kbl">Rozložení klávesnice</div><div class="h">Platí pro celý počítač, změnu potvrdí správce. Další rozložení přepíná levý Alt + levý Shift.</div></div><div class="ctl">' + sel('kbl', 'l-kbl', KBS, dev.kb) + '</div></div>' +
+      '<h3>Úložiště</h3>' +
+      '<div class="opt"><span class="oi">' + ic('ssd') + '</span><div><div class="t">Systémový disk</div><div class="h">Volno 182 GB z 256 GB</div><div class="progress" style="margin-top:var(--s2);max-width:320px"><i style="width:29%"></i></div></div><div class="ctl"><span class="chip">29 % obsazeno</span></div></div>' +
+      (dev.media && !dev.ejected ? '<div class="opt"><span class="oi">' + ic('flash-drive') + '</span><div><div class="t">KINGSTON</div><div class="h">USB, exFAT, volno 12,4 GB z 29,8 GB</div></div><div class="ctl"><button class="btn small" id="eject">' + ic('eject', 's') + 'Odpojit</button></div></div>' : '') +
+      (dev.ejected ? '<p class="note" role="status">KINGSTON je odpojený, můžeš ho vytáhnout.</p>' : '') +
+      (!dev.media ? '<p class="note">Žádné vyměnitelné médium.</p>' : '');
+  }
   function placeholder(name) { return '<h2>' + name + '</h2><p class="note">Mimo rozsah tohoto prototypu.</p>'; }
 
   // ---- Vykresleni ------------------------------------------------------------
@@ -192,7 +220,7 @@ document.addEventListener('mo-ready', function () {
     renderTabs();
     var p = document.getElementById('panel');
     p.setAttribute('aria-labelledby', 'tab-' + cur);
-    p.innerHTML = cur === 'security' ? security() : cur === 'look' ? look() : cur === 'a11y' ? a11y() : placeholder(CATS.filter(function (c) { return c[0] === cur; })[0][2]);
+    p.innerHTML = cur === 'security' ? security() : cur === 'look' ? look() : cur === 'a11y' ? a11y() : cur === 'dev' ? devices() : placeholder(CATS.filter(function (c) { return c[0] === cur; })[0][2]);
     wire();
     if (focusPanel) p.focus();
   }
@@ -227,6 +255,20 @@ document.addEventListener('mo-ready', function () {
       window.MO_SWITCH(document.getElementById('sr'));
       window.MO_SWITCH(document.getElementById('kb'));
       window.MO_SWITCH(document.getElementById('tg'));
+    }
+    if (cur === 'dev') {
+      var vol = document.getElementById('vol');
+      vol.addEventListener('input', function () { dev.vol = +vol.value; vol.style.setProperty('--v', dev.vol + '%'); document.getElementById('vol-v').textContent = dev.vol + ' %'; });
+      document.getElementById('mute').addEventListener('click', function () { dev.muted = !dev.muted; render(); document.getElementById('mute').focus(); });
+      document.getElementById('out').addEventListener('change', function (e) { dev.out = +e.target.value; });
+      document.getElementById('in').addEventListener('change', function (e) { dev.inp = +e.target.value; });
+      var kbl = document.getElementById('kbl');
+      kbl.addEventListener('change', function () {
+        var nv = +kbl.value;
+        confirmPass('Rozložení klávesnice pro celý počítač: <b>' + KBS[nv] + '</b>.', function () { dev.kb = nv; render(); }, function () { kbl.value = dev.kb; });
+      });
+      var ej = document.getElementById('eject');
+      if (ej) ej.addEventListener('click', function () { dev.ejected = true; render(); });
     }
   }
 

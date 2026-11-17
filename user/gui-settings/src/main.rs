@@ -13,7 +13,7 @@ extern crate alloc;
 
 use guiproto::window::Mode;
 use libos::{Channel, Startup, println};
-use settingsview::{ChannelBackend, Settings, Swatches};
+use settingsview::{ChannelBackend, Settings, Tokens};
 
 libos::entry!(main);
 
@@ -39,8 +39,7 @@ fn main(startup: Startup) -> i64 {
         let _ = writer.write(&data, alloc::vec::Vec::new());
     });
     // Nahled motivu: pozadi svetleho a tmaveho rezimu z tokenu.
-    let sw = Swatches { light: theme::Theme::builtin(theme::Mode::Light).color.bg, dark: theme::Theme::builtin(theme::Mode::Dark).color.bg };
-    let app = Settings::new(backend, sw);
+    let app = Settings::new(backend, Tokens::builtin());
     match ui::client::run_with(link, app, Mode::Standard, 900, 620, Some(service)) {
         Ok(()) => 0,
         Err(e) => {

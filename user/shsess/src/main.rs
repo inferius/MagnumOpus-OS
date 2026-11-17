@@ -484,13 +484,17 @@ impl Env for SysEnv {
                 };
                 settings_set(&alloc::format!("{pre}scheme"), Value::choice(id))?;
             }
-            (Some(k @ ("kontrast" | "pohyb")), Some(v)) => {
+            (Some(k @ ("kontrast" | "pohyb" | "cile")), Some(v)) => {
                 let on = match v {
                     "ano" => true,
                     "ne" => false,
                     _ => return Err(Error::InvalidArgs),
                 };
-                let key = if k == "kontrast" { "contrast" } else { "reduce_motion" };
+                let key = match k {
+                    "kontrast" => "contrast",
+                    "pohyb" => "reduce_motion",
+                    _ => "large_targets",
+                };
                 settings_set(&alloc::format!("{pre}{key}"), Value::bool(on))?;
             }
             _ => return Err(Error::InvalidArgs),
@@ -503,7 +507,8 @@ impl Env for SysEnv {
         let yes = |v: Value| if v == Value::bool(true) { "ano" } else { "ne" };
         let contrast = yes(settings_get(&alloc::format!("{pre}contrast"))?);
         let motion = yes(settings_get(&alloc::format!("{pre}reduce_motion"))?);
-        Ok(alloc::format!("{scheme} {contrast} {motion}"))
+        let targets = yes(settings_get(&alloc::format!("{pre}large_targets"))?);
+        Ok(alloc::format!("{scheme} {contrast} {motion} {targets}"))
     }
 
     /// `system`: zmena v /system pres init (ukon spravy). Init odpovi

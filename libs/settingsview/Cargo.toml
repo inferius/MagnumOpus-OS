@@ -9,7 +9,8 @@ description = "Aplikace Nastaveni: model a rozhrani nad sluzbou nastaveni (setti
 settingsproto = { path = "../settingsproto" }
 guiproto = { path = "../guiproto" }
 ui = { path = "../ui" }
+# Velikosti a barvy z tokenu pro popisy a nahledy (`Tokens::builtin`).
+theme = { path = "../theme" }
 
 [dev-dependencies]
 gfx = { path = "../gfx" }
-theme = { path = "../theme" }

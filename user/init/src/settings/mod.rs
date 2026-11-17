@@ -17,7 +17,11 @@
 //!   uzivatele (systemove klice vsichni), at zmenu udelal kdokoli (lista,
 //!   shell, jine okno).
 
+mod elevate;
+mod keyboard;
 mod keys;
+#[cfg(feature = "tests")]
+pub mod testkey;
 
 use alloc::collections::VecDeque;
 use alloc::string::String;

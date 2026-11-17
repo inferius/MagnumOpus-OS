@@ -199,7 +199,9 @@ Křivka `ease_in_out` (pomalý začátek i konec), ruční přepnutí za
 za `motion.theme_auto` = 3 s (nemá rušit). Během přechodu se dá normálně
 pracovat: kompozitor má vstup vždy první a okno, které se mezitím
 překreslí (klik, psaní), se do nového snímku promítne hned (QEMU test
-kliká do okna uprostřed přechodu). GPU backend zatím přepne hned;
+kliká do okna uprostřed přechodu). Pod zátěží smí přechod mezisnímky
+přeskočit (svižnost má přednost před efektem); kompozitor snímky
+s mezibarvou jen počítá pro diagnostiku (`status`: `fade_mid`). GPU backend zatím přepne hned;
 míchání shaderem ve `vkcomp` je ve frontě.
 
 Proč ne prolínání tokenů snímek po snímku: první verze míchala barvy
@@ -246,6 +248,7 @@ kanálu `launcher` a init ji uloží jen přihlášenému uživateli.
 schema = auto        # svetly | tmavy | auto
 kontrast = ne        # ano | ne
 omezit_pohyb = ne    # ano | ne
+vetsi_cile = ne      # ano | ne (chybí = ne)
 ```
 
 Testy: `libs/theme` (`pref_text_roundtrip_and_resolve`), `libs/comp`
@@ -253,7 +256,9 @@ Testy: `libs/theme` (`pref_text_roundtrip_and_resolve`), `libs/comp`
 snímků v lineárním světle, překreslení aplikace během přechodu,
 Omezit pohyb, systémová a uživatelská volba, karta v liště, odklad při
 psaní), `libs/shlang` (`tests/appearance.rs`), QEMU sada `gui`
-(„volba vzhledu: plynulý přechod barev“: odznak projde mezibarvami,
+(„volba vzhledu: plynulý přechod barev“: přechod začne a skončí na
+cílové barvě, počet mezisnímků jen vypíše - závisí na rychlosti
+hostitele; interpolaci a časování ověřují host testy s řízenými hodinami;
 okno aplikace se překreslí tmavě; „aplikace spuštěná v tmavém režimu je tmavá od prvního snímku“: režim je součást pozdravu kompozitoru, ne až další změny; uložení jen pro systém). Snímky
 obrazovky všech aplikací ve světlém, tmavém a kontrastním režimu dělá
 test „vzhled podle návrhu“ (`target/shots/`).

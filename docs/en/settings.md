@@ -74,7 +74,9 @@ Czech page are generated **[implemented]** (host
 | `appearance.scheme` | user | `auto`, `light`, `dark` | `/system/config/vzhled/<uid>.toml` (init), compositor |
 | `appearance.contrast` | user | yes/no | same |
 | `appearance.reduce_motion` | user | yes/no | same |
+| `appearance.large_targets` | user | yes/no (Larger click targets: the smallest window target `size.hit_min_touch` instead of `size.hit_min_fine`, the compositor sends windows a new context) | same |
 | `appearance.system.*` | system (`ELEVATE APPEARANCE_SYSTEM`) | same | `/system/config/vzhled/system.toml` (login screen) |
+| `keyboard.layout` | system (`ELEVATE SYSTEM_SETTING`) | a layout from `keymap::LayoutId` (`cz`, `us`) | `/system/config/system.toml` (`klavesnice`, the first is the main one, the others are switched with left Alt + left Shift); applied to `inputd` at once |
 
 ## The Settings app
 
@@ -93,10 +95,17 @@ Czech page are generated **[implemented]** (host
   **[verified in QEMU]**.
 - Pages: **Look** (theme: cards Time of day, Light, Dark with a preview;
   the system font as information) and **Accessibility** (high contrast,
-  reduce motion, the screen reader "not yet") **[implemented]** (host
-  `cargo test -p settingsview`).
-- More pages in batches: Devices (sound, keyboard, storage), Accounts,
-  Network and About, Security **[designed]**.
+  reduce motion, the screen reader "not yet"; Controls: larger click
+  targets) **[implemented]** (host `cargo test -p settingsview`), larger
+  targets from the switch to larger window rows **[verified in QEMU]**
+  (test `gui: compd: Nastaveni: motiv pres sluzbu nastaveni ...`).
+- **Devices** (D2): Sound (master volume and mute, output, input),
+  Keyboard (the layout for the whole computer via an administration
+  action), Storage (the system disk, removable media with Eject). Design
+  [nastaveni.html#dev](../../design/nastaveni.html), screenshots
+  `design/snimky/nastaveni/zarizeni-{svetly,tmavy}.png` **[designed]**.
+- More pages in batches: Accounts, Network and About, Security
+  **[designed]**.
 
 ## Shell
 

@@ -73,6 +73,26 @@ pub fn settings_app(startup: &Startup) -> TestResult {
             let m = other.read(Some(time::deadline_after(Duration::from_secs(5)))).map_err(|e| fail("odpoved druhemu klientovi", e))?;
             let r = settingsproto::FromService::from_bytes(&m.data).map_err(|e| fail("odpoved", e))?;
             check!(r == settingsproto::FromService::Stored { value: settingsproto::Value::choice("light") }, "odpoved na set: {r:?}");
+            // Vetsi cile kliknuti (Pristupnost): kompozitor posle oknum novy
+            // nejmensi cil a radky seznamu kategorii se zvetsi.
+            let size = Theme::builtin(Mode::Light).size;
+            let t = wait_tree(&s.inspect, w.id, "kategorie", |t| t.iter().any(|n| n.role == Role::Row && n.name == "Přístupnost"))?;
+            let row_h = |t: &[guiproto::a11y::Node]| t.iter().find(|n| n.role == Role::Row && n.name == "Vzhled").map_or(0, |n| n.bounds.h);
+            let h0 = row_h(&t);
+            check!(h0 > 0 && h0 < size.hit_min_touch, "radek kategorie pred zmenou: {h0}");
+            let a11y = node(&t, Role::Row, "Přístupnost")?;
+            ask(&s.inspect, InspectRequest::Act { window: w.id, node: a11y.id, action: actions::ACTIVATE, value: String::new() })?;
+            let t = wait_tree(&s.inspect, w.id, "prepinac Vetsi cile", |t| {
+                pump();
+                t.iter().any(|n| n.role == Role::Switch && n.name == "Větší cíle kliknutí")
+            })?;
+            let sw = node(&t, Role::Switch, "Větší cíle kliknutí")?;
+            ask(&s.inspect, InspectRequest::Act { window: w.id, node: sw.id, action: actions::ACTIVATE, value: String::new() })?;
+            wait_tree(&s.inspect, w.id, "vetsi radky po zmene", |t| {
+                pump();
+                row_h(t) >= size.hit_min_touch
+            })?;
+            check!(crate::appearance::user(UID).large_targets, "ulozena volba vetsich cilu");
             settle(&s.inspect)?;
             Ok(())
         })();
