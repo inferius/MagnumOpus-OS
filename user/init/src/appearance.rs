@@ -10,11 +10,12 @@
 //!   (i po padu, `gui::give_accounts`) a volbu uzivatele pred `session
 //!   open` (`desktop.rs`): rezim pocita sam (i podle casu).
 //! - Zmena z listy prijde od kompozitoru na kanalu `launcher`
-//!   (`appearance user <uid> <slova>`), z shellu prikazem `vzhled`
-//!   (`powerproto::Request::Appearance`). Systemovou volbu meni jen ukon
-//!   spravy: `ELEVATE` `APPEARANCE_SYSTEM` za relaci shellu (potvrzeni
-//!   clovekem s roli v systemovem dialogu), grant init overi a spotrebuje
-//!   na kanalu `grants`.
+//!   (`appearance user <uid> <slova>`), z aplikace Nastaveni a z shellu
+//!   (prikaz `theme`) pres sluzbu nastaveni (`settings/`, klice
+//!   `appearance.*`). Kazda zmena se ohlasi odberatelum sluzby. Systemovou
+//!   volbu meni jen ukon spravy: `ELEVATE` `APPEARANCE_SYSTEM` za relaci
+//!   (potvrzeni clovekem s roli v systemovem dialogu), grant init overi
+//!   a spotrebuje na kanalu `grants`.
 
 use alloc::format;
 use alloc::string::String;
@@ -25,8 +26,7 @@ use accountproto::elevate::{action, encode_check};
 use fsproto::FsClient;
 use fsproto::perm::{ACL_PROTECTED, Acl};
 use guiproto::control;
-use libos::{Channel, Error, Result, println, time};
-use powerproto::Reply;
+use libos::{Error, Result, println, time};
 use theme::Pref;
 
 pub const DIR: &str = "/system/config/vzhled";
@@ -63,6 +63,12 @@ pub fn system() -> Pref {
 /// Volba uzivatele, jinak systemova.
 pub fn user(uid: u64) -> Pref {
     load(Some(uid)).unwrap_or_else(system)
+}
+
+/// (Testy) Smazat volbu uzivatele (navrat stavu po testu).
+#[cfg(feature = "tests")]
+pub fn remove_user(uid: u64) -> Result<()> {
+    fs()?.remove(&path(Some(uid)))
 }
 
 /// Ulozeni (i pro test `gui_look::store`).
@@ -107,10 +113,9 @@ pub fn commands() -> Vec<String> {
 }
 
 fn send(uid: Option<u64>, p: &Pref) {
-    if let Some(g) = crate::gui::GUI.lock().as_ref()
-        && let Err(e) = g.command(command(uid, p).as_bytes(), Vec::new())
-    {
-        println!("init: volba vzhledu pro kompozitor: {e}");
+    match crate::gui::command_text(&command(uid, p)) {
+        Ok(()) | Err(Error::NotFound) => {}
+        Err(e) => println!("init: volba vzhledu pro kompozitor: {e}"),
     }
 }
 
@@ -121,7 +126,7 @@ pub fn send_user(uid: u64) {
 }
 
 /// Zmena z listy (kanal `launcher`): `user <uid> <slova>`. Ulozi se jen
-/// uzivateli, ktery je prihlaseny.
+/// uzivateli, ktery je prihlaseny; odberatele sluzby nastaveni ji uvidi.
 pub fn from_compositor(rest: &str) {
     let Some(r) = rest.strip_prefix("user ") else { return };
     let Some((uid, words)) = r.split_once(' ') else { return };
@@ -130,46 +135,24 @@ pub fn from_compositor(rest: &str) {
         println!("init: volba vzhledu pro neprihlaseneho {uid} zahozena");
         return;
     }
-    if let Err(e) = save(Some(uid), &p) {
-        println!("init: volbu vzhledu {uid} nejde ulozit: {e}");
+    let old = user(uid);
+    match save(Some(uid), &p) {
+        Ok(()) => crate::settings::appearance_changed(Some(uid), &old, &p),
+        Err(e) => println!("init: volbu vzhledu {uid} nejde ulozit: {e}"),
     }
 }
 
-/// Prikaz `vzhled` z relace shellu. `Ok(Some(kanal))` = systemova zmena
-/// ceka na potvrzeni (vysledek prijde na kanal).
-pub fn from_shell(session: Option<u64>, system: bool, change: &str) -> core::result::Result<Option<Channel>, Reply> {
-    let fail = |e| Reply::Failed(e);
-    if system {
-        let mut p = self::system();
-        if change.is_empty() {
-            return Err(Reply::Text(p.to_words()));
-        }
-        p.apply(change).map_err(|_| fail(Error::InvalidArgs))?;
-        let session = session.ok_or(fail(Error::AccessDenied))?;
-        let (mine, theirs) = Channel::create().map_err(fail)?;
-        libos::thread::spawn("vzhled-system", move || {
-            let r = elevate_system(session, &p);
-            let reply = match r {
-                Ok(()) => Reply::Text(p.to_words()),
-                Err(e) => Reply::Failed(e),
-            };
-            let _ = mine.write(&reply.encode(), Vec::new());
-        })
-        .map_err(fail)?;
-        return Ok(Some(theirs));
-    }
-    let uid = session.and_then(crate::session::uid).ok_or(fail(Error::AccessDenied))?;
-    let mut p = user(uid);
-    if !change.is_empty() {
-        p.apply(change).map_err(|_| fail(Error::InvalidArgs))?;
-        save(Some(uid), &p).map_err(fail)?;
-        send(Some(uid), &p);
-    }
-    Err(Reply::Text(p.to_words()))
+/// Volba uzivatele ze sluzby nastaveni: ulozit a poslat kompozitoru
+/// (ohlaseni odberatelum dela sluzba).
+pub fn store_user(uid: u64, p: &Pref) -> Result<()> {
+    save(Some(uid), p)?;
+    send(Some(uid), p);
+    Ok(())
 }
 
-/// Ukon spravy: dialog za relaci, grant overit, ulozit, poslat.
-fn elevate_system(session: u64, p: &Pref) -> Result<()> {
+/// Ukon spravy: dialog za relaci, grant overit, ulozit, poslat (sluzba
+/// nastaveni, klice `appearance.system.*`).
+pub fn elevate_system(session: u64, p: &Pref) -> Result<()> {
     let own = crate::session::take_self(session).ok_or(Error::BadState)?;
     let me = SelfService(own);
     let params = p.to_words().into_bytes();

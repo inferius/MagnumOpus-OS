@@ -391,9 +391,15 @@ zone = Europe/Prague   # jméno z tabulky, nebo UTC+2, UTC-03:30
 rtc = local            # utc (výchozí, Linux) | local (Windows)
 ```
 
-Zatím je pevně v `init` (`system::TIME_SETTINGS`, pro QEMU `rtc = utc`).
-Až bude konfigurace systému na disku, načte se odtud. `init` ho při startu
-pošle službě času jako první zprávu.
+Výchozí je pevně v `init` (`system::TIME_SETTINGS`, pro QEMU `rtc = utc`)
+a `init` ho při startu pošle službě času jako první zprávu. Po připojení FS
+přečte `/system/config/system.toml` (zapsal instalátor, klíče `pasmo`
+a `rtc`) a pošle službě času `settings <nastavení>`; od té chvíle platí
+toto nastavení (`system::time_settings`) pro **restart služby času**,
+**hodiny v liště** (`DISPLAY <pásmo>` kompozitoru) i **`TZ` aplikací**
+**[ověřeno v QEMU]** (test `supervisor: pasmo ze system.toml: lista, TZ
+a restart sluzby casu`). Služba času hlásí platné pásmo ve stavu
+(`status` -> `... pasmo=<jméno>`).
 
 Windows drží v RTC **místní čas**. Jádro ho bez údaje o pásmu bere jako UTC,
 takže je reálný čas posunutý o pásmo. Při `rtc = local` to služba času

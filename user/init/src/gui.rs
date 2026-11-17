@@ -44,7 +44,7 @@ pub static GUI: spin::Mutex<Option<Gui>> = spin::Mutex::new(None);
 pub static LAUNCHER: spin::Mutex<Option<Channel>> = spin::Mutex::new(None);
 
 /// Aplikace plochy, ktere lze spustit z listy (programy v initfs).
-pub const DESKTOP_APPS: &[&str] = &["gui-term", "gui-demo", "gui-tasks", "gui-komponenty", "gui-files", "gui-player"];
+pub const DESKTOP_APPS: &[&str] = &["gui-term", "gui-demo", "gui-tasks", "gui-komponenty", "gui-files", "gui-player", "gui-settings"];
 
 /// Graficky instalator: jen na zivem USB (v liste a po prihlaseni se sam
 /// otevre jako ostatni aplikace plochy).
@@ -281,6 +281,23 @@ fn give_notify(s: &Compd, uid: u64) {
 
 /// Plocha s ucty bezi (bezny beh): kompozitor dostava relace a `login`.
 static ACCOUNTS_UI: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(false);
+
+/// (Testy) Kompozitor sady GUI: prikazy modulu initu (vzhled ze sluzby
+/// nastaveni) jdou jemu, kdyz kompozitor plochy nebezi.
+#[cfg(feature = "tests")]
+pub static TEST_COMPD: spin::Mutex<Option<CompdRef>> = spin::Mutex::new(None);
+
+/// Ridici prikaz bezicimu kompozitoru plochy (v testech kompozitoru sady).
+pub fn command_text(text: &str) -> Result<()> {
+    if let Some(g) = GUI.lock().as_ref() {
+        return g.command(text.as_bytes(), Vec::new()).map(|_| ());
+    }
+    #[cfg(feature = "tests")]
+    if let Some(c) = TEST_COMPD.lock().as_ref() {
+        return c.lock().command(text.as_bytes(), Vec::new(), REPLY_TIMEOUT).map(|_| ());
+    }
+    Err(Error::NotFound)
+}
 
 /// Oznami kompozitoru zmenu relace (`session open|lock|unlock|close`).
 pub fn session_event(text: &str) {
@@ -652,6 +669,9 @@ pub fn launch_app(gui: &mut Gui, startup: &Startup, sup: &mut Supervisor, progra
         // Spravce uloh: vidi vsechny ulohy (systemove i aplikace spustene
         // initem, stejne jako ikona v liste), ridit smi jen sve.
         "gui-tasks" => vec![StartHandle::user(crate::tasks::client_view_all("uzivatel")?.into_handle())],
+        // Nastaveni: kanal sluzby nastaveni pro relaci (jina aplikace ho
+        // nedostane).
+        "gui-settings" => vec![StartHandle::user(crate::settings::connect(session)?.into_handle())],
         // Spravce souboru: relace FS uzivatele, kanal k files-copy, domov.
         "gui-files" => {
             let mut v = crate::files::window_handles(session)?;

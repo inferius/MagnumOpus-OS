@@ -37,6 +37,11 @@ pub mod action {
     /// overenou verzi do neaktivniho slotu, nebo navrat na druhy slot.
     /// Sluzba ukonu je `updated` (prikaz `update`, `docs/cs/aktualizace.md`).
     pub const SYSTEM_UPDATE: u32 = 8;
+    /// Systemovy klic sluzby nastaveni (parametry
+    /// [`super::SystemSetting`]: klic, hodnota a lidsky popis). Sluzba ukonu
+    /// je init (`user/init/src/settings/`); ktere klice smi touto cestou,
+    /// je pevne ve sluzbe, grant plati jen pro presne tento klic a hodnotu.
+    pub const SYSTEM_SETTING: u32 = 9;
     pub const LAST: u32 = 15;
 }
 
@@ -171,6 +176,44 @@ impl SystemFile {
         }
         system_path(&path)?;
         Ok(Self { op, path, len, hash })
+    }
+}
+
+/// Parametry ukonu [`action::SYSTEM_SETTING`]: klic a hodnota v textovem
+/// tvaru sluzby (`keyboard.layout`, `cz`) a popis pro cloveka, ktery ukaze
+/// dialog (`Rozlozeni klavesnice: Ceska (QWERTZ)`). Popis sestavi sluzba
+/// z pevneho seznamu klicu; grant se overuje na cele parametry, takze
+/// plati jen pro tento klic, hodnotu i popis.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SystemSetting {
+    pub key: String,
+    pub value: String,
+    pub text: String,
+}
+
+/// Limity [`SystemSetting`] (bajty).
+pub const SETTING_KEY_MAX: usize = 64;
+pub const SETTING_VALUE_MAX: usize = 256;
+pub const SETTING_TEXT_MAX: usize = 400;
+
+impl SystemSetting {
+    pub fn encode(&self) -> Vec<u8> {
+        let mut w = Writer::new();
+        w.str(&self.key).str(&self.value).str(&self.text);
+        w.finish()
+    }
+
+    pub fn decode(b: &[u8]) -> Result<Self> {
+        let mut r = Reader::new(b);
+        let (key, value, text) = (r.str()?, r.str()?, r.str()?);
+        if !r.is_empty() || key.is_empty() || key.len() > SETTING_KEY_MAX || value.len() > SETTING_VALUE_MAX || text.len() > SETTING_TEXT_MAX {
+            return Err(Error::InvalidArgs);
+        }
+        // Do dialogu jen jeden radek textu (zadne ridici znaky).
+        if text.chars().chain(value.chars()).chain(key.chars()).any(char::is_control) {
+            return Err(Error::InvalidArgs);
+        }
+        Ok(Self { key, value, text })
     }
 }
 

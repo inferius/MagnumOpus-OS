@@ -226,6 +226,8 @@ pub struct Comp {
     pub(crate) expect_focus: Vec<(alloc::string::String, u64)>,
     /// Kdy se otevrela posledni relace (tichy start znacek, `STARTUP_QUIET`).
     pub(crate) session_since: Option<u64>,
+    /// Akce systemu cekajici na okno aplikace (aplikace, akce, argumenty).
+    pub(crate) pending_actions: Vec<(alloc::string::String, alloc::string::String, Vec<guiproto::action::Arg>)>,
     /// Panel hodin: dnesni datum a svetovy cas, posun zobrazeneho mesice.
     pub(crate) calendar: Option<calendar::CalendarInfo>,
     pub(crate) calendar_offset: i32,
@@ -307,6 +309,7 @@ impl Comp {
             max_hover_since: None,
             expect_focus: Vec::new(),
             session_since: None,
+            pending_actions: Vec::new(),
             calendar: None,
             calendar_offset: 0,
             multi: Vec::new(),
@@ -447,6 +450,7 @@ impl Comp {
             secure: self.dialogs.secure_active(),
             // Prechod ze startovni obrazovky ridi sluzba (compd).
             splash: false,
+            fade_mid: self.appearance.fade_mid,
         }
     }
 }

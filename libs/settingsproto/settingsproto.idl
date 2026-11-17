@@ -1,0 +1,98 @@
+/// Služba nastavení v initu: typované klíče (`appearance.scheme`, ...), které čte a mění aplikace Nastavení a shell. Klient nikdy nečte ani nepíše soubory v `/system`; oprávnění vynucuje služba (uživatelský klíč jen pro uživatele relace kanálu, systémový vždy přes úkon správy `ELEVATE`).
+protocol settingsproto {
+    version 1;
+    min_version 1;
+    // Odpovedi i udalosti jdou od sluzby stejnym smerem: odpovedi maji
+    // vlastni cisla (101..), udalost changed 110. Odpovedi v poradi
+    // pozadavku (sluzba drzi poradi i za systemovym SET, ktery ceka na
+    // dialog spravy).
+    framing legacy tagged;
+    unknown_method reply;
+
+    side client;
+    side service;
+
+    const MAX_KEY = 64;
+    const MAX_LABEL = 120;
+    const MAX_TEXT = 256;
+    const MAX_CHOICE = 64;
+    const MAX_CHOICES = 16;
+    /// Klíčů v jedné stránce LIST (celá stránka se vejde do 64 KiB zprávy).
+    const MAX_PAGE = 16;
+
+    /// Chyby protokolu (vlastní, -1000..-1999). Systémové chyby (`abi`) jen pro selhání služby samotné (zápis souboru, kompozitor).
+    enum SettingsError : i32 strict {
+        /// Služba klíč nezná.
+        unknown_key = -1000;
+        /// Hodnota jiného druhu, mimo meze nebo mimo možnosti klíče.
+        bad_value = -1001;
+        /// Klíč jen pro čtení.
+        read_only = -1002;
+        /// Správce úkon odmítl (nebo ho relace nesmí žádat).
+        refused = -1003;
+    }
+
+    /// Komu nastavení patří.
+    enum Scope : u8 strict {
+        /// Uživatel relace kanálu (změna bez dotazu).
+        user = 1;
+        /// Celý počítač (změna jen po potvrzení správcem, `ELEVATE`).
+        system = 2;
+    }
+
+    /// Hodnota klíče.
+    union Value : u8 strict {
+        bool = 1 (v: bool);
+        int = 2 (v: i64);
+        text = 3 (v: str(max MAX_TEXT));
+        /// Id možnosti volby.
+        choice = 4 (v: str(max MAX_CHOICE));
+    }
+
+    /// Možnost volby: id (hodnota) a popis pro člověka.
+    struct ChoiceOpt strict {
+        id: str(max MAX_CHOICE);
+        label: str(max MAX_LABEL);
+    }
+
+    /// Druh hodnoty klíče (rozhraní podle něj volí ovládací prvek a nic nehádá).
+    union Kind : u8 strict {
+        bool = 1 ();
+        /// Celé číslo v mezích s krokem.
+        int = 2 (min: i64, max: i64, step: i64);
+        /// Text nejvýš `max` bajtů.
+        text = 3 (max: u32);
+        /// Jedna z možností.
+        choice = 4 (options: list<ChoiceOpt>(max MAX_CHOICES, count u16));
+    }
+
+    /// Popis klíče.
+    struct KeyInfo strict {
+        key: str(max MAX_KEY);
+        label: str(max MAX_LABEL);
+        scope: Scope;
+        writable: bool;
+        kind: Kind;
+    }
+
+    /// Chybová odpověď: `SettingsError` nebo kód `abi::Error`.
+    error_message @199 (code: i32);
+
+    /// Klíče, které služba zná, od pořadí `start`; `more` = další stránka od `start + počet`.
+    call list @1 from client (start: u32)
+        -> keys @101 (keys: list<KeyInfo>(max MAX_PAGE, count u16), more: bool) error SettingsError;
+
+    /// Hodnota klíče.
+    call get @2 from client (key: str(max MAX_KEY))
+        -> value @102 (value: Value) error SettingsError;
+
+    /// Změna; odpověď nese skutečně uloženou hodnotu. Systémový klíč odpoví až po dialogu správy.
+    call set @3 from client (key: str(max MAX_KEY), value: Value)
+        -> stored @103 (value: Value) error SettingsError;
+
+    /// Odběr změn: po odpovědi chodí `changed` při každé změně, ať ji udělal kdokoli (lišta, shell, jiné okno).
+    call watch @4 from client () -> watching @104 () error abi;
+
+    /// Změna klíče (jen po `watch`).
+    event changed @110 from service (key: str(max MAX_KEY), value: Value);
+}

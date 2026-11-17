@@ -178,6 +178,8 @@ enum Item {
     Sessions,
     /// Sluzba "otevri cestu" (`crate::open`).
     Open,
+    /// Sluzba nastaveni (`crate::settings`).
+    Settings,
 }
 
 impl Default for Supervisor {
@@ -300,6 +302,9 @@ impl Supervisor {
         // Kanaly sluzby "otevri cestu" (duplikaty: zamek sluzby se nedrzi).
         let mut open_hs = Vec::new();
         crate::open::wait_handles(&mut open_hs);
+        // Kanaly sluzby nastaveni (take duplikaty).
+        let mut settings_hs = Vec::new();
+        crate::settings::wait_handles(&mut settings_hs);
         let mut items = Vec::new();
         let mut what = Vec::new();
         if self.devmgr_open
@@ -342,6 +347,10 @@ impl Supervisor {
             items.push((h, *m));
             what.push(Item::Open);
         }
+        for (h, m) in &settings_hs {
+            items.push((h, *m));
+            what.push(Item::Settings);
+        }
         let wake = [deadline, self.next_due(), self.leases_due()]
             .into_iter()
             .flatten()
@@ -365,6 +374,7 @@ impl Supervisor {
         let mut launch_ready = false;
         let mut sessions_ready = false;
         let mut open_ready = false;
+        let mut settings_ready = false;
         let mut terminals = terminals;
         for (k, item) in what.iter().enumerate() {
             let Some(sig) = observed.get(k).copied() else { break };
@@ -387,6 +397,7 @@ impl Supervisor {
                 Item::Launcher => launch_ready = sig.intersects(Signals::READABLE | Signals::PEER_CLOSED),
                 Item::Sessions => sessions_ready = sig.intersects(Signals::READABLE),
                 Item::Open => open_ready |= sig.intersects(Signals::READABLE | Signals::PEER_CLOSED),
+                Item::Settings => settings_ready |= sig.intersects(Signals::READABLE | Signals::PEER_CLOSED),
                 Item::Service(_) | Item::Starting(_) => {}
             }
         }
@@ -413,6 +424,9 @@ impl Supervisor {
         }
         if open_ready {
             crate::open::poll(startup, self);
+        }
+        if settings_ready {
+            crate::settings::poll();
         }
         crate::power::run_pending(self);
         self.start_timeouts();

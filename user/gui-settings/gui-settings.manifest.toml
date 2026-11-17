@@ -1,0 +1,22 @@
+# Nastaveni (etapa Pevny zaklad, bod 7): stranky nad sluzbou nastaveni
+# v initu (protokol settingsproto). Kanal sluzby dostane jen tato aplikace.
+[app]
+id = "org.magnumopus.settings"
+name = "Nastavení"
+# Systemova aplikace: odznak duvery "Systém" (kresli kompozitor).
+system = true
+
+[limits]
+memory = "64M"
+
+[window]
+instances = "single"
+
+[[action]]
+id = "settings.show"
+title = "Otevřít stránku nastavení"
+
+[[action.param]]
+name = "page"
+type = "text"
+required = false

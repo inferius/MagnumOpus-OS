@@ -15,7 +15,7 @@ use guiproto::window::InputEvent;
 use ui::{Cells, Node, Ui, button, col, column, label, menu_item, menu_separator, row, spacer, table};
 
 /// Duvod vypnutych tlacitek Nastaveni (aplikace zatim neni).
-const NO_SETTINGS: &str = "Nastavení zatím nejsou";
+const NO_SETTINGS: &str = "Aplikace Nastavení v systému není";
 
 use crate::Comp;
 use crate::palette::Row;
@@ -33,6 +33,8 @@ pub(crate) enum SysMsg {
     Lock,
     Reboot,
     Shutdown,
+    /// Otevrit aplikaci Nastaveni.
+    Settings,
 }
 
 /// Otevreny systemovy pohled.
@@ -138,7 +140,11 @@ impl Comp {
             avatar,
             label(&name).tone(ui::TextTone::Strong),
             spacer(),
-            button("").icon("settings").ghost().tooltip(NO_SETTINGS).disabled(true).key("nastaveni"),
+            if self.has_app(crate::launch::SETTINGS_APP) {
+                button("").icon("settings").ghost().tooltip("Nastavení").on_click(SysMsg::Settings).key("nastaveni")
+            } else {
+                button("").icon("settings").ghost().tooltip(NO_SETTINGS).disabled(true).key("nastaveni")
+            },
             button("")
                 .icon("power")
                 .ghost()
@@ -189,6 +195,11 @@ impl Comp {
                 SysMsg::Lock => {
                     self.set_palette(None);
                     self.lock_session();
+                    return true;
+                }
+                SysMsg::Settings => {
+                    self.set_palette(None);
+                    self.system_action(crate::launch::SETTINGS_APP, "settings.show", alloc::vec::Vec::new(), time);
                     return true;
                 }
                 SysMsg::Reboot | SysMsg::Shutdown => {

@@ -29,6 +29,7 @@ pub enum ElemKind<M> {
     Radio { text: String, checked: bool, on_click: Option<M> },
     Slider { value: i32, min: i32, max: i32, step: i32, on_change: Option<Box<dyn Fn(i32) -> M>> },
     Segmented { options: Vec<String>, selected: usize, on_select: Option<Box<dyn Fn(usize) -> M>> },
+    Cards { cards: Vec<crate::cards::Card>, selected: usize, on_select: Option<Box<dyn Fn(usize) -> M>> },
     Tabs { labels: Vec<String>, selected: usize, on_select: Option<Box<dyn Fn(usize) -> M>>, on_close: Option<Box<dyn Fn(usize) -> M>> },
     Busy,
     Segments { items: Vec<crate::node::Segment>, legend: bool },
@@ -80,6 +81,7 @@ impl<M> Element<M> {
                     | ElemKind::Radio { .. }
                     | ElemKind::Slider { .. }
                     | ElemKind::Segmented { .. }
+                    | ElemKind::Cards { .. }
                     | ElemKind::Tabs { .. }
                     | ElemKind::Select { .. }
             )
@@ -111,10 +113,11 @@ fn kind_tag<M>(k: &Kind<M>) -> usize {
         Kind::Image { .. } => 19,
         Kind::Video { .. } => 20,
         Kind::Icon { .. } => 21,
+        Kind::Cards { .. } => 22,
     }
 }
 
-const TAGS: usize = 22;
+const TAGS: usize = 23;
 
 /// Znacky odvozenych klicu (aby se nepotkaly s vlastnimi).
 const OWN: u64 = 1;
@@ -202,6 +205,7 @@ fn measure<M>(n: &Node<M>, t: &Look, avail: u32) -> (u32, u32) {
             let w: u32 = options.iter().map(|o| t.width(o, t.body()) + 2 * sp[4]).sum();
             (w + 2 * 3 + options.len().saturating_sub(1) as u32 * 2, ctl)
         }
+        Kind::Cards { cards, .. } => crate::cards::cards_size(t, cards),
         Kind::Tabs { .. } => (th.size.hit_min * 4, ctl),
         Kind::Busy => (th.size.hit_min * 4, sp[3]),
         Kind::Image { w, h, .. } | Kind::Video { w, h, .. } => (*w, *h),
@@ -265,6 +269,21 @@ fn row_sizes<M>(ch: &[Node<M>], avail: u32, t: &Look, grow: bool, gap: u32) -> V
                     let cut = (over * sizes[k].0 as u64).div_ceil(wrap_w) as u32;
                     sizes[k].0 = sizes[k].0.saturating_sub(cut).max(1);
                     changed[k] = true;
+                }
+            }
+        }
+        // Porad se nevejde (napr. posuv s dlouhym textem vedle pevneho
+        // panelu): rostouci deti bez pevne sirky se zuzi na zbytek
+        // (`flex-shrink`); jejich obsah se pak rozvrhne do teto sirky.
+        let total = sizes.iter().map(|s| s.0).sum::<u32>() + gaps;
+        let flex: u64 = ch.iter().zip(&sizes).filter(|(c, _)| c.grow && c.width == 0).map(|(_, s)| s.0 as u64).sum();
+        if grow && total > avail && flex > 0 {
+            let over = (total - avail) as u64;
+            for (k, c) in ch.iter().enumerate() {
+                if c.grow && c.width == 0 {
+                    let cut = (over * sizes[k].0 as u64).div_ceil(flex) as u32;
+                    sizes[k].0 = sizes[k].0.saturating_sub(cut).max(1);
+                    sizes[k].1 = measure(c, t, sizes[k].0).1;
                 }
             }
         }
@@ -403,6 +422,9 @@ fn place<M>(n: Node<M>, key: Key, r: Rect, space: usize, parent: usize, t: &Look
         }
         Kind::Segmented { options, selected, on_select } => {
             push(out, ElemKind::Segmented { options, selected, on_select }, r);
+        }
+        Kind::Cards { cards, selected, on_select } => {
+            push(out, ElemKind::Cards { cards, selected, on_select }, r);
         }
         Kind::Tabs { labels, selected, on_select, on_close } => {
             push(out, ElemKind::Tabs { labels, selected, on_select, on_close }, r);

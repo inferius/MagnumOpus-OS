@@ -16,8 +16,7 @@ fn pozadavky_tam_a_zpet() {
 #[test]
 fn shell_pozadavky_tam_a_zpet() {
     for q in [
-        Request::Appearance { system: false, change: String::new() },
-        Request::Appearance { system: true, change: String::from("schema tmavy") },
+        Request::Settings,
         Request::Permissions { app: String::from("org.example.rec"), perm: String::from("microphone") },
         Request::Accounts,
         Request::Ssh { op: String::from("key-add"), arg: String::from("ssh-ed25519 AAAA x"), password: String::from("heslo") },

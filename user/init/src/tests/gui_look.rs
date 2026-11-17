@@ -28,7 +28,11 @@ pub fn fade(_: &Startup) -> TestResult {
         settle(&s.inspect)?;
         let (light, dark) = (Theme::builtin(Mode::Light), Theme::builtin(Mode::Dark));
         check!(pixel(&s.inspect, bx, by)? == light.color.trust_bg, "na zacatku svetly odznak");
-        // Prechod: behem nej odznak projde mezibarvami.
+        // Prechod se overuje stavem: zacal (svetly odznak, novy snimek)
+        // a skoncil na cilove barve. Pocet mezisnimku zavisi na rychlosti
+        // hostitele (pod zatezi smi byt 0) a jen se vypise; interpolaci
+        // a casovani overuji host testy s rizenymi hodinami
+        // (`libs/comp/src/tests/appearance.rs`).
         let st0 = s.gui.status().map_err(|e| super::fail("status", e))?;
         let t0 = time::now();
         cmd(s, "appearance system tmavy ne ne")?;
@@ -52,16 +56,17 @@ pub fn fade(_: &Startup) -> TestResult {
             check!(time::now() < end, alloc::format!("odznak neprosel do tmave: {seen:08x?}"));
         }
         wait_tree(&s.inspect, s.demo, "pocitadlo po kliku behem prechodu", |t| t.iter().any(|n| n.name.starts_with("Počítadlo") && n.name != before))?;
-        let mid = seen.iter().filter(|&&p| p != light.color.trust_bg && p != dark.color.trust_bg).count();
+        let mid_px = seen.iter().filter(|&&p| p != light.color.trust_bg && p != dark.color.trust_bg).count();
         let ms = (time::now() - t0) / 1_000_000;
         let st1 = s.gui.status().map_err(|e| super::fail("status", e))?;
         let frames = st1.frames - st0.frames;
+        let mid = st1.fade_mid - st0.fade_mid;
         libos::println!(
-            "init: test vzhledu: prechod {ms} ms (token {} ms), snimku {frames} (prumer {} ms), mezibarev odznaku {mid}, klik poslan v {clicked_ms} ms prechodu",
+            "init: test vzhledu: prechod {ms} ms (token {} ms), snimku {frames} (prumer {} ms), mezisnimku {mid}, mezibarev odznaku zachyceno {mid_px}, klik poslan v {clicked_ms} ms prechodu",
             dark.motion.theme,
             ms / frames.max(1)
         );
-        check!(mid >= 1, alloc::format!("zadna mezibarva: {seen:08x?}"));
+        check!(frames >= 1, "prechod: zadny novy snimek");
         // Aplikace se prekresli tmave (konecny `Theme`).
         let end = time::deadline_after(Duration::from_secs(10));
         while pixel(&s.inspect, ax, ay)? != dark.color.surface {
@@ -69,7 +74,7 @@ pub fn fade(_: &Startup) -> TestResult {
             time::sleep(Duration::from_millis(50));
         }
         wait_tree(&s.inspect, s.demo, "strom po zmene vzhledu", |t| !t.is_empty())?;
-        // Omezit pohyb: hned, bez mezibarev.
+        // Omezit pohyb: hned (bez prechodu).
         cmd(s, "appearance system svetly ne ano")?;
         settle(&s.inspect)?;
         check!(pixel(&s.inspect, bx, by)? == light.color.trust_bg, "omezit pohyb: svetly hned");
@@ -194,7 +199,7 @@ pub fn panel_shots(_: &Startup) -> TestResult {
 
 /// Ulozeni volby do `/system/config/vzhled` a zpet (format, prava).
 pub fn store(_: &Startup) -> TestResult {
-    let p = Pref { scheme: Scheme::Dark, contrast: false, reduce_motion: true };
+    let p = Pref { scheme: Scheme::Dark, contrast: false, reduce_motion: true, large_targets: false };
     crate::appearance::save_for(Some(1_000_123), &p).map_err(|e| super::fail("ulozeni", e))?;
     check!(crate::appearance::user(1_000_123) == p, "volba uzivatele zpet");
     let fs = crate::system::devices().and_then(|d| d.fs.as_ref()).ok_or("FS")?;

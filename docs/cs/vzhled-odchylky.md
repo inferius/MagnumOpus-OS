@@ -105,6 +105,19 @@ jednou opraví celý systém, proto jdou první.
 | O25 | **Odeslání prázdného hesla** nic neřekne (žádná zpráva pod polem).<br>**Opraveno:** pod polem „Zadejte heslo.“ (PIN, obnovovací klíč podle metody), službě se nic nepošle, psaní zprávu smaže (test `prazdne_heslo_rekne_proc`). | [prihlaseni.html](../../design/prihlaseni.html) (chyba hesla) | comp | P3 | S |
 | O26 | **Bezpečná obrazovka** odpovídá návrhu. Rozdíly jsou drobné: tlačítka bez výchozího (primárního) a bez dlaždice ikony podle závažnosti. Snímek [13](../../design/snimky/odchylky/13-bezpecna-obrazovka.png).<br>**Opraveno:** výchozí (bezpečná) volba je primární tlačítko `accent`; u nadpisu dlaždice ikony podle závažnosti (info `accent_soft`, varování `warn_soft`, nebezpečí `danger_soft`; platí pro všechny systémové dialogy). Snímek [13 po](../../design/snimky/odchylky/13-bezpecna-obrazovka-po.png). | [dialogy.html](../../design/dialogy.html) | comp | P3 | S |
 
+## Nastavení
+
+Aplikace Nastavení ([nastaveni.html](../../design/nastaveni.html),
+[popis](nastaveni.md)) ukazuje jen volby, za kterými je služba. Snímky
+`target/shots/nastaveni-*.png` (host test `settingsview::shots_pages`).
+
+| ID | Co je jinak | Prototyp | Knihovna | P | Velikost |
+|---|---|---|---|---|---|
+| O27 | **Zobrazené kategorie:** jen Vzhled a Přístupnost (D1). Zabezpečení, Síť, Zařízení, Účty, O systému přibydou s dávkami; **AI a agenti** a **profily zabezpečení** se nezobrazí (agent i síť AI jsou pevně v kódu, profily by ovládaly jen pár skutečných voleb). | [nastaveni.html](../../design/nastaveni.html) | aplikace | P2 | po dávkách |
+| O28 | **Vzhled: poloha lišty** chybí (lišta má pevnou polohu, služba ji neumí). Písmo systému je jen informace (návrh ho tak má). | [nastaveni.html](../../design/nastaveni.html) (Vzhled) | aplikace, comp | P3 | M |
+| O29 | **Přístupnost:** chybí velikost písma (samostatná dávka po D5 s auditem všech oken) a vždy zvýraznit fokus; čtečka obrazovky je řádek „Zatím není“. Větší cíle kliknutí jsou hotové, ale nejmenší cíl je z tokenů 44 px místo 32 px (návrh píše 48 místo 40; okna dnes dostávají `size.hit_min_fine` = 32, ne `hit_min` = 40). Sekce Náhled (ukázkový text a tlačítko) chybí. | [nastaveni.html](../../design/nastaveni.html) (Přístupnost) | ui, comp | P2 | L |
+| O30 | **Navigace kategorií** je seznam bez rámečku (`table(..).plain()`) bez podkladu `surface_2` a čáry vpravo; nadpisy sekcí (`h3`) bez většího odsazení nahoře. | [nastaveni.html](../../design/nastaveni.html) | aplikace, ui | P3 | S |
+
 ## Doplněno do prototypů
 
 - **Panel Vzhled** v [bubliny-panely.html](../../design/bubliny-panely.html)

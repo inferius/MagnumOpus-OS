@@ -112,6 +112,20 @@ whole system, so they go first.
 | O25 | **Submitting an empty password** gives no feedback (no message below the field).<br>**Fixed:** "Zadejte heslo." below the field (PIN, recovery key by method), nothing goes to the service, typing clears the message (test `prazdne_heslo_rekne_proc`). | [prihlaseni.html](../../design/prihlaseni.html) (wrong password) | comp | P3 | S |
 | O26 | **Secure screen** matches the design. Small differences: no default (primary) button and no severity icon tile. Screenshot [13](../../design/snimky/odchylky/13-bezpecna-obrazovka.png).<br>**Fixed:** the default (safe) choice is an `accent` primary button; a severity icon tile next to the heading (info `accent_soft`, warning `warn_soft`, danger `danger_soft`; for all system dialogs). Screenshot [13 after](../../design/snimky/odchylky/13-bezpecna-obrazovka-po.png). | [dialogy.html](../../design/dialogy.html) | comp | P3 | S |
 
+## Settings
+
+The Settings app ([nastaveni.html](../../design/nastaveni.html),
+[description](settings.md)) shows only options that have a service behind
+them. Screenshots `target/shots/nastaveni-*.png` (host test
+`settingsview::shots_pages`).
+
+| ID | What differs | Prototype | Library | P | Size |
+|---|---|---|---|---|---|
+| O27 | **Categories shown:** only Look and Accessibility (D1). Security, Network, Devices, Accounts, About come with the batches; **AI and agents** and **security profiles** are not shown (the agent and the AI network are fixed in code, profiles would control only a few real options). | [nastaveni.html](../../design/nastaveni.html) | app | P2 | in batches |
+| O28 | **Look: bar position** is missing (the bar has a fixed position, no service can change it). The system font is information only (as in the design). | [nastaveni.html](../../design/nastaveni.html) (Look) | app, comp | P3 | M |
+| O29 | **Accessibility:** text size (a separate batch after D5 with an audit of all windows) and always show focus are missing; the screen reader is a "not yet" row. Larger click targets are done, but the smallest target from the tokens is 44 px instead of 32 px (the design says 48 instead of 40; windows today get `size.hit_min_fine` = 32, not `hit_min` = 40). The Preview section (sample text and button) is missing. | [nastaveni.html](../../design/nastaveni.html) (Accessibility) | ui, comp | P2 | L |
+| O30 | **Category navigation** is a frameless list (`table(..).plain()`) without the `surface_2` background and the right line; section headings (`h3`) without the larger top spacing. | [nastaveni.html](../../design/nastaveni.html) | app, ui | P3 | S |
+
 ## Added to the prototypes
 
 - **Appearance panel** in [bubliny-panely.html](../../design/bubliny-panely.html)

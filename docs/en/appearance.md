@@ -181,7 +181,7 @@ instant).
 |---|---|
 | bar | the Appearance icon (sun, moon, contrast) opens a card with three choices; the chosen one has a check mark, the state is below ("Now light, by sunrise and sunset") |
 | shell | `theme dark`, `theme light`, `theme auto`, `theme contrast on`, `theme reduce-motion on`; without arguments the state ([Shell commands](shell-commands.md#theme)) |
-| login screen | the system choice, Automatic by default; `theme --system ...` changes it as an administration action (`ELEVATE` `APPEARANCE_SYSTEM`, confirmed by a person with the administration role in a system dialog, see [Accounts](accounts.md#administering-the-computer)) |
+| login screen | the system choice, Automatic by default; `theme --system ...` (through the [settings service](settings.md)) changes it as an administration action (`ELEVATE` `APPEARANCE_SYSTEM`, confirmed by a person with the administration role in a system dialog, see [Accounts](accounts.md#administering-the-computer)) |
 
 **Automatic = by the sun.** Light from sunrise to sunset at the place of
 the time zone (`tz::Zone::place`: the coordinates of the city the zone is
@@ -256,14 +256,17 @@ stores it only for a logged-in user.
 schema = auto        # svetly | tmavy | auto
 kontrast = ne        # ano | ne
 omezit_pohyb = ne    # ano | ne
+vetsi_cile = ne      # ano | ne (missing = ne)
 ```
 
 Tests: `libs/theme` (`pref_text_roundtrip_and_resolve`), `libs/comp`
 (`tests/appearance.rs`: sunrise and sunset in Prague, polar night, frame
 mixing in linear light, an application redraw during the transition, Reduce motion, the system and user choice, the bar card,
 deferral while typing), `libs/shlang` (`tests/appearance.rs`), QEMU suite
-`gui` ("appearance choice: smooth color transition": the badge passes
-through intermediate colors, the application window redraws dark; "an application started in dark mode is dark from the first frame": the mode is part of the compositor's greeting, not only of later changes; storage
+`gui` ("appearance choice: smooth color transition": the transition starts
+and ends on the target color, the number of intermediate frames is only
+printed - it depends on host speed; interpolation and timing are checked
+by host tests with a controlled clock; the application window redraws dark; "an application started in dark mode is dark from the first frame": the mode is part of the compositor's greeting, not only of later changes; storage
 only for the system). Screenshots of all applications in light, dark and
 contrast mode come from the "look by design" test (`target/shots/`).
 

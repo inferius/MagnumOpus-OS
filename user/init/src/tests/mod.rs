@@ -49,6 +49,8 @@ mod gui_player;
 mod gui_recovery;
 mod apps_disk;
 mod gui_role;
+mod gui_settings;
+mod settings_service;
 mod wine_gui;
 mod wine_net;
 mod wine_open;

@@ -44,3 +44,18 @@ fn row_keeps_leaves_and_fixed_height_centered() {
     let lbl = els.iter().find(|e| matches!(e.kind, ElemKind::Label { .. })).unwrap();
     assert_eq!(lbl.rect.y, 0);
 }
+
+/// Radek s pevnym panelem a rostoucim posuvem s dlouhym textem: posuv se
+/// zuzi na zbytek sirky okna (`flex-shrink`), text se zalomi, nic nepretece.
+#[test]
+fn growing_scroll_shrinks_next_to_fixed_panel() {
+    #[derive(Clone, Debug, PartialEq)]
+    enum M {}
+    let mut u: Ui<M> = Ui::new(crate::Look::ui_fonts(), 400, 300);
+    let long = "Velmi dlouhý text, který se do okna vedle pevného panelu nevejde na jeden řádek a musí se zalomit.";
+    u.rebuild(String::new(), row([column([label::<M>("Panel")]).width(150), scroll(column([label(long)])).grow()]));
+    let areas = u.scroll_areas();
+    let a = areas.first().expect("posuv");
+    assert!(a.rect.right() as i32 <= 400, "posuv v okne: {:?}", a.rect);
+    assert!(a.rect.w < 400 - 150, "posuv zuzeny: {:?}", a.rect);
+}

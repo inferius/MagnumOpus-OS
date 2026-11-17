@@ -66,6 +66,9 @@ pub struct Pref {
     pub contrast: bool,
     /// Omezit pohyb (Pristupnost): zmena rezimu okamzite, bez prolnuti.
     pub reduce_motion: bool,
+    /// Vetsi cile kliknuti (Pristupnost): nejmensi cil oken z tokenu
+    /// `size.hit_min_touch` misto `size.hit_min_fine`.
+    pub large_targets: bool,
 }
 
 /// Chyba v textu volby: cislo radku (od 1) a co je spatne.
@@ -117,6 +120,7 @@ impl Pref {
                 "schema" => p.scheme = Scheme::from_word(v).ok_or(err("schema: svetly, tmavy nebo auto"))?,
                 "kontrast" => p.contrast = yes_no(v).ok_or(err("kontrast: ano nebo ne"))?,
                 "omezit_pohyb" => p.reduce_motion = yes_no(v).ok_or(err("omezit_pohyb: ano nebo ne"))?,
+                "vetsi_cile" => p.large_targets = yes_no(v).ok_or(err("vetsi_cile: ano nebo ne"))?,
                 _ => return Err(err("neznamy klic")),
             }
         }
@@ -125,18 +129,24 @@ impl Pref {
 
     /// Textovy tvar (LF), ktery [`Pref::parse`] precte zpet.
     pub fn to_text(&self) -> String {
-        format!("schema = {}\nkontrast = {}\nomezit_pohyb = {}\n", self.scheme.word(), word(self.contrast), word(self.reduce_motion))
+        format!(
+            "schema = {}\nkontrast = {}\nomezit_pohyb = {}\nvetsi_cile = {}\n",
+            self.scheme.word(),
+            word(self.contrast),
+            word(self.reduce_motion),
+            word(self.large_targets)
+        )
     }
 
     /// Jednoradkovy tvar (zprava `appearance` kompozitoru):
-    /// `schema kontrast omezit_pohyb`, napr. `auto ne ne`.
+    /// `schema kontrast omezit_pohyb vetsi_cile`, napr. `auto ne ne ne`.
     pub fn to_words(&self) -> String {
-        format!("{} {} {}", self.scheme.word(), word(self.contrast), word(self.reduce_motion))
+        format!("{} {} {} {}", self.scheme.word(), word(self.contrast), word(self.reduce_motion), word(self.large_targets))
     }
 
     /// Zmena jedne volby (prikaz `vzhled`): `schema svetly|tmavy|auto`,
-    /// `kontrast ano|ne`, `pohyb ano|ne` (omezit pohyb). Chyba = popis pro
-    /// uzivatele.
+    /// `kontrast ano|ne`, `pohyb ano|ne` (omezit pohyb), `cile ano|ne`
+    /// (vetsi cile kliknuti). Chyba = popis pro uzivatele.
     pub fn apply(&mut self, change: &str) -> Result<(), &'static str> {
         let mut it = change.split_whitespace();
         let (Some(k), Some(v), None) = (it.next(), it.next(), it.next()) else {
@@ -146,14 +156,20 @@ impl Pref {
             "schema" => self.scheme = Scheme::from_word(v).ok_or("schema: svetly, tmavy nebo auto")?,
             "kontrast" => self.contrast = yes_no(v).ok_or("kontrast: ano nebo ne")?,
             "pohyb" => self.reduce_motion = yes_no(v).ok_or("pohyb: ano (omezit) nebo ne")?,
+            "cile" => self.large_targets = yes_no(v).ok_or("cile: ano (vetsi) nebo ne")?,
             _ => return Err("nezname nastaveni vzhledu"),
         }
         Ok(())
     }
 
+    /// Opak [`Pref::to_words`]; ctvrte slovo (vetsi cile) smi chybet
+    /// (starsi odesilatel, testy) = `ne`.
     pub fn from_words(s: &str) -> Option<Self> {
         let mut it = s.split_whitespace();
-        let p = Pref { scheme: Scheme::from_word(it.next()?)?, contrast: yes_no(it.next()?)?, reduce_motion: yes_no(it.next()?)? };
+        let mut p = Pref { scheme: Scheme::from_word(it.next()?)?, contrast: yes_no(it.next()?)?, reduce_motion: yes_no(it.next()?)?, large_targets: false };
+        if let Some(w) = it.next() {
+            p.large_targets = yes_no(w)?;
+        }
         it.next().is_none().then_some(p)
     }
 }

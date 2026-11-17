@@ -43,6 +43,10 @@ pub(crate) struct Appearance {
     /// Prechod ceka na dalsi snimek CPU (rezim, delka ms) a bezici prechod.
     pub fade_pending: Option<(Mode, u32)>,
     pub fade: Option<crate::fade::Fade>,
+    /// Vetsi cile kliknuti platne volby (posledni poslane oknum v kontextu).
+    pub large_targets: bool,
+    /// Snimky s mezibarvou prolnuti (0 < t < 1) od startu (stav `fade_mid`).
+    pub fade_mid: u64,
     /// Posledni stisk klavesy (ns) a od kdy ceka odlozena auto zmena.
     pub last_key: u64,
     pub held_since: Option<u64>,
@@ -62,6 +66,8 @@ impl Default for Appearance {
             target: Mode::Light,
             fade_pending: None,
             fade: None,
+            fade_mid: 0,
+            large_targets: false,
             last_key: 0,
             held_since: None,
             next_local: None,
@@ -180,6 +186,11 @@ impl Comp {
     /// Prepocita cilovy rezim; `auto` = zmena dne a noci (smi se odlozit).
     pub(crate) fn appearance_changed(&mut self, now: u64, auto: bool) {
         let (_, p) = self.appearance();
+        // Vetsi cile: novy kontext oknum (nejmensi cil), nezavisle na rezimu.
+        if p.large_targets != self.appearance.large_targets {
+            self.appearance.large_targets = p.large_targets;
+            self.contexts_changed();
+        }
         let mode = p.resolve(self.appearance.day);
         if mode == self.appearance.target {
             self.appearance.held_since = None;

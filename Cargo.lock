@@ -1786,6 +1786,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "gui-settings"
+version = "0.1.0"
+dependencies = [
+ "guiproto",
+ "libos",
+ "settingsproto",
+ "settingsview",
+ "theme",
+ "ui",
+]
+
+[[package]]
 name = "gui-tasks"
 version = "0.1.0"
 dependencies = [
@@ -2095,6 +2107,7 @@ dependencies = [
  "httpc",
  "inputproto",
  "installplan",
+ "keymap",
  "launchproto",
  "libos",
  "manifest",
@@ -2104,6 +2117,7 @@ dependencies = [
  "openwith",
  "powerproto",
  "renderproto",
+ "settingsproto",
  "shlang",
  "spin 0.12.3",
  "ssh",
@@ -3398,6 +3412,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "settingsproto"
+version = "0.1.0"
+dependencies = [
+ "abi",
+ "wire",
+]
+
+[[package]]
+name = "settingsview"
+version = "0.1.0"
+dependencies = [
+ "gfx",
+ "guiproto",
+ "settingsproto",
+ "theme",
+ "ui",
+]
+
+[[package]]
 name = "sha1"
 version = "0.10.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3484,6 +3517,7 @@ dependencies = [
  "libos",
  "openwith",
  "powerproto",
+ "settingsproto",
  "shlang",
  "spin 0.12.3",
  "term",

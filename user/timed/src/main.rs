@@ -141,7 +141,10 @@ fn main(mut startup: Startup) -> i64 {
                 return 1;
             }
         };
-        let reply: Cow<str> = if let Some(rest) = msg.data.strip_prefix(b"set") {
+        // `settings ...` zacina stejne jako `set`: rozlisit podle mezery
+        // (drive `settings` skoncilo jako neplatne `set`, pasmo z instalace
+        // se nikdy nepouzilo).
+        let reply: Cow<str> = if let Some(rest) = msg.data.strip_prefix(b"set").filter(|_| !msg.data.starts_with(b"settings ")) {
             if rest.len() == 13 {
                 let secs = i64::from_le_bytes(rest[0..8].try_into().unwrap());
                 let nanos = u32::from_le_bytes(rest[8..12].try_into().unwrap());
@@ -176,7 +179,7 @@ fn main(mut startup: Startup) -> i64 {
                 Err(_) => "err:neni UTF-8".into(),
             }
         } else if msg.data == b"status" {
-            format!("ok:{}", sync.status(&clock)).into()
+            format!("ok:{} pasmo={}", sync.status(&clock), settings.zone.name).into()
         } else {
             "err:neznama zprava".into()
         };
