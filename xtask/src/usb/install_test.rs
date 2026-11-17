@@ -30,8 +30,9 @@ use crate::arch::Arch;
 use crate::{Options, Result, target_dir};
 
 const GIB: u64 = 1 << 30;
-/// Cilovy disk (instalator chce aspon 1 GiB ESP + 8 GiB dat).
-const TARGET: u64 = 12 * GIB;
+/// Cilovy disk (instalator chce aspon 1 GiB ESP + 8 GiB dat; vedle
+/// "Windows" na 3 GiB musi zbyt aspon 9 GiB volnych). Ridky soubor.
+const TARGET: u64 = 13 * GIB;
 const PASSWORD: &str = "test instalace heslo";
 const MODEL: &str = "QEMU NVMe Ctrl";
 
