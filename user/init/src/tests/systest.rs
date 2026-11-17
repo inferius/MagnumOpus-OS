@@ -17,14 +17,14 @@
 
 use alloc::format;
 use alloc::string::String;
-use alloc::vec::Vec;
 use core::time::Duration;
 
 use libos::abi::bootstrap::kind;
 use libos::initfs::Initfs;
 use libos::spawn::StartHandle;
 use libos::{Channel, Error, Process, Startup, println, time};
-use testctl::{Hook, Reply, Request};
+use libos::Handle;
+use testctl::{FromInit, FromSystest, RunError, ServiceState, VERSION};
 
 use crate::supervisor::SUPERVISOR;
 
@@ -83,48 +83,60 @@ pub fn start(startup: &Startup) {
 /// Konec behu: systest skonci (zavreny kanal).
 pub fn stop() {
     if let Some(s) = RUNNING.lock().take() {
-        let _ = s.ch.write(&Request::Quit.encode(), Vec::new());
+        if let Ok((d, hs)) = (FromInit::<Handle>::Quit {}).encode(VERSION) {
+            let _ = s.ch.write(&d, hs);
+        }
         let _ = s.process.wait_exit(Some(time::deadline_after(Duration::from_secs(5))));
         let _ = s.process.kill();
     }
 }
 
-/// Odpoved na hacek systestu (`testctl::Hook`) a handly k ni.
-fn hook(startup: &Startup, h: Hook, held: &mut bool) -> (Request, Vec<libos::Handle>) {
-    if let Hook::Launch = h {
-        return match crate::launch::client() {
-            Ok(ch) => (Request::HookOk(String::new()), alloc::vec![ch.into_handle()]),
-            Err(e) => (Request::HookErr(String::from(e.name())), Vec::new()),
-        };
-    }
-    let mut sup = SUPERVISOR.lock();
-    let r = match h {
-        Hook::Generation(name) => match sup.generation(&name) {
-            Some(g) => Request::HookOk(format!("{g} {}", if sup.is_running(&name) { "running" } else { "stopped" })),
-            None => Request::HookOk(String::from("none")),
+/// Kontrola druhu a prav prijatych handlu (`HANDLE_INFO`).
+fn check(h: &Handle, kind: u32, rights: u32) -> bool {
+    libos::sys::handle_matches(h.raw(), kind, rights)
+}
+
+fn send(ch: &Channel, m: FromInit<Handle>) -> Result<(), Error> {
+    let (d, hs) = m.encode(VERSION)?;
+    ch.write(&d, hs)
+}
+
+fn err(e: Error) -> FromInit<Handle> {
+    FromInit::ErrorMessage { code: e.code() }
+}
+
+/// Odpoved na hacek systestu (`testctl.idl`); `None` = neni hacek.
+fn hook(startup: &Startup, h: FromSystest, held: &mut bool) -> Option<FromInit<Handle>> {
+    Some(match h {
+        FromSystest::Launch {} => match crate::launch::client() {
+            Ok(ch) => FromInit::LaunchOk { client: ch.into_handle() },
+            Err(e) => err(e),
         },
-        Hook::Kill(name) if KILLABLE.contains(&name.as_str()) => match sup.kill_for_test(&name) {
-            Ok(g) => Request::HookOk(format!("{g}")),
-            Err(e) => Request::HookErr(String::from(e.name())),
-        },
-        Hook::Kill(name) => {
-            println!("init: systest chtel zabit {name} (neni v KILLABLE)");
-            Request::HookErr(String::from("ACCESS_DENIED"))
+        FromSystest::Generation { service } => {
+            let sup = SUPERVISOR.lock();
+            let state = sup.generation(&service).map(|generation| ServiceState { generation, running: sup.is_running(&service) });
+            FromInit::GenerationOk { state }
         }
-        Hook::Hold => {
+        FromSystest::Kill { service } if KILLABLE.contains(&service.as_str()) => match SUPERVISOR.lock().kill_for_test(&service) {
+            Ok(generation) => FromInit::KillOk { generation },
+            Err(e) => err(e),
+        },
+        FromSystest::Kill { service } => {
+            println!("init: systest chtel zabit {service} (neni v KILLABLE)");
+            err(Error::AccessDenied)
+        }
+        FromSystest::Hold {} => {
             *held = true;
-            Request::HookOk(String::new())
+            FromInit::HoldOk {}
         }
-        Hook::Release => {
+        FromSystest::Release {} => {
             *held = false;
             // Hned jeden krok (dotahnout, co se behem `hold` nahromadilo).
-            sup.step(startup, Some(time::deadline_after(Duration::from_millis(2))));
-            Request::HookOk(String::new())
+            SUPERVISOR.lock().step(startup, Some(time::deadline_after(Duration::from_millis(2))));
+            FromInit::ReleaseOk {}
         }
-        // Vyrizeno vyse (odpoved s handlem).
-        Hook::Launch => Request::HookErr(String::from("BAD_STATE")),
-    };
-    (r, Vec::new())
+        FromSystest::Done { .. } | FromSystest::ErrorMessage { .. } => return None,
+    })
 }
 
 /// Pusti sadu v systestu; vraci (proslo, selhalo). Chyba systestu se
@@ -136,7 +148,7 @@ pub fn run(startup: &Startup, suite: &str) -> (u32, u32) {
         println!("[SELHAL] {suite}: systest nebezi");
         return (0, 1);
     };
-    if let Err(e) = s.ch.write(&Request::Run(suite.into()).encode(), Vec::new()) {
+    if let Err(e) = send(&s.ch, FromInit::Run { suite: suite.into() }) {
         println!("[SELHAL] {suite}: systest neprijal sadu: {e}");
         *guard = None;
         return (0, 1);
@@ -145,16 +157,17 @@ pub fn run(startup: &Startup, suite: &str) -> (u32, u32) {
     let mut held = false;
     let failure = loop {
         match s.ch.try_read() {
-            Ok(m) => match Reply::decode(&m.data) {
-                Some(Reply::Done { passed, failed }) => return (passed, failed),
-                Some(Reply::Unknown(_)) => break String::from("systest sadu nema"),
-                Some(Reply::Hook(h)) => {
-                    let (r, hs) = hook(startup, h, &mut held);
-                    if let Err(e) = s.ch.write(&r.encode(), hs) {
+            Ok(m) => match FromSystest::decode(&m.data, m.handles, VERSION, &check) {
+                Ok(FromSystest::Done { passed, failed }) => return (passed, failed),
+                Ok(FromSystest::ErrorMessage { code }) if code == RunError::UnknownSuite.to_raw() => break String::from("systest sadu nema"),
+                Ok(FromSystest::ErrorMessage { code }) => break format!("systest: chyba {code}"),
+                Ok(h) => {
+                    let Some(r) = hook(startup, h, &mut held) else { break String::from("neocekavana zprava systestu") };
+                    if let Err(e) = send(&s.ch, r) {
                         break format!("odpoved na hacek: {e}");
                     }
                 }
-                None => break String::from("neplatna zprava systestu"),
+                Err(e) => break format!("neplatna zprava systestu: {e}"),
             },
             Err(Error::ShouldWait) => {
                 if time::now() > end {

@@ -1,57 +1,63 @@
-//! Hacky do stavu initu pres testovaci kanal (`testctl::Hook`; duvody
-//! v `libs/testctl`). Volaji se z testu behem sady: hlavni smycka systestu
-//! tou dobou kanal necte, odpoved prijde hned po pozadavku.
+//! Hacky do stavu initu pres testovaci kanal (`libs/testctl/testctl.idl`,
+//! duvody v komentarich `.idl`). Volaji se z testu behem sady: hlavni
+//! smycka systestu tou dobou kanal necte, odpoved prijde hned po pozadavku.
 
 use alloc::string::String;
-use alloc::vec::Vec;
 
-use libos::{Startup, time};
-use testctl::{Hook, Reply, Request};
+use libos::{Channel, Handle, Startup, time};
+use testctl::{FromInit, FromSystest, VERSION};
 
-fn call(s: &Startup, h: Hook) -> Result<String, String> {
-    call_h(s, h).map(|(t, _)| t)
-}
-
-fn call_h(s: &Startup, h: Hook) -> Result<(String, Vec<libos::Handle>), String> {
-    s.bootstrap.write(&Reply::Hook(h).encode(), Vec::new()).map_err(|e| alloc::format!("testctl: {e}"))?;
+fn call(s: &Startup, h: FromSystest) -> Result<FromInit<Handle>, String> {
+    let (d, hs) = h.encode::<Handle>(VERSION).map_err(|e| alloc::format!("testctl: {e}"))?;
+    s.bootstrap.write(&d, hs).map_err(|e| alloc::format!("testctl: {e}"))?;
     let m = s
         .bootstrap
         .read(Some(time::deadline_after(core::time::Duration::from_secs(30))))
         .map_err(|e| alloc::format!("testctl: odpoved na hacek: {e}"))?;
-    match Request::decode(&m.data) {
-        Some(Request::HookOk(t)) => Ok((t, m.handles)),
-        Some(Request::HookErr(e)) => Err(alloc::format!("init odmitl hacek: {e}")),
-        _ => Err(String::from("testctl: neocekavana odpoved na hacek")),
+    let check = |h: &Handle, kind: u32, rights: u32| libos::sys::handle_matches(h.raw(), kind, rights);
+    match FromInit::decode(&m.data, m.handles, VERSION, &check) {
+        Ok(FromInit::ErrorMessage { code }) => Err(alloc::format!("init odmitl hacek: {}", libos::Error::from_code(i64::from(code)).map_or(String::from("?"), |e| String::from(e.name())))),
+        Ok(r) => Ok(r),
+        Err(e) => Err(alloc::format!("testctl: neplatna odpoved: {e}")),
     }
 }
 
 /// Generace sluzby v supervisoru initu a jestli bezi (`None` = neni
 /// v registru).
 pub fn generation(s: &Startup, service: &str) -> Result<Option<(u64, bool)>, String> {
-    let t = call(s, Hook::Generation(service.into()))?;
-    if t == "none" {
-        return Ok(None);
+    match call(s, FromSystest::Generation { service: service.into() })? {
+        FromInit::GenerationOk { state } => Ok(state.map(|st| (st.generation, st.running))),
+        _ => Err(String::from("testctl: neocekavana odpoved")),
     }
-    let (g, state) = t.split_once(' ').ok_or("testctl: generace")?;
-    Ok(Some((g.parse().map_err(|_| "testctl: generace")?, state == "running")))
 }
 
 /// Zamerny pad sluzby (jen sluzby povolene initem); vrati generaci pred.
 pub fn kill(s: &Startup, service: &str) -> Result<u64, String> {
-    call(s, Hook::Kill(service.into()))?.parse().map_err(|_| String::from("testctl: generace po kill"))
+    match call(s, FromSystest::Kill { service: service.into() })? {
+        FromInit::KillOk { generation } => Ok(generation),
+        _ => Err(String::from("testctl: neocekavana odpoved")),
+    }
 }
 
 /// Init prestane ridit supervisor (do [`release`]).
 pub fn hold(s: &Startup) -> Result<(), String> {
-    call(s, Hook::Hold).map(|_| ())
+    match call(s, FromSystest::Hold {})? {
+        FromInit::HoldOk {} => Ok(()),
+        _ => Err(String::from("testctl: neocekavana odpoved")),
+    }
 }
 
 pub fn release(s: &Startup) -> Result<(), String> {
-    call(s, Hook::Release).map(|_| ())
+    match call(s, FromSystest::Release {})? {
+        FromInit::ReleaseOk {} => Ok(()),
+        _ => Err(String::from("testctl: neocekavana odpoved")),
+    }
 }
 
 /// Novy klientsky kanal launchd (kazdy program testu vlastni).
-pub fn launch(s: &Startup) -> Result<libos::Channel, String> {
-    let (_, mut hs) = call_h(s, Hook::Launch)?;
-    hs.pop().map(libos::Channel::from_handle).ok_or_else(|| String::from("testctl: launch bez kanalu"))
+pub fn launch(s: &Startup) -> Result<Channel, String> {
+    match call(s, FromSystest::Launch {})? {
+        FromInit::LaunchOk { client } => Ok(Channel::from_handle(client)),
+        _ => Err(String::from("testctl: neocekavana odpoved")),
+    }
 }

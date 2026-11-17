@@ -23,10 +23,10 @@ extern crate alloc;
 mod ctl;
 mod suites;
 
-use alloc::vec::Vec;
 
 use libos::{Error, Startup, println};
-use testctl::{Reply, Request};
+use libos::Handle;
+use testctl::{FromInit, FromSystest, RunError, VERSION};
 
 libos::entry!(main);
 
@@ -42,19 +42,24 @@ fn main(mut startup: Startup) -> i64 {
                 return 1;
             }
         };
-        let reply = match Request::decode(&msg.data) {
-            Some(Request::Run(suite)) => match suites::run(&startup, &suite) {
-                Some((passed, failed)) => Reply::Done { passed, failed },
-                None => Reply::Unknown(suite),
+        let check = |h: &Handle, kind: u32, rights: u32| libos::sys::handle_matches(h.raw(), kind, rights);
+        let reply = match FromInit::decode(&msg.data, msg.handles, VERSION, &check) {
+            Ok(FromInit::Run { suite }) => match suites::run(&startup, &suite) {
+                Some((passed, failed)) => FromSystest::Done { passed, failed },
+                None => FromSystest::ErrorMessage { code: RunError::UnknownSuite.to_raw() },
             },
-            Some(Request::Quit) => return 0,
+            Ok(FromInit::Quit {}) => return 0,
             // Odpoved na hacek mimo sadu (init ji posila jen behem sady).
-            Some(Request::HookOk(_) | Request::HookErr(_)) | None => {
-                println!("systest: neznamy prikaz testctl");
+            Ok(_) | Err(_) => {
+                println!("systest: neocekavana zprava testctl");
                 return 1;
             }
         };
-        if let Err(e) = startup.bootstrap.write(&reply.encode(), Vec::new()) {
+        let Ok((data, hs)) = reply.encode::<Handle>(VERSION) else {
+            println!("systest: odpoved testctl nejde zakodovat");
+            return 1;
+        };
+        if let Err(e) = startup.bootstrap.write(&data, hs) {
             println!("systest: odpoved testctl: {e}");
             return 1;
         }

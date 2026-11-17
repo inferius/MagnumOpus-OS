@@ -4,7 +4,7 @@ Testy userspace mimo init (Pevný základ bod 2, varianta A). Jen testovací ini
 
 ## Klíčové soubory
 
-- `src/main.rs` - smyčka testovacího kanálu (`libs/testctl`, bootstrap kanál): `run <sada>` -> spustí sadu, `done`/`unknown`.
+- `src/main.rs` - smyčka testovacího kanálu (`libs/testctl/testctl.idl`, generované zprávy `FromInit`/`FromSystest`, bootstrap kanál): `Run` -> spustí sadu, `Done` nebo `ErrorMessage` (`RunError::UnknownSuite`).
 - `src/suites/mod.rs` - `SUITES` systestu (jména stejná jako v `SUITES` initu, kde mají `Where::Systest`), běh sady s výpisem `[ok]`/`[SELHAL]`/`[pomaly]`, makra `check!`/`check_eq!`.
 - `src/suites/*.rs` - sady přestěhované z `user/init/src/tests/` (celé, beze změny testů).
 

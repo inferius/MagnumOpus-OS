@@ -3939,6 +3939,10 @@ dependencies = [
 [[package]]
 name = "testctl"
 version = "0.1.0"
+dependencies = [
+ "abi",
+ "wire",
+]
 
 [[package]]
 name = "testkit"

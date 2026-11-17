@@ -451,6 +451,16 @@ pub fn handle_info(handle: u32) -> Result<(abi::ObjectType, abi::Rights)> {
     Ok((kind, abi::Rights((v >> 32) as u32)))
 }
 
+/// Kontrola handlu pro generovany kod protokolu (IDL, `decode(..., check)`):
+/// druh objektu `kind` (`abi::ObjectType` jako cislo, 0 = libovolny)
+/// a aspon prava `rights` podle `HANDLE_INFO`.
+pub fn handle_matches(handle: u32, kind: u32, rights: u32) -> bool {
+    match handle_info(handle) {
+        Ok((k, r)) => (kind == 0 || k as u32 == kind) && r.contains(abi::Rights(rights)),
+        Err(_) => false,
+    }
+}
+
 /// `THREAD_SELF`: handle volajiciho vlakna s pravy `rights` (0 = vychozi).
 pub fn thread_self(rights: u32) -> Result<u32> {
     call(nr::THREAD_SELF, [u64::from(rights), 0, 0, 0, 0, 0]).map(|v| v as u32)

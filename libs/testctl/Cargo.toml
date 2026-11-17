@@ -6,3 +6,5 @@ license.workspace = true
 publish = false
 
 [dependencies]
+abi = { workspace = true }
+wire = { path = "../wire" }
