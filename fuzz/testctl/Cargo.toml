@@ -1,5 +1,5 @@
 # Vygenerovano (`cargo xtask idl`): fuzz cil dekoderu protokolu testctl.
-# Spusteni ve WSL: cargo fuzz run decode (v teto slozce).
+# Spusteni ve WSL z korene repozitare: cargo fuzz run --fuzz-dir fuzz/testctl decode
 [package]
 name = "testctl-fuzz"
 version = "0.0.0"
