@@ -34,6 +34,8 @@ mod codec;
 pub mod dns;
 pub mod msg;
 pub mod fw;
+pub mod idl;
+pub mod idl_conv;
 pub mod link;
 pub mod ntp;
 #[cfg(feature = "nts")]
@@ -46,7 +48,11 @@ mod client;
 pub mod io;
 
 #[cfg(test)]
+mod idl_tests;
+#[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_idl;
 #[cfg(test)]
 mod tests_msg;
 #[cfg(all(test, feature = "nts"))]

@@ -27,7 +27,10 @@ use core::net::{IpAddr, SocketAddr};
 use abi::{Error, Result};
 
 use crate::codec::{ReadAddr, Reader, WriteAddr, Writer};
-use crate::policy::{MAX_RULES, Rule};
+use crate::policy::Rule;
+
+/// Nejvic pravidel uzivatele v konfiguraci firewallu (fwd -> netd).
+pub const MAX_USER_RULES: usize = 4096;
 
 /// Kody zprav firewallu.
 pub mod op {
@@ -203,7 +206,7 @@ impl FwConfig {
             dns_block.push(r.str()?);
         }
         let n = r.u32()? as usize;
-        if n > MAX_RULES * 16 {
+        if n > MAX_USER_RULES {
             return Err(Error::InvalidArgs);
         }
         let mut user_rules = Vec::with_capacity(n);

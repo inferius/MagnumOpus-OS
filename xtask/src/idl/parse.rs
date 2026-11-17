@@ -23,8 +23,10 @@ pub enum Ty {
     Str(u64),
     /// Delka `u32` + bajty, nebo zbytek zpravy (`rest`).
     Bytes(Option<u64>),
-    /// Prvek, limit, sirka poctu (2 nebo 4 bajty).
+    /// Prvek, limit, sirka poctu (1, 2 nebo 4 bajty).
     List(Box<Ty>, u64, u8),
+    /// Pevny pocet bajtu bez delky (`array<u8, N>`: MAC, oktety adresy).
+    Array(u64),
     Opt(Box<Ty>),
     Named(String),
     /// Druh, prava, presny pocet.
@@ -257,13 +259,27 @@ impl P<'_> {
                     self.sym(",")?;
                     self.kw("count")?;
                     w = match self.ident()?.as_str() {
+                        "u8" => 1,
                         "u16" => 2,
                         "u32" => 4,
-                        o => return self.err(format!("sirka poctu jen u16 nebo u32, je {o}")),
+                        o => return self.err(format!("sirka poctu jen u8, u16 nebo u32, je {o}")),
                     };
                 }
                 self.sym(")")?;
                 Ty::List(Box::new(e), n, w)
+            }
+            "array" => {
+                self.sym("<")?;
+                if self.ident()? != "u8" {
+                    return self.err("array jen s prvkem u8 (array<u8, N>)");
+                }
+                self.sym(",")?;
+                let n = self.num()?;
+                self.sym(">")?;
+                if !(1..=4096).contains(&n) {
+                    return self.err("array<u8, N>: N 1..=4096");
+                }
+                Ty::Array(n as u64)
             }
             "opt" => {
                 self.sym("<")?;

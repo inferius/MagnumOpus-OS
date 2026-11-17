@@ -8,10 +8,10 @@ use super::gen_rust::{Msg, camel, side_msgs};
 use super::parse::{Field, Protocol, Ty, TypeDef};
 
 /// Vzorova hodnota: bajty na drate, vyraz v Rustu, pocet handlu.
-struct Sample {
-    bytes: Vec<u8>,
-    expr: String,
-    handles: usize,
+pub(super) struct Sample {
+    pub bytes: Vec<u8>,
+    pub expr: String,
+    pub handles: usize,
 }
 
 fn sample(p: &Protocol, ty: &Ty, seed: &mut u64) -> Sample {
@@ -44,7 +44,11 @@ fn sample(p: &Protocol, ty: &Ty, seed: &mut u64) -> Sample {
         }
         Ty::List(e, max, w) => {
             let n = (*max as usize).min(2);
-            let mut b = if *w == 2 { (n as u16).to_le_bytes().to_vec() } else { (n as u32).to_le_bytes().to_vec() };
+            let mut b = match w {
+                1 => vec![n as u8],
+                2 => (n as u16).to_le_bytes().to_vec(),
+                _ => (n as u32).to_le_bytes().to_vec(),
+            };
             let (mut ex, mut h) = (Vec::new(), 0);
             for _ in 0..n {
                 let x = sample(p, e, seed);
@@ -53,6 +57,10 @@ fn sample(p: &Protocol, ty: &Ty, seed: &mut u64) -> Sample {
                 h += x.handles;
             }
             Sample { bytes: b, expr: format!("vec![{}]", ex.join(", ")), handles: h }
+        }
+        Ty::Array(n) => {
+            let data: Vec<u8> = (0..*n).map(|i| (s as u8).wrapping_mul(3).wrapping_add(i as u8)).collect();
+            num(data.clone(), format!("{data:?}"))
         }
         Ty::Opt(e) => {
             let x = sample(p, e, seed);
@@ -97,7 +105,7 @@ fn repr_bytes(repr: &str, v: i64) -> Vec<u8> {
 
 /// Pole za sebou (vyraz `jmeno: hodnota, ...`); pole se `since` jsou ve
 /// vektoru (vektory jsou pro aktualni verzi).
-fn fields_sample(p: &Protocol, fields: &[Field], seed: &mut u64) -> Sample {
+pub(super) fn fields_sample(p: &Protocol, fields: &[Field], seed: &mut u64) -> Sample {
     let (mut b, mut ex, mut h) = (Vec::new(), Vec::new(), 0);
     for f in fields {
         let x = sample(p, &f.ty, seed);
@@ -188,10 +196,14 @@ pub fn docs(p: &Protocol, src: &str) -> String {
         writeln!(o, "{}\n", p.doc).unwrap();
     }
     writeln!(o, "Verze {} (nejstarší přijatá {}), rámování `{}`, neznámá operace: {}.\n", p.version, p.min_version, framing_name(p), if p.unknown_reply { "odpověď `NOT_SUPPORTED`" } else { "zavření kanálu" }).unwrap();
-    writeln!(o, "| Zpráva | Číslo | Posílá | Pole | Popis |\n|---|---|---|---|---|").unwrap();
-    for side in &p.sides {
-        for m in side_msgs(p, side) {
-            writeln!(o, "| `{}` | {} | {} | {} | {} |", m.name, m.op, side, fields_md(&m.fields), m.doc).unwrap();
+    if p.framing == super::parse::Framing::V1 {
+        super::gen_v1_extra::docs_table(p, &mut o);
+    } else {
+        writeln!(o, "| Zpráva | Číslo | Posílá | Pole | Popis |\n|---|---|---|---|---|").unwrap();
+        for side in &p.sides {
+            for m in side_msgs(p, side) {
+                writeln!(o, "| `{}` | {} | {} | {} | {} |", m.name, m.op, side, fields_md(&m.fields), m.doc).unwrap();
+            }
         }
     }
     for t in &p.types {
@@ -223,7 +235,7 @@ fn framing_name(p: &Protocol) -> &'static str {
     }
 }
 
-fn fields_md(f: &[Field]) -> String {
+pub(super) fn fields_md(f: &[Field]) -> String {
     if f.is_empty() {
         return String::from("-");
     }
@@ -246,6 +258,7 @@ fn ty_md(t: &Ty) -> String {
         Ty::Bytes(Some(m)) => format!("bytes(max {m})"),
         Ty::Bytes(None) => "bytes(rest)".into(),
         Ty::List(e, m, _) => format!("list<{}>(max {m})", ty_md(e)),
+        Ty::Array(n) => format!("array<u8, {n}>"),
         Ty::Opt(e) => format!("opt<{}>", ty_md(e)),
         Ty::Named(n) => n.clone(),
         Ty::Handle(k, r, n) => format!("handle<{k}{}>{}", if r.is_empty() { String::new() } else { format!(", {}", r.join("\\|")) }, if *n == 1 { String::new() } else { format!("({n})") }),

@@ -16,6 +16,8 @@
 mod check;
 mod gen_extra;
 mod gen_rust;
+mod gen_v1;
+mod gen_v1_extra;
 mod lex;
 mod parse;
 
@@ -61,12 +63,13 @@ fn outputs(root: &Path, idl: &Path, p: &parse::Protocol) -> std::result::Result<
     let src_name = format!("libs/{crate_name}/{}", idl.file_name().unwrap_or_default().to_string_lossy());
     let mut out: Vec<Out> = Vec::new();
     out.push((dir.join("src/idl.rs"), gen_rust::generate(p, &src_name).into_bytes()));
-    let (vecs, tests) = gen_extra::vectors_and_tests(p);
+    let (vecs, tests) = if p.framing == parse::Framing::V1 { gen_v1_extra::vectors_and_tests(p) } else { gen_extra::vectors_and_tests(p) };
     out.push((dir.join("src/idl_tests.rs"), tests.into_bytes()));
     for (f, b) in vecs {
         out.push((dir.join("vectors").join(f), b));
     }
     let (cargo, fz) = gen_extra::fuzz(p, &crate_name);
+    let fz = if p.framing == parse::Framing::V1 { gen_v1_extra::fuzz_target(p, &crate_name) } else { fz };
     out.push((root.join("fuzz").join(&p.name).join("Cargo.toml"), cargo.into_bytes()));
     out.push((root.join("fuzz").join(&p.name).join("fuzz_targets/decode.rs"), fz.into_bytes()));
     // Oddil ve vlastnicke strance.

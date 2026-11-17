@@ -1,8 +1,9 @@
 # IDL: jazyk popisu protokolů
 
 **[implementováno]** generátor pro `framing legacy tagged`
-**[ověřeno v QEMU]** (testctl, x86_64 i aarch64); ostatní rámování
-**[navrženo]**. Jeden zdroj pravdy pro protokoly mezi procesy: soubor
+**[ověřeno v QEMU]** (testctl, x86_64 i aarch64) a `framing v1`
+**[ověřeno v QEMU]** (netproto, x86_64 i aarch64); `legacy status`
+a `legacy signed` **[navrženo]**. Jeden zdroj pravdy pro protokoly mezi procesy: soubor
 `.idl` popíše metody, zprávy, typy, limity, handly a pravidla evoluce;
 generátor v xtasku z něj udělá kód v Rustu, stránku dokumentace, testy
 round-trip, zlaté vektory a fuzz cíl. Dnes je 21 crate `*proto` (asi
@@ -80,7 +81,8 @@ protocol testctl {
 | `str(max N)` | `u16` délka + UTF-8 (jako dnešní `wire::str`) | **limit povinný**, N v bajtech, nejvýš 65 535; neplatné UTF-8 = chyba |
 | `bytes(max N)` | `u32` délka + bajty | limit povinný |
 | `bytes(rest)` | zbytek zprávy (bez délky) | jen poslední pole; dnešní `wire::bytes` na konci zprávy |
-| `list<T>(max N)` | `u32` počet + prvky; `list<T>(max N, count u16)` = `u16` počet | limit povinný; alokace až po kontrole počtu proti limitu a zbytku zprávy |
+| `list<T>(max N)` | `u32` počet + prvky; `list<T>(max N, count u16)` / `count u8` = užší počet | limit povinný (u užšího počtu se do něj musí vejít); alokace až po kontrole počtu proti limitu a zbytku zprávy |
+| `array<u8, N>` | přesně N bajtů bez délky | MAC, oktety adresy IP; N 1 až 4096, v Rustu `[u8; N]` |
 | `opt<T>` | `u8` 0/1 + hodnota | |
 | `struct S { ... }` | pole za sebou | `strict` / `flexible` (viz Evoluce) |
 | `enum E : u8 { a = 1; b = 2; }` | celé číslo | `strict` / `flexible` |
@@ -212,8 +214,10 @@ call connect @6 from client (h: handle<channel, read|write|transfer>(1))
   legacy nepopíše - převedou se až s přechodem na `v1`. Převod
   existujícího protokolu do `.idl` nemění bajty (ověří zlaté vektory
   proti dnešnímu kódu).
-- **`framing v1`** **[navrženo]**: dnešní hlavička `netproto` bajt po
-  bajtu (první protokol v1 se tak převede bajtově shodně):
+- **`framing v1`** **[ověřeno v QEMU]** (netproto): dnešní hlavička
+  `netproto` bajt po bajtu (první protokol v1 se tak převedl bajtově
+  shodně, test `libs/netproto/src/tests_idl.rs` porovná generovaný kód
+  s ručním kódováním):
   - požadavek: `u32` číslo operace, `u32` číslo požadavku (id, nenulové),
     `u64` termín, pak pole;
   - odpověď: `u32` id, `i32` stav (0 nebo kód chyby), pak pole (jen při
@@ -235,6 +239,26 @@ call connect @6 from client (h: handle<channel, read|write|transfer>(1))
   automaticky; neznámá (`NOT_SUPPORTED`) = verze 1. Protokoly si tak
   nevymýšlejí vlastní `HELLO`; protokol může verzi navíc vracet i ve své
   operaci (netproto `INFO`), zdroj pravdy je `version` v `.idl`.
+- **Pravidla v1** (kontrola generátoru): právě dvě strany; požadavky
+  (`call`, `oneway`) posílá jen jedna (klient), události jen druhá
+  (server); `error_message` ani číslo odpovědi (`-> jmeno @N`) v1 nemá
+  (chyba je stav v hlavičce); jména `version`/`cancel` a čísla od
+  `0xFFFF_FFF0` jsou vyhrazená; vnořená `flexible` struktura nebo unie
+  (nesla by délku) zatím není. Pole `since N` na konci zprávy: chybí-li
+  (starší odesílatel), platí výchozí hodnota.
+- **Generovaný kód v1** (`<proto>::idl`):
+  - `FromKlient` - výčet požadavků klienta + `Version {}` a `Cancel {}`;
+    `encode(id, termín, ver)` (id 0 = `INVALID_ARGS`), `decode` vrátí
+    `(Header, požadavek)`; neznámá operace = `NOT_SUPPORTED` a její id dá
+    `request_header` (server odpoví `encode_abi_error`);
+  - `<Metoda>Reply` - odpověď každého `call`: `encode(id, ver)`,
+    `decode` vrátí odpověď, nebo chybu ze stavu (`abi::Error`, u vlastní
+    chyby metody `Failure<E>`);
+  - `FromServer` - události (`encode`, `decode` hlídá id 0);
+    `reply_id` odliší událost (0) od odpovědi;
+  - `Ids` - čísla požadavků: nikdy 0, nikdy číslo, které je ještě
+    rozpracované (`take(|id| rozpracované)`); `VersionReply`
+    (`CURRENT`, `decode`: `NOT_SUPPORTED` = verze 1).
 - **Rozšíření hlavičky** (id rodiče pro trasování, příznaky, kontext) je
   **nová verze rámování** (`framing v2`), ne další operace ani druhá
   zpráva se stejným id. Až budou všichni klienti na generovaném kódu, je
@@ -384,7 +408,9 @@ překladu, ne za běhu).
 3. testctl v `.idl`, init a systest na generovaném kódu, QEMU obě
    architektury.
 4. Druhý protokol: `settingsproto` (nový, píše se rovnou v `.idl`), pak
-   netproto v2 s `framing v1`.
+   netproto v2 s `framing v1` **[ověřeno v QEMU]**: klient (`Net`, `Mux`)
+   a compd na generovaném kódu; netd zatím kóduje ručně (stejný drát,
+   hlídá `tests_idl.rs`) a z generovaného kódu odpovídá jen na `VERSION`.
 
 **Závislost:** ověření druhu a práv handlů potřebuje nový syscall
 `HANDLE_INFO` (číslo přidělí koordinátor, obě architektury). Bez něj
@@ -394,11 +420,15 @@ generátor ověřuje jen počet handlů.
 
 - `xtask/src/idl/` - `lex.rs`, `parse.rs` (bez závislostí, chyby
   s řádkem a sloupcem), `check.rs` (pravidla a největší zpráva),
-  `gen_rust.rs` (kód `legacy tagged`), `gen_extra.rs` (oddíl docs,
-  zlaté vektory a testy, fuzz cíl), `tests.rs` **[implementováno]**
+  `gen_rust.rs` (typy a kód `legacy tagged`), `gen_v1.rs` (kód
+  `framing v1`), `gen_extra.rs` a `gen_v1_extra.rs` (oddíl docs, zlaté
+  vektory a testy, fuzz cíl), `tests.rs` **[implementováno]**
 - `libs/testctl/testctl.idl` - první protokol; `src/idl.rs`,
   `src/idl_tests.rs`, `vectors/`, `fuzz/testctl/` vygenerované
   **[ověřeno v QEMU]**
-- Generování `legacy status`, `legacy signed`, `v1`, atribut `sized`
+- `libs/netproto/netproto.idl` - první protokol v1 (relace a sockety
+  netd); převody na veřejné typy `src/idl_conv.rs`, shoda s ručním
+  kódováním `src/tests_idl.rs` **[ověřeno v QEMU]**
+- Generování `legacy status`, `legacy signed`, atribut `sized`
   **[navrženo]**: jazyk je zná, generátor je zatím odmítne s hláškou
   (přijdou s prvním protokolem, který je potřebuje).

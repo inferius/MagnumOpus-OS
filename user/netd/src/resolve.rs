@@ -426,6 +426,7 @@ pub fn progress_forward(stack: &mut Stack, auth: &AuthRef, f: Forward, now: u64)
             let name = netproto::policy::normalize_name(&f.name);
             auth.borrow_mut().learn(&name, &addrs, ttl, now);
             let mut w = Writer::new();
+            let addrs = netproto::idl_conv::clip_addrs(&addrs);
             w.u16(addrs.len() as u16);
             for a in &addrs {
                 w.ip(*a);
@@ -515,8 +516,9 @@ fn finish(auth: &AuthRef, res: &Resolve, now: u64) -> Result<Writer> {
         auth.borrow_mut().learn(&res.name, &res.addrs, ttl, now);
     }
     let mut w = Writer::new();
-    w.u16(res.addrs.len() as u16);
-    for a in &res.addrs {
+    let addrs = netproto::idl_conv::clip_addrs(&res.addrs);
+    w.u16(addrs.len() as u16);
+    for a in &addrs {
         w.ip(*a);
     }
     w.u32(ttl);

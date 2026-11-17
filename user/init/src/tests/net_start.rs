@@ -41,6 +41,9 @@ fn start_echo(s: &Startup) -> TestResult {
     let net = net()?;
     configured(net)?;
     check!(net.info().map_err(|e| fail("INFO", e))?.version >= 2, "INFO: verze netd >= 2");
+    // Vyhrazena operace VERSION (framing v1) rika totez.
+    let v = net.protocol_version().map_err(|e| fail("VERSION", e))?;
+    check_eq!((v.version, v.min_version), (netproto::VERSION, netproto::idl::MIN_VERSION), "VERSION");
     let start = time::now();
     let b = net.tcp_connect_start(host(p.echo), Buffers::DEFAULT).map_err(|e| fail("TCP_CONNECT_START", e))?;
     // Odpoved prisla hned (navazovani bezi na pozadi).

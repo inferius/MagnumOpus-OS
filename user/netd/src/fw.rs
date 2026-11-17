@@ -356,11 +356,12 @@ impl Firewall {
             seq: self.next_seq,
             time: crate::stack::now_ns(),
             kind,
-            app: String::from(app),
+            app: netproto::idl_conv::clip(app, netproto::idl::MAX_APP_ID),
             proto,
             remote,
             local_port,
-            detail: String::from(detail),
+            // Limit protokolu: zaznamy davky se vejdou do zpravy.
+            detail: netproto::idl_conv::clip(detail, netproto::idl::MAX_DETAIL),
         });
         self.next_seq += 1;
     }
@@ -411,8 +412,10 @@ impl Firewall {
     }
 
     pub fn stats(&self, w: &mut Writer) {
-        w.str(&self.profile).u16(self.stats.len().min(u16::MAX as usize) as u16);
-        for s in self.stats.values().take(u16::MAX as usize) {
+        // Limity protokolu (`netproto.idl`): odpoved se vejde do zpravy.
+        let n = self.stats.len().min(netproto::idl::MAX_STATS);
+        w.str(&netproto::idl_conv::clip(&self.profile, netproto::idl::MAX_PROFILE)).u16(n as u16);
+        for s in self.stats.values().take(n) {
             s.put(w);
         }
     }

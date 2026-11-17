@@ -69,6 +69,68 @@ fn lexer_reports_column() {
     assert_eq!(e, vec![String::from("t.idl:2:11: neocekavany znak '$'")]);
 }
 
+const V1: &str = "protocol t {
+  version 1;
+  min_version 1;
+  framing v1;
+  side c;
+  side s;
+";
+
+fn v1(body: &str) -> Vec<String> {
+    errs(&format!("{V1}{body}
+}}
+"))
+}
+
+#[test]
+fn v1_valid_with_events_arrays_and_short_counts() {
+    let e = v1("  struct A strict { mac: array<u8, 6>; ips: list<u32>(max 255, count u8); }
+  call get @1 from c (a: A) -> (h: handle<event, wait>);
+  oneway hint @2 from c ();
+  event changed @3 from s (n: u32);");
+    assert!(e.is_empty(), "{e:?}");
+}
+
+#[test]
+fn v1_one_requesting_side_and_reserved_ops() {
+    let e = v1("  call a @1 from c () -> ();
+  call b @2 from s () -> ();
+  event e @3 from c ();
+  call version @4 from c () -> ();
+  oneway x @4294967295 from c ();");
+    assert!(has(&e, "pozadavky jen jedna strana"), "{e:?}");
+    assert!(has(&e, "udalost posila server"), "{e:?}");
+    assert!(has(&e, "jmeno vyhrazene operace"), "{e:?}");
+    assert!(has(&e, "vyhrazena (CANCEL, VERSION)"), "{e:?}");
+}
+
+#[test]
+fn v1_rejects_error_message_named_reply_and_nested_flexible() {
+    let e = v1("  error_message @9 (code: i32);
+  struct F flexible { x: u32; }
+  call a @1 from c (f: F) -> a_ok @101 ();");
+    assert!(has(&e, "error_message nema"), "{e:?}");
+    assert!(has(&e, "cislo odpovedi jen v legacy tagged"), "{e:?}");
+    assert!(has(&e, "v1: vnorena flexible"), "{e:?}");
+}
+
+#[test]
+fn short_count_over_limit_and_bad_array() {
+    let e = v1("  call a @1 from c (x: list<u8>(max 300, count u8)) -> ();");
+    assert!(has(&e, "nevejde do sirky poctu"), "{e:?}");
+    let e = v1("  call a @1 from c (x: array<u16, 4>) -> ();");
+    assert!(has(&e, "array jen s prvkem u8"), "{e:?}");
+}
+
+#[test]
+fn netproto_idl_is_valid() {
+    let root = crate::workspace_root();
+    let p = root.join("libs/netproto/netproto.idl");
+    let src = std::fs::read_to_string(&p).unwrap();
+    assert!(compile(&p, &src).is_ok(), "{:?}", compile(&p, &src).err());
+}
+
 #[test]
 fn testctl_idl_is_valid() {
     let root = crate::workspace_root();
