@@ -144,7 +144,7 @@ fn get(p: &Protocol, ty: &Ty) -> String {
         Ty::U32 => "r.u32()?".into(),
         Ty::U64 => "r.u64()?".into(),
         Ty::I32 => "r.i32()?".into(),
-        Ty::I64 => "(r.u64()? as i64)".into(),
+        Ty::I64 => "r.u64()? as i64".into(),
         Ty::Bool => "get_bool(r)?".into(),
         Ty::Str(max) => format!("get_str(r, {max})?"),
         Ty::Bytes(Some(max)) => format!("get_bytes(r, {max})?"),
@@ -246,11 +246,15 @@ pub fn side_msgs(p: &Protocol, side: &str) -> Vec<Msg> {
         if m.from != side && m.kind == Kind::Call
             && let Some((Some((rn, rop)), f)) = &m.resp
         {
-            v.push(Msg { name: rn.clone(), op: *rop, fields: f.clone(), doc: format!("Odpoved na `{}`.", m.name) });
+            v.push(Msg { name: rn.clone(), op: *rop, fields: f.clone(), doc: format!("Odpov\u{11b}\u{10f} na `{}`.", m.name) });
         }
     }
-    if let Some((op, f)) = &p.error_message {
-        v.push(Msg { name: String::from("error_message"), op: *op, fields: f.clone(), doc: String::from("Chybova odpoved (kod `abi::Error` nebo vlastni chyby protokolu).") });
+    // Chybovou zpravu posila jen strana, ktera na neco odpovida.
+    let answers = p.methods.iter().any(|m| m.from != side && m.kind == Kind::Call);
+    if let Some((op, f)) = &p.error_message
+        && answers
+    {
+        v.push(Msg { name: String::from("error_message"), op: *op, fields: f.clone(), doc: String::from("Chybov\u{e1} odpov\u{11b}\u{10f} (k\u{f3}d `abi::Error` nebo vlastn\u{ed} chyby protokolu).") });
     }
     v
 }
@@ -264,7 +268,13 @@ pub fn generate(p: &Protocol, src_name: &str) -> String {
     writeln!(o, "use alloc::string::String;\nuse alloc::vec::Vec;\n\nuse abi::{{Error, Result}};\nuse wire::{{Reader, Writer}};\n").unwrap();
     writeln!(o, "/// Verze protokolu.\npub const VERSION: u32 = {};\n/// Nejstarsi verze, kterou strana prijme.\npub const MIN_VERSION: u32 = {};", p.version, p.min_version).unwrap();
     for (n, v) in &p.consts {
-        writeln!(o, "pub const {n}: i64 = {v};").unwrap();
+        // Limity a jine nezaporne konstanty jako usize (pouziti s delkami),
+        // zaporne jako i64.
+        if *v >= 0 {
+            writeln!(o, "pub const {n}: usize = {v};").unwrap();
+        } else {
+            writeln!(o, "pub const {n}: i64 = {v};").unwrap();
+        }
     }
     writeln!(o, "\n/// Cisla operaci.\npub mod op {{").unwrap();
     let mut seen = Vec::new();
@@ -279,6 +289,9 @@ pub fn generate(p: &Protocol, src_name: &str) -> String {
     writeln!(o, "}}\n").unwrap();
     // Pomocne funkce dekodovani.
     o.push_str(HELPERS);
+    if p.error_message.is_some() {
+        o.push_str(FAILURE);
+    }
     for t in &p.types {
         gen_type(p, &mut o, t);
     }
@@ -287,6 +300,28 @@ pub fn generate(p: &Protocol, src_name: &str) -> String {
     }
     o
 }
+
+const FAILURE: &str = r#"/// Chyba volani: vlastni chyba protokolu (`E`, kody -1000..-1999), nebo
+/// systemova (`abi::Error`). Parovani odpovedi ve `legacy tagged` dela
+/// volajici (odpovedi v poradi pozadavku).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Failure<E> {
+    Proto(E),
+    Sys(Error),
+}
+
+impl<E> Failure<E> {
+    /// Z kodu chyboveho hlaseni (`error_message`): `proto` prevede vlastni
+    /// kod (`None` = neni z protokolu), jinak systemova chyba.
+    pub fn from_code(code: i32, proto: impl Fn(i32) -> Option<E>) -> Self {
+        match proto(code) {
+            Some(e) => Failure::Proto(e),
+            None => Failure::Sys(Error::from_code(i64::from(code)).unwrap_or(Error::IoError)),
+        }
+    }
+}
+
+"#;
 
 const HELPERS: &str = r#"/// Zbyva bajtu ve zprave (kontrola poctu pred alokaci).
 fn r_left(r: &Reader) -> usize {
@@ -366,7 +401,7 @@ fn gen_type(p: &Protocol, o: &mut String, t: &TypeDef) {
             let g = has_handles(p, &Ty::Named(name.clone()));
             let (tp, n) = (if g { "<H>" } else { "" }, camel(name));
             doc(o, d, "");
-            writeln!(o, "#[derive(Clone, Debug, PartialEq)]\npub struct {n}{tp} {{").unwrap();
+            writeln!(o, "#[derive(Clone, Debug, PartialEq, Eq)]\npub struct {n}{tp} {{").unwrap();
             for f in fields {
                 doc(o, &f.doc, "    ");
                 writeln!(o, "    pub {}: {},", f.name, rty_g(p, &f.ty)).unwrap();
@@ -385,7 +420,7 @@ fn gen_type(p: &Protocol, o: &mut String, t: &TypeDef) {
             let g = has_handles(p, &Ty::Named(name.clone()));
             let (tp, n) = (if g { "<H>" } else { "" }, camel(name));
             doc(o, d, "");
-            writeln!(o, "#[derive(Clone, Debug, PartialEq)]\npub enum {n}{tp} {{").unwrap();
+            writeln!(o, "#[derive(Clone, Debug, PartialEq, Eq)]\npub enum {n}{tp} {{").unwrap();
             for v in variants {
                 doc(o, &v.doc, "    ");
                 let fs: Vec<String> = v.fields.iter().map(|f| format!("{}: {}", f.name, rty_g(p, &f.ty))).collect();
@@ -417,7 +452,7 @@ fn gen_side(p: &Protocol, o: &mut String, side: &str) {
     let tp = if g { "<H>" } else { "" };
     let en = format!("From{}", camel(side));
     writeln!(o, "/// Zpravy, ktere posila strana `{side}` (pozadavky, odpovedi na pozadavky druhe strany, chyba).").unwrap();
-    writeln!(o, "#[derive(Clone, Debug, PartialEq)]\npub enum {en}{tp} {{").unwrap();
+    writeln!(o, "#[derive(Clone, Debug, PartialEq, Eq)]\npub enum {en}{tp} {{").unwrap();
     for m in &msgs {
         doc(o, &m.doc, "    ");
         let fs: Vec<String> = m.fields.iter().map(|f| format!("{}: {}", f.name, rty_g(p, &f.ty))).collect();
