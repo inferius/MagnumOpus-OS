@@ -278,8 +278,21 @@ Relace s právem `AUDIT` je čte přes `Net::audit(od, nejvíc)`.
 a přijaté bajty a počet socketů. Relace bez identity aplikace se počítají
 pod `-`.
 
+**Limity odpovědí** **[implementováno]** (`netproto.idl`, každá odpověď
+se vejde do jedné zprávy kanálu):
+
+- `AUDIT` vrátí nejvýš 128 záznamů (větší `nejvíc` služba sníží); další
+  se čtou od vráceného `next`, dokud nepřijde prázdná dávka. Nic se
+  neztratí, jen se stránkuje.
+- Text záznamu (`detail`: jméno hostitele, důvod, profil) nejvýš 255 B,
+  delší se zkrátí na hranici znaku; identita aplikace nejvýš 128 B
+  (delší identitu relace nedostane).
+- `STATS` nejvýš 256 položek: při víc aplikacích jde 255 s největším
+  provozem jménem a zbytek **součtem** pod jménem `*` (bajty ani sockety
+  se neztratí). Jméno profilu nejvýš 64 B.
+
 ```rust
-let (records, next) = root.audit(0, 256)?;
+let (records, next) = root.audit(0, 128)?; // dalsi davka od `next`
 for r in &records {
     println!("{} {} {:?} {}", r.seq, r.app, r.remote, r.detail);
 }
