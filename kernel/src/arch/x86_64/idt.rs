@@ -306,6 +306,7 @@ extern "sysv64" fn trap_dispatch(frame: &mut TrapFrame) {
 }
 
 fn fatal_exception(f: &TrapFrame) -> ! {
+    crate::fatal::begin(f.rip);
     let name = EXCEPTION_NAMES[f.vector as usize];
     crate::fatal::set_reason(match f.vector {
         VEC_PAGE_FAULT => "PAGE_FAULT_KERNEL",

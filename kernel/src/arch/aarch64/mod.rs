@@ -272,6 +272,16 @@ impl api::Threads for Aarch64 {
     }
 
     unsafe fn enter_user(entry: u64, stack: u64, arg0: u64, arg1: u64) -> ! {
+        // Preruseni zakazat PRED ctenim per-CPU dat: jinak muze preempce
+        // mezi `cpu_local` a ctenim `kernel_sp` presunout vlakno na jiny
+        // CPU a vlakno by si vzalo vrchol zasobniku jadra vlakna, ktere
+        // mezitim bezi na puvodnim CPU (SP_EL1 pri prvni vyjimce z EL0 =
+        // cizi zasobnik: dve vlakna na jednom zasobniku, pad jadra
+        // s poskozenymi ramci). Povoli je az `eret` (SPSR EL0t, DAIF = 0).
+        // x86_64 to resi `cli` na zacatku a rsp0 v TSS.
+        // SAFETY: jen maska preruseni tohoto CPU; v jadre bez dalsich
+        // podminek.
+        unsafe { core::arch::asm!("msr daifset, #0xf", options(nomem, nostack)) };
         let local = <Self as api::Cpu>::cpu_local() + <Self as api::Cpu>::CPU_LOCAL_OFFSET as u64;
         // SAFETY: per-CPU data aktualniho CPU (kontrakt `set_cpu_local`).
         let top = unsafe {

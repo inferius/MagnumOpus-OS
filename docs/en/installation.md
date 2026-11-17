@@ -143,14 +143,19 @@ The choices are computed by `installplan::choices` from the disk's GPT
 
 | choice | when | what happens |
 |---|---|---|
-| Whole disk for MagnumOpus | disk at least 8.5 GiB | new GPT, 512 MiB ESP + our partition to the end; a disk with data requires typing its name |
-| Next to another system (free space) | the disk has a foreign partition and contiguous free space of at least 8.5 GiB | our ESP and our partition are added into the free space; foreign partitions and their GPT entries stay byte for byte |
+| Whole disk for MagnumOpus | disk at least 9 GiB | new GPT, 1 GiB ESP + our partition to the end; a disk with data requires typing its name |
+| Next to another system (free space) | the disk has a foreign partition and contiguous free space of at least 9 GiB | our ESP and our partition are added into the free space; foreign partitions and their GPT entries stay byte for byte |
 | Shrink the Windows partition | always **greyed out** | "not supported yet - shrink C: in Windows Disk Management" |
 | Reinstall the system, keep data | MagnumOpus is already on the disk | new loader and system on our ESP, the partition with data and accounts stays |
 | Erase the whole disk and install only MagnumOpus | disk with another system or an old installation | like "whole disk", always with typing the disk name |
 
-Sizes: ESP **512 MiB** (room for A/B slots of network updates), our
-partition the rest, at least **8 GiB**; partitions aligned to 1 MiB. A
+Sizes: ESP **1 GiB** (`installplan::ESP_BYTES`; room for A/B slots of
+network updates, each at most 504 MiB, see
+[ESP layout](system-updates.md#esp-layout)), our partition the rest, at
+least **8 GiB**; partitions aligned to 1 MiB. Until 17 Nov the ESP had
+512 MiB; such installations do not exist outside tests, so no conversion
+is handled (a reinstallation keeping the data does not change the size of
+the existing ESP). A
 foreign ESP (e.g. Windows) is **never written** - MagnumOpus always has
 its own.
 
@@ -188,11 +193,11 @@ copy.
 <rect class="box" x="10" y="30" width="50" height="70" rx="4"/><text class="t b" x="35" y="70" text-anchor="middle">GPT</text>
 <rect class="box" x="60" y="30" width="110" height="70" rx="4"/><text class="t b" x="115" y="58" text-anchor="middle">Windows ESP</text><text class="m" x="115" y="78" text-anchor="middle">unchanged</text>
 <rect class="box" x="170" y="30" width="200" height="70" rx="4"/><text class="t b" x="270" y="58" text-anchor="middle">C: (Windows)</text><text class="m" x="270" y="78" text-anchor="middle">unchanged</text>
-<rect class="acc" x="370" y="30" width="120" height="70" rx="4"/><text class="t b" x="430" y="52" text-anchor="middle">MagnumOpus EFI</text><text class="m" x="430" y="70" text-anchor="middle">FAT32, 512 MiB</text><text class="mono m" x="430" y="88" text-anchor="middle">EFI/BOOT, os/</text>
+<rect class="acc" x="370" y="30" width="120" height="70" rx="4"/><text class="t b" x="430" y="52" text-anchor="middle">MagnumOpus EFI</text><text class="m" x="430" y="70" text-anchor="middle">FAT32, 1 GiB</text><text class="mono m" x="430" y="88" text-anchor="middle">EFI/BOOT, os/</text>
 <rect class="ok" x="490" y="30" width="210" height="70" rx="4"/><text class="t b" x="595" y="52" text-anchor="middle">MagnumOpus</text><text class="m" x="595" y="70" text-anchor="middle">our FS, at least 8 GiB</text><text class="mono m" x="595" y="88" text-anchor="middle">/home /system/config /system/log</text>
 <rect class="box" x="700" y="30" width="50" height="70" rx="4"/><text class="t b" x="725" y="70" text-anchor="middle">GPT</text>
 <text class="m" x="10" y="130">The former free space gets two new GPT entries; the other entries, the MBR and the disk GUID stay.</text>
-<text class="m" x="10" y="150">On the ESP: EFI/BOOT/BOOTX64.EFI (BOOTAA64.EFI), os/kernel.elf, os/initfs.img, os/boot.cfg.</text>
+<text class="m" x="10" y="150">On the ESP: EFI/BOOT/BOOTX64.EFI (BOOTAA64.EFI), os/a/ (kernel, initfs, manifest), os/stav0.cfg, os/stav1.cfg, os/boot.cfg.</text>
 <text class="m" x="10" y="170">The installed initfs has neither the developer profile (auto login) nor the test answers file.</text>
 </svg>
 <figcaption>Disk after installing next to Windows (into free space).</figcaption>

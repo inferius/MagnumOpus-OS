@@ -90,7 +90,8 @@ Loader píše přes konzoli firmware (obrazovka i sériová linka) ve formátu
 
 | Hláška | Význam |
 |---|---|
-| `KERNEL PANIC na cpuN: panicked at soubor:řádek: zpráva` | Neopravitelná chyba v jádře. Následuje výpis zásobníku; `cargo xtask run`/`test` ho po skončení QEMU přeloží na jména funkcí. Ostatní CPU se zastaví. |
+| `KERNEL PANIC na cpuN: panicked at soubor:řádek: zpráva` | Neopravitelná chyba v jádře. Následuje výpis zásobníku; `cargo xtask run`/`test` ho po skončení QEMU přeloží na jména funkcí. Ostatní CPU se zastaví ještě před výpisem a jejich log se do něj nemíchá (`fatal::begin`). |
+| `KERNEL: soucasne dalsi fatalni chyba na cpuN, pc ...` | Na konci výpisu: v době výpisu nastala další fatální chyba na jiném CPU (její výpis je potlačený). Sama o sobě je stopa, např. dvě CPU na jednom zásobníku jádra. |
 | `KERNEL: neosetrena vyjimka NÁZEV na cpuN, vektor V, chybovy kod ...` | Výjimka CPU v jádře (chyba jádra). U page faultu následuje adresa a typ přístupu, pak registry a zásobník. |
 | `Double Fault (#DF)` s `rsp` těsně pod zásobníkem | Typicky přetečení zásobníku jádra (ochranná stránka). |
 

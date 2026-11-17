@@ -17,6 +17,8 @@ Mikrojádro (`no_std`, `no_main`): paměť, plánovač, objekty s handly a práv
 - Zbytek jádra volá architekturu jen přes fasádu `crate::arch`; nikdy `arch::x86_64::...` ani `arch::aarch64::...`. Kód architektury volá do jádra jen přes `crate::trap` a obecné služby (`log`, `sync`, `error`, `fatal`, `mm`, `acpi::read`). Podrobné pravidlo: `docs/cs/architektura.md#rozhraní-architektury`.
 - Obě architektury mají stejné rozložení adresního prostoru, rámec 4 KiB a per-CPU strukturu s ukazatelem na sebe na offsetu 0.
 - Vše v `trap` se volá se zakázanými přerušeními; výjimka je `trap::syscall`.
+- Per-CPU data (`cpu_local`, `kernel_sp`) číst jen se zakázanými přerušeními, pokud se podle nich hned jedná: preempce mezi čtením ukazatele a hodnoty přesune vlákno na jiné CPU (aarch64 `enter_user` tak dřív vzal vrchol zásobníku cizího vlákna -> dvě vlákna na jednom zásobníku jádra, pád s poškozenými rámci).
+- Fatální chyba (panika, neošetřená výjimka) volá `fatal::begin` **před** prvním výpisem: zastaví ostatní CPU, jejich log jde mlčet (`console::write`), druhá souběžná chyba se jen zaznamená a ohlásí na konci.
 - Žádný root: proces smí jen to, na co dostal handle s právem. Nová operace = kontrola práva handlu, ne identity.
 - Syscally: čísla patří do `libs/abi/src/syscall.rs`, postup přidání je v kořenovém `CLAUDE.md`. Návratová hodnota je číslo nebo záporný kód `abi::Error`.
 - Obsluha přerušení smí brát jen `SpinLock` (zakazuje přerušení), jinak hrozí deadlock.

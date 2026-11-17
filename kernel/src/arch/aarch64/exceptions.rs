@@ -303,6 +303,7 @@ fn ec_name(ec: u64) -> &'static str {
 }
 
 fn fatal(f: &TrapFrame, kind: u64) -> ! {
+    crate::fatal::begin(f.elr);
     let ec = f.esr >> 26;
     crate::fatal::set_reason(match ec {
         EC_DABT_CUR | EC_DABT_LOWER => "DATA_ABORT_KERNEL",

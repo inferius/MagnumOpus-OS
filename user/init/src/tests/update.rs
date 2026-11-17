@@ -35,7 +35,23 @@ use updateproto::control::Request;
 use super::{TestResult, fail};
 use crate::check;
 
-pub const TESTS: &[(&str, fn(&Startup) -> TestResult)] = &[("aktualizace od konce do konce", end_to_end)];
+pub const TESTS: &[(&str, fn(&Startup) -> TestResult)] =
+    &[("aktualizace od konce do konce", end_to_end), ("uklid: soukromy /tmp uzivatele testu", uklid)];
+
+/// Posledni test sady: soukromy `/tmp/<uid>` z prihlaseni alice
+/// (`session::create_tmp`, prvni ucet = 1000); dalsi prihlaseni ho
+/// zalozi znovu. Ve fazich bez prihlaseni neexistuje (nic se nestane).
+fn uklid(_: &Startup) -> TestResult {
+    // updated spusteny sadou (pri zkusebnim startu ho spustil init uz
+    // pred sadou - ten patri ke stavu pred ni a zustava).
+    if SPAWNED.swap(false, Ordering::Relaxed) {
+        crate::update::stop();
+    }
+    super::restore::remove_paths(&["/tmp/1000"])
+}
+
+/// Spustila `updated` tahle sada (ne init pred ni)?
+static SPAWNED: AtomicBool = AtomicBool::new(false);
 
 const PW: &str = "Aktualizace 2026";
 
@@ -234,6 +250,7 @@ fn end_to_end(s: &Startup) -> TestResult {
     // Pri zkusebnim startu uz updated spustil init (test_health).
     if !crate::update::running() {
         crate::update::spawn(devices, None, &slot, true, &server("good")?).map_err(|e| fail("updated", e))?;
+        SPAWNED.store(true, Ordering::Relaxed);
     }
     match (slot.slot, slot.trial(), marker.as_str()) {
         (1, false, "1") => phase1(s),

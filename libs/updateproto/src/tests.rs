@@ -240,6 +240,12 @@ fn rozbor_odmita_nesmysly() {
     assert_eq!(Manifest::parse(line.as_bytes()), Err(Reject::TooBig));
     let many = manifest().to_text() + &"\n[[file]]\nname = \"x\"\nsize = 1\nsha256 = \"00\"\n".repeat(9);
     assert!(Manifest::parse(many.as_bytes()).is_err());
+    // Verze vetsi nez slot na ESP 1 GiB (504 MiB): jadro 4 MiB + initfs.
+    let mut m = manifest();
+    m.files[1].size = crate::limits::SLOT_BYTES - (4 << 20);
+    assert_eq!(Manifest::parse(m.to_text().as_bytes()).unwrap(), m);
+    m.files[1].size += 1;
+    assert_eq!(Manifest::parse(m.to_text().as_bytes()), Err(Reject::Files));
     // Komentare a CRLF projdou.
     let crlf = manifest().to_text().replace('\n', "\r\n").replacen("format = 1", "format = 1  # verze formatu", 1);
     assert_eq!(Manifest::parse(crlf.as_bytes()).unwrap(), manifest());
