@@ -39,6 +39,8 @@ struct Client {
     id: u64,
     session: u64,
     uid: u64,
+    /// Vzdalena relace (SSH): jen uzivatelske klice vzhledu ([`remote_allows`]).
+    remote: bool,
     mine: Channel,
     watching: bool,
     /// Systemovy `set` ceka na dialog: dalsi pozadavky jen do fronty.
@@ -60,18 +62,36 @@ const MAX_QUEUE: usize = 32;
 /// Stranka `list` (limit `MAX_PAGE` v .idl).
 const PAGE: usize = settingsproto::MAX_PAGE as usize;
 
-fn add(session: u64, uid: u64, mine: Channel) {
+fn add(session: u64, uid: u64, mine: Channel, remote: bool) {
     let id = {
         let mut n = NEXT_ID.lock();
         *n += 1;
         *n
     };
-    CLIENTS.lock().push(Client { id, session, uid, mine, watching: false, busy: false, queue: VecDeque::new() });
+    CLIENTS.lock().push(Client { id, session, uid, remote, mine, watching: false, busy: false, queue: VecDeque::new() });
 }
 
-/// Novy kanal sluzby pro relaci `session` (konec pro klienta).
+/// Smi vzdalena relace (SSH) klic? Jen uzivatelske klice vzhledu: zvuk meni
+/// fyzicky pocitac, systemove klice chteji ukon spravy (vzdalena relace ho
+/// nema), ukony (odpojit medium) jen mistni relace. `list` vzdalene relaci
+/// vrati jen tyto klice, ostatni se chovaji jako neznamy klic.
+fn remote_allows(key: &str) -> bool {
+    key.starts_with("appearance.") && !key.starts_with("appearance.system.")
+}
+
+/// Smi klient klic?
+fn allows(remote: bool, key: &str) -> bool {
+    !remote || remote_allows(key)
+}
+
+/// Novy kanal sluzby pro relaci `session` (konec pro klienta): mistni
+/// relace (plocha, shell) vse podle opravneni klicu, vzdalena relace (SSH)
+/// jen [`remote_allows`].
 pub fn connect(session: u64) -> Result<Channel> {
-    let uid = crate::session::uid(session).ok_or(Error::NotFound)?;
+    let (uid, remote) = match crate::session::uid(session) {
+        Some(u) => (u, false),
+        None => (crate::remote::uid(session).ok_or(Error::NotFound)?, true),
+    };
     {
         let mut c = CLIENTS.lock();
         c.retain(|x| !closed(&x.mine));
@@ -80,7 +100,15 @@ pub fn connect(session: u64) -> Result<Channel> {
         }
     }
     let (mine, theirs) = Channel::create()?;
-    add(session, uid, mine);
+    add(session, uid, mine, remote);
+    Ok(theirs)
+}
+
+/// (Testy) Kanal jako pro vzdalenou relaci (SSH).
+#[cfg(feature = "tests")]
+pub fn connect_test_remote(session: u64, uid: u64) -> Result<Channel> {
+    let (mine, theirs) = Channel::create()?;
+    add(session, uid, mine, true);
     Ok(theirs)
 }
 
@@ -89,7 +117,7 @@ pub fn connect(session: u64) -> Result<Channel> {
 #[cfg(feature = "tests")]
 pub fn connect_test(session: u64, uid: u64) -> Result<Channel> {
     let (mine, theirs) = Channel::create()?;
-    add(session, uid, mine);
+    add(session, uid, mine, false);
     TEST_SESSIONS.lock().push(session);
     Ok(theirs)
 }
@@ -103,6 +131,7 @@ pub fn is_test_session(session: u64) -> bool {
     TEST_SESSIONS.lock().contains(&session)
 }
 
+
 /// Konec relace: jeji kanaly pryc.
 pub fn close_session(session: u64) {
     CLIENTS.lock().retain(|c| c.session != session);
@@ -115,10 +144,25 @@ pub fn session_opened(uid: u64) {
     audio::session_opened(uid);
 }
 
-/// Termin, kdy ma supervisor sluzbu probudit (sloucene ukladani zvuku).
+/// Termin, kdy ma supervisor sluzbu probudit (sloucene ukladani zvuku,
+/// odlozene `keys_changed`).
 pub fn next_wake() -> Option<u64> {
-    audio::next_wake()
+    [audio::next_wake(), *LATER.lock()].into_iter().flatten().min()
 }
+
+/// Odlozene `keys_changed` (termin).
+static LATER: spin::Mutex<Option<u64>> = spin::Mutex::new(None);
+
+/// Nove medium predane fsd: klienti si ukony nactou hned a jeste jednou po
+/// kratke lhute. fsd medium ohlasi pripravene az po odpovedi procesu media
+/// (udalost od fsd zatim neni), prvni dotaz ho tak muze minout.
+pub fn media_added() {
+    keys_changed();
+    *LATER.lock() = Some(libos::time::deadline_after(MEDIA_RECHECK));
+}
+
+/// Lhuta druheho dotazu po pripojeni media.
+const MEDIA_RECHECK: core::time::Duration = core::time::Duration::from_millis(1500);
 
 /// Konec kanalu `DONE` pro vlakno (tx) nebo supervisor (rx).
 fn done_end(rx: bool) -> Option<Channel> {
@@ -168,6 +212,7 @@ struct Work {
     id: u64,
     session: u64,
     uid: u64,
+    remote: bool,
     ch: Channel,
     req: Result<FromClient>,
 }
@@ -176,6 +221,11 @@ struct Work {
 pub fn poll() {
     // Stav zvuku (odber audiod) driv nez pozadavky: `get` vidi novy stav.
     audio::poll();
+    let due = LATER.lock().is_some_and(|t| libos::time::now() >= t);
+    if due {
+        *LATER.lock() = None;
+        keys_changed();
+    }
     // Vlakna ukonu spravy, ktera skoncila: klient zase muze dal.
     if let Some(rx) = done_end(true) {
         while let Ok(m) = rx.try_read() {
@@ -212,28 +262,38 @@ fn next_work() -> Option<Work> {
     }
     if let Ok(FromClient::Set { key, .. }) = &req
         && keys::is_system(key)
+        && allows(x.remote, key)
     {
         x.busy = true;
     }
     let ch = Channel::from_handle(x.mine.handle().duplicate(None).ok()?);
-    Some(Work { id: x.id, session: x.session, uid: x.uid, ch, req })
+    Some(Work { id: x.id, session: x.session, uid: x.uid, remote: x.remote, ch, req })
 }
 
 fn handle(w: Work) {
-    let Work { id, session, uid, ch, req } = w;
+    let Work { id, session, uid, remote, ch, req } = w;
     let req = match req {
         Ok(r) => r,
         Err(e) => return send(&ch, FromService::error(Failure::System(e))),
     };
+    // Klic, ktery relace nesmi, je pro ni neznamy (neni ani v `list`).
+    if let FromClient::Get { key } | FromClient::Set { key, .. } = &req
+        && !allows(remote, key)
+    {
+        return send(&ch, FromService::error(Failure::Settings(settingsproto::SettingsError::UnknownKey)));
+    }
     match req {
         FromClient::List { start } => {
-            let all = list();
+            let all: Vec<settingsproto::KeyInfo> = list().into_iter().filter(|k| allows(remote, &k.key)).collect();
             let start = (start as usize).min(all.len());
             let end = (start + PAGE).min(all.len());
             send(&ch, FromService::Keys { keys: all[start..end].to_vec(), more: end < all.len() });
         }
         FromClient::Get { key } => reply(&ch, keys::get(uid, &key), |value| FromService::Value { value }),
         FromClient::Watch {} => send(&ch, FromService::Watching {}),
+        // Ukony jen mistni relace.
+        FromClient::Actions {} if remote => send(&ch, FromService::ActionList { actions: Vec::new() }),
+        FromClient::Invoke { .. } if remote => send(&ch, FromService::error(Failure::Settings(settingsproto::SettingsError::UnknownAction))),
         FromClient::Actions {} => send(&ch, FromService::ActionList { actions: storage::actions() }),
         FromClient::Invoke { action, target } => reply(&ch, storage::invoke(session, &action, &target), |_| FromService::Done {}),
         // Klient chyby neposila (sluzba nic nevola): bez odpovedi.
@@ -289,7 +349,7 @@ pub fn changed(uid: Option<u64>, key: &str, value: &Value) {
     let Ok(data) = (FromService::Changed { key: String::from(key), value: value.clone() }).to_bytes() else {
         return;
     };
-    for c in CLIENTS.lock().iter().filter(|c| c.watching && uid.is_none_or(|u| u == c.uid)) {
+    for c in CLIENTS.lock().iter().filter(|c| c.watching && uid.is_none_or(|u| u == c.uid) && allows(c.remote, key)) {
         let _ = c.mine.write(&data, Vec::new());
     }
 }

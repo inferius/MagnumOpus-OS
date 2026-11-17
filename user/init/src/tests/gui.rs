@@ -40,6 +40,7 @@ pub const TESTS: &[Test] = &[
     ("compd: spravce uloh a ikona uloh v panelu", task_manager),
     ("compd: Nastaveni: motiv pres sluzbu nastaveni, ucinek a zmena odjinud", super::gui_settings::settings_app),
     ("sluzba nastaveni: cekajici systemovy set drzi jen sveho klienta", super::settings_service::blocking_set_holds_only_its_client),
+    ("sluzba nastaveni: vzdalena relace jen klice vzhledu", super::settings_service::remote_session_sees_only_appearance),
     ("compd: diagnosticky snimek po Print Screen (QMP)", super::gui_snapshot::diag_snapshot),
     ("compd: paleta prikazu z klavesnice: okno a akce aplikace (QMP)", super::gui_palette::palette_keys),
     ("compd: vzhled podle navrhu, snimky obrazovky (QMP)", look_shots),

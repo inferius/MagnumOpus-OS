@@ -90,3 +90,38 @@ pub fn blocking_set_holds_only_its_client(_: &Startup) -> TestResult {
     let _ = crate::appearance::remove_user(UID);
     r
 }
+
+/// Vzdalena relace (SSH): `list` jen uzivatelske klice vzhledu, jine klice
+/// jsou pro ni nezname, ukony zadne; uzivatelsky klic vzhledu zmeni.
+pub fn remote_session_sees_only_appearance(_: &Startup) -> TestResult {
+    use settingsproto::SettingsError;
+    const R_UID: u64 = 1_000_326;
+    const R_SESSION: u64 = 0x5e_7706;
+    let r = (|| -> TestResult {
+        let ch = crate::settings::connect_test_remote(R_SESSION, R_UID).map_err(|e| fail("vzdaleny klient", e))?;
+        send(&ch, FromClient::List { start: 0 })?;
+        let keys = match expect(&ch, "list")? {
+            FromService::Keys { keys, .. } => keys,
+            r => return Err(alloc::format!("list: {r:?}")),
+        };
+        check!(!keys.is_empty() && keys.iter().all(|k| k.key.starts_with("appearance.") && !k.key.starts_with("appearance.system.")), alloc::format!("klice vzdalene relace: {:?}", keys.iter().map(|k| k.key.clone()).collect::<Vec<_>>()));
+        let unknown = FromService::ErrorMessage { code: SettingsError::UnknownKey.to_raw() };
+        for key in ["keyboard.layout", "appearance.system.scheme", "storage.system.free"] {
+            send(&ch, FromClient::Get { key: String::from(key) })?;
+            let r = expect(&ch, key)?;
+            check!(r == unknown, alloc::format!("get {key}: {r:?}"));
+        }
+        send(&ch, FromClient::Set { key: String::from("keyboard.layout"), value: Value::choice("us") })?;
+        check!(expect(&ch, "set klavesnice")? == unknown, "set systemoveho klice");
+        send(&ch, FromClient::Actions {})?;
+        check!(expect(&ch, "ukony")? == FromService::ActionList { actions: Vec::new() }, "zadne ukony");
+        send(&ch, FromClient::Invoke { action: String::from("media.eject"), target: String::from("X") })?;
+        check!(expect(&ch, "invoke")? == FromService::ErrorMessage { code: SettingsError::UnknownAction.to_raw() }, "invoke odmitnut");
+        send(&ch, FromClient::Set { key: String::from("appearance.contrast"), value: Value::bool(true) })?;
+        check!(expect(&ch, "set vzhledu")? == FromService::Stored { value: Value::bool(true) }, "vzhled uzivatele");
+        Ok(())
+    })();
+    crate::settings::close_session(R_SESSION);
+    let _ = crate::appearance::remove_user(R_UID);
+    r
+}

@@ -48,7 +48,10 @@ Popis v `libs/settingsproto/settingsproto.idl` ([IDL](idl.md), rámování
   [Média](media.md)) **[ověřeno v QEMU]**.
 - `keys_changed` (událost): klíče, úkony nebo jejich možnosti se změnily
   (zvuková karta, odpojené médium); klient zavolá `list` a `actions` znovu
-  **[implementováno]**.
+  **[implementováno]**. Po připojení média ji služba pošle hned a ještě
+  jednou po 1,5 s: fsd ohlásí médium jako připravené až po odpovědi procesu
+  média a událost od fsd zatím není (fronta úkolů, spolu se stavem „médium
+  se používá“).
 
 <!-- idl:settingsproto -->
 
@@ -219,5 +222,8 @@ grafiky) stejnou službou a se stejnými oprávněními **[ověřeno v QEMU]**
 - Proč obecný příkaz a jen pár zkratek: nový klíč služby je hned
   dostupný i v terminálu bez nového příkazu; zkratky jen tam, kde se píšou
   často.
-- Vzdálené relace (SSH) kanál služby nastavení zatím nedostanou
-  (`settings::connect` zná jen místní relace) **[navrženo]**.
+- Vzdálená relace (SSH) dostane kanál služby jen s uživatelskými klíči
+  vzhledu (čtení i změna): `list` jí vrátí jen je, ostatní klíče jsou pro
+  ni neznámé, úkony žádné. Zvuk mění fyzický počítač a systémové klíče
+  chtějí úkon správy, který vzdálená relace nemá **[ověřeno v QEMU]** (test
+  `sluzba nastaveni: vzdalena relace jen klice vzhledu`).

@@ -192,9 +192,13 @@ changes.
   (Devices, Storage) calls the same operation through the `media.eject`
   action of the [settings service](settings.md): init checks that the
   channel's session is a local session and the target against the live
-  media list **[verified in QEMU]** (suite `vymenna media`). A "medium in
-  use" state does not exist today: ejecting goes ahead even with open files
-  (handles then return `NOT_FOUND`), the same in Files and in Settings.
+  media list **[verified in QEMU]** (suite `vymenna media`).
+- **Known limitation (risk of data loss):** a "medium in use" state does not
+  exist today: ejecting goes ahead even with open files (handles then return
+  `NOT_FOUND`), the same in Files and in Settings. A separate task for volfs
+  and fsd is queued: a busy state and forced eject with a warning, a
+  "medium ready" event; the settings service has the `in_use` error
+  ready.
 - **Pulling out without ejecting:** the `usb-storage` driver ends when the
   USB device channel closes (`blockproto::server::Disks::gone`), `volfs`
   ends with code 4 and fsd removes the medium; open handles return

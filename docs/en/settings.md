@@ -58,7 +58,10 @@ Czech page are generated **[implemented]** (host
   operation as Files, [Media](media.md)) **[verified in QEMU]**.
 - `keys_changed` (event): keys, actions or their options changed (a sound
   card, an ejected medium); the client calls `list` and `actions` again
-  **[implemented]**.
+  **[implemented]**. After a medium is attached the service sends it at once
+  and once more after 1.5 s: fsd reports the medium ready only after the
+  medium process replies and there is no event from fsd yet (task queue,
+  together with the "medium in use" state).
 
 ## The service in init
 
@@ -146,5 +149,9 @@ pres sluzbu nastaveni`):
 - Why a general command and only a few shortcuts: a new service key is
   available in the terminal at once without a new command; shortcuts only
   where something is typed often.
-- Remote sessions (SSH) do not get the settings service channel yet
-  (`settings::connect` knows only local sessions) **[designed]**.
+- A remote session (SSH) gets a service channel with only the user
+  appearance keys (read and change): `list` returns only those, other keys
+  are unknown to it, no actions. Sound changes the physical computer and
+  system keys need an administration action, which a remote session does
+  not have **[verified in QEMU]** (test `sluzba nastaveni: vzdalena relace
+  jen klice vzhledu`).

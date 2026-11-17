@@ -76,7 +76,7 @@ fn sound<B: Backend>(s: &Settings<B>, v: &mut Vec<Node<Msg>>) {
     // Posuvnik se pri cekani na odpoved nezakazuje (tah posila zmeny
     // prubezne; sluzba vraci ulozenou hodnotu).
     ctl.push(slider(vol, 0, 100).on_value(|p| Msg::Set(String::from(VOLUME), Value::Int { v: p as i64 })).disabled(s.value(VOLUME).is_none()).key(VOLUME));
-    ctl.push(label(&format!("{vol} %")));
+    ctl.push(label(&format!("{vol} %")).lines(1));
     v.push(setting_row(
         if muted { "volume-off" } else { "volume" },
         "Hlavní hlasitost",
@@ -115,7 +115,7 @@ fn storage<B: Backend>(s: &Settings<B>, v: &mut Vec<Node<Msg>>) {
             "ssd",
             "Systémový disk",
             &format!("Volno {} z {}", size(free as u64), size(total as u64)),
-            row([progress(used).key("misto"), label(&format!("{used} % obsazeno"))]),
+            row([progress(used).key("misto"), label(&format!("{used} % obsazeno")).lines(1)]),
         ));
     }
     let Some(a) = eject else { return };
