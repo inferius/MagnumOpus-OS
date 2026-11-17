@@ -54,13 +54,12 @@ Verze 1 (nejstarší přijatá 1), rámování `legacy tagged`, neznámá operac
 | `get` | 2 | client | `key: str(max 64)` | Hodnota klíče. |
 | `set` | 3 | client | `key: str(max 64)`, `value: Value` | Změna; odpověď nese skutečně uloženou hodnotu. Systémový klíč odpoví až po dialogu správy. |
 | `watch` | 4 | client | - | Odběr změn: po odpovědi chodí `changed` při každé změně, ať ji udělal kdokoli (lišta, shell, jiné okno). |
-| `error_message` | 199 | client | `code: i32` | Chybova odpoved (kod `abi::Error` nebo vlastni chyby protokolu). |
 | `changed` | 110 | service | `key: str(max 64)`, `value: Value` | Změna klíče (jen po `watch`). |
-| `keys` | 101 | service | `keys: list<KeyInfo>(max 16)`, `more: bool` | Odpoved na `list`. |
-| `value` | 102 | service | `value: Value` | Odpoved na `get`. |
-| `stored` | 103 | service | `value: Value` | Odpoved na `set`. |
-| `watching` | 104 | service | - | Odpoved na `watch`. |
-| `error_message` | 199 | service | `code: i32` | Chybova odpoved (kod `abi::Error` nebo vlastni chyby protokolu). |
+| `keys` | 101 | service | `keys: list<KeyInfo>(max 16)`, `more: bool` | Odpověď na `list`. |
+| `value` | 102 | service | `value: Value` | Odpověď na `get`. |
+| `stored` | 103 | service | `value: Value` | Odpověď na `set`. |
+| `watching` | 104 | service | - | Odpověď na `watch`. |
+| `error_message` | 199 | service | `code: i32` | Chybová odpověď (kód `abi::Error` nebo vlastní chyby protokolu). |
 
 **`SettingsError`** (výčet, `i32`, strict) Chyby protokolu (vlastní, -1000..-1999). Systémové chyby (`abi`) jen pro selhání služby samotné (zápis souboru, kompozitor).
 

@@ -62,7 +62,6 @@ impl TestBackend {
                 FromService::Keys { keys: self.keys[start..end].to_vec(), more: end < self.keys.len() }
             }
             FromClient::Watch {} => FromService::Watching {},
-            FromClient::ErrorMessage { .. } => return None,
             FromClient::Get { key } => match self.values.get(&key) {
                 Some(v) => FromService::Value { value: v.clone() },
                 None => err(SettingsError::UnknownKey),

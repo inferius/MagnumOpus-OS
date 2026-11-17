@@ -49,7 +49,7 @@ fn failure_code_roundtrip() {
 /// vejde do zpravy; o klic vic generovany kod odmitne.
 #[test]
 fn full_list_page_fits() {
-    let long = |n: i64| String::from("x").repeat(n as usize);
+    let long = |n: usize| String::from("x").repeat(n);
     let info = KeyInfo {
         key: long(MAX_KEY),
         label: long(MAX_LABEL),

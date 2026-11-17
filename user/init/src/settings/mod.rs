@@ -208,7 +208,6 @@ fn handle(w: Work) {
         FromClient::Get { key } => reply(&ch, keys::get(uid, &key), |value| FromService::Value { value }),
         FromClient::Watch {} => send(&ch, FromService::Watching {}),
         // Klient chyby neposila (sluzba nic nevola): bez odpovedi.
-        FromClient::ErrorMessage { .. } => {}
         // Uzivatelsky (nebo neznamy) klic hned. `busy` a `finish` jen pro
         // systemovy klic: stejny predikat jako v `next_work`, jinak by
         // stara zprava `DONE` uvolnila klienta pri dalsim systemovem `set`.
