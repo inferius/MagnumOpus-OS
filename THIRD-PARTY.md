@@ -166,7 +166,7 @@ foreign FS code runs only there, never in `fsd`.
 | Název / Name | Verze / Version | Zdroj / Source | Licence / License | Cesta / Path | Jak použito / How used |
 |---|---|---|---|---|---|
 | crate `fatfs` | 0.3.6 | https://github.com/rafalh/rust-fatfs | MIT | závislost `user/volfs` (feature `std`) | FAT12/16/32 s dlouhými jmény, čtení i zápis / read and write |
-| crate `ntfs` | 0.4.0 | https://github.com/ColinFinck/ntfs | MIT OR Apache-2.0 | závislost `user/volfs` | NTFS jen pro čtení / read only |
+| crate `ntfs` | 0.4.0 | https://github.com/ColinFinck/ntfs | MIT OR Apache-2.0 | `third_party/crates/ntfs-0.4.0` (`[patch.crates-io]`, používá `user/volfs`) | NTFS jen pro čtení; převzato celé s opravami pádů z fuzzu (značky `MagnumOpus:`, seznam v `third_party/crates/README.md`) / read only; copied whole with crash fixes found by fuzzing (`MagnumOpus:` markers, list in `third_party/crates/README.md`) |
 | crate `exfat-fs` | 0.1.3 | https://github.com/hannahfluch/exfat-fs | MIT | jen testy: `[dev-dependencies]` `user/volfs` a `xtask` | formátování testovacích obrazů exFAT a nezávislé čtení po zápisu (ověření na hostiteli); do systému se nedostane / test only: formats exFAT test images and reads them back independently |
 | obraz `testfs1` z crate `ntfs` | 0.4.0 | https://github.com/ColinFinck/ntfs/tree/master/testdata | MIT OR Apache-2.0 (`LICENSE-MIT`, `LICENSE-APACHE` vedle) | `third_party/test-images/ntfs/` | testovací obraz NTFS 2 MiB beze změny; vytvořen nástrojem `mkntfs` (ntfs-3g, GPL - jen nástroj, nelinkuje se) skriptem `create-testfs1.sh` / unchanged 2 MiB NTFS test image made with `mkntfs` by the script |
 

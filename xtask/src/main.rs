@@ -24,6 +24,7 @@ mod datadisk;
 mod devmode;
 mod dynlink;
 mod drivers;
+mod fuzz;
 mod docs;
 mod docs_books;
 mod docs_check;
@@ -99,6 +100,9 @@ prikazy:
            (target/update/<arch>) a podava ho po HTTP pro prikaz `update`
            (docs/cs/aktualizace.md)
   docs     HTML dokumentace z docs/ do target/docs (s kontrolou odkazu)
+  fuzz <cil|all> [--time s]
+           fuzz cile parseru cizich dat ve WSL (cargo-fuzz); --list cile,
+           --repro <soubor> jeden vstup (docs/cs/fuzz.md)
   wine [--keep-going]
            Wine 11 pro Windows vrstvu ve WSL (LLVM 23, docs/cs/windows-vrstva.md);
            jen x86_64, predpoklad `build`; --keep-going = prehled chyb portu;
@@ -314,6 +318,10 @@ fn run_cli() -> Result<()> {
     // `ci` ma vlastni prepinace (`ci/mod.rs`).
     if command == "ci" {
         return ci::command(args.map(|a| a.to_string_lossy().into_owned()).collect());
+    }
+    // `fuzz` ma vlastni prepinace (`fuzz/mod.rs`).
+    if command == "fuzz" {
+        return fuzz::command(args.map(|a| a.to_string_lossy().into_owned()).collect());
     }
     if command == "new-driver" {
         let rest: Vec<String> = args.map(|a| a.to_string_lossy().into_owned()).collect();
@@ -1221,7 +1229,7 @@ fn cargo_build(packages: &[&str], target: &str, opts: &Options, user: bool) -> R
 /// buildu desitky MiB) se vynechaji - zavadec je nepouziva a initfs by se
 /// nevesel na systemovy disk. Plne binarky zustavaji na hostiteli (GDB).
 /// Soubor, ktery neni ELF64 little endian, zustane beze zmeny.
-fn loadable_only(data: &[u8]) -> Vec<u8> {
+pub(crate) fn loadable_only(data: &[u8]) -> Vec<u8> {
     let u16_at = |o: usize| data.get(o..o + 2).map(|b| u16::from_le_bytes([b[0], b[1]]) as u64);
     let u64_at = |o: usize| {
         data.get(o..o + 8)

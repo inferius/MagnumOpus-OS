@@ -1,0 +1,23 @@
+# Fuzz cile pro cargo-fuzz (libFuzzer; Linux nebo WSL), jednotne pres
+#   cargo xtask fuzz <cil> [--time 600]   (seznam: cargo xtask fuzz --list)
+# Samostatny workspace (neni v hlavnim). Soubor pisma je cizi vstup (balicky aplikaci, dokumenty).
+[package]
+name = "font-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+font = { path = ".." }
+
+[[bin]]
+name = "font"
+path = "fuzz_targets/font.rs"
+test = false
+doc = false
+
+[workspace]

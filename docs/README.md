@@ -132,6 +132,8 @@ site menu.
 | [Síťové karty](cs/sitove-karty.md) | [Network cards](en/network-cards.md) | ovladače Intel e1000e a igc, Realtek r8169, společná smyčka, DMA a přerušení, testy nad simulovanými registry, co je ověřené / Intel e1000e and igc, Realtek r8169 drivers, shared loop, DMA and interrupts, tests on simulated registers, what is verified |
 | [Firewall](cs/firewall.md) | [Firewall](en/firewall.md) | manifest aplikace, dotazy uživateli, paketový filtr, profily sítí, audit, filtr DNS / application manifest, asking the user, packet filter, network profiles, audit, DNS filter |
 | [TLS a HTTP](cs/tls-http.md) | [TLS and HTTP](en/tls-http.md) | TLS 1.3, kořenové certifikáty, HTTP/1.1 a HTTP/2, program fetch, rizika / TLS 1.3, root certificates, HTTP/1.1 and HTTP/2, the fetch program, risks |
+| [Fuzz parserů cizích dat](cs/fuzz.md) | [Fuzzing parsers of foreign data](en/fuzzing.md) | `cargo xtask fuzz`, cíle (FAT, exFAT, NTFS, HTTP, TLS, PNG, písma, ELF, initfs, manifest, náš FS), nálezy / `cargo xtask fuzz`, targets, findings |
+| [Tvrdé odvolání oprávnění](cs/odvolani.md) | [Hard revocation of permissions](en/revocation.md) | návrh: odvolávač v jádře, alias paměti, co se stane s handly a mapováním / design: kernel revoker, memory alias, what happens to handles and mappings |
 | [Vzdálený přístup (SSH)](cs/ssh.md) | [Remote access (SSH)](en/ssh.md) | server SSH, klíče v účtech, vzdálená relace, scp a sftp, ochrana proti hádání, audit / SSH server, keys in accounts, remote session, scp and sftp, guessing protection, audit |
 
 ### Agent AI / AI agent

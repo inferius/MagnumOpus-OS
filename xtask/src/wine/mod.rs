@@ -10,7 +10,7 @@
 //! Jen x86_64 (rozhodnuti Q11 A, aarch64 = zdokumentovane omezeni).
 
 mod putty;
-mod wsl;
+pub mod wsl;
 
 #[cfg(test)]
 mod tests;

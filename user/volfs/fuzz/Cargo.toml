@@ -1,0 +1,40 @@
+# Fuzz cile pro cargo-fuzz (libFuzzer; Linux nebo WSL), jednotne pres
+#   cargo xtask fuzz volfs-fat [--time 600]
+# Samostatny workspace (neni v hlavnim). Obraz flashky je cizi vstup:
+# zadny obsah nesmi shodit proces media panikou, smyckou ani pameti.
+[package]
+name = "volfs-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+volfs = { path = ".." }
+volproto = { path = "../../../libs/volproto" }
+
+[[bin]]
+name = "fat"
+path = "fuzz_targets/fat.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "exfat"
+path = "fuzz_targets/exfat.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "ntfs"
+path = "fuzz_targets/ntfs.rs"
+test = false
+doc = false
+
+[workspace]
+
+[patch.crates-io]
+ntfs = { path = "../../../third_party/crates/ntfs-0.4.0" }

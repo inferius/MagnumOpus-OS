@@ -1,0 +1,23 @@
+# Fuzz cile pro cargo-fuzz (libFuzzer; Linux nebo WSL), jednotne pres
+#   cargo xtask fuzz <cil> [--time 600]   (seznam: cargo xtask fuzz --list)
+# Samostatny workspace (neni v hlavnim). Obrazek z disku nebo site je cizi vstup.
+[package]
+name = "gfx-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+gfx = { path = ".." }
+
+[[bin]]
+name = "png"
+path = "fuzz_targets/png.rs"
+test = false
+doc = false
+
+[workspace]

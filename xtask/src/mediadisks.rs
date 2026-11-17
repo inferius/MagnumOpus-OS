@@ -61,7 +61,7 @@ fn mbr(disk: &mut [u8], t: u8) {
     disk[511] = 0xAA;
 }
 
-fn fat_format(part: &mut [u8], label: &str) -> Result<()> {
+pub(crate) fn fat_format(part: &mut [u8], label: &str) -> Result<()> {
     let opts = fatfs::FormatVolumeOptions::new().volume_label(label11(label));
     fatfs::format_volume(Cursor::new(part), opts)?;
     Ok(())
