@@ -16,6 +16,11 @@ described in [architecture.md](architecture.md).
    with a guard page.
 3. **Scheduler and other CPUs**: CPU registration, starting the other CPUs
    (INIT-SIPI-SIPI, TSC offset check and correction), the `boot` thread.
+   Early boot never waits without a deadline (the agreement between the
+   first and the new CPU is in `libs/apstart`, tested on the host): a CPU
+   that does not report is skipped and the system runs with fewer CPUs; a
+   CPU that does not answer the TSC measurement runs unchecked **[verified
+   in QEMU]** (artificial delay, x86_64 and aarch64).
 4. **The `boot` thread**: kernel self-tests, taking over initfs, starting the
    `init` process. In test mode (`cargo xtask test`) it waits for `init` to
    finish and exits QEMU with the result.

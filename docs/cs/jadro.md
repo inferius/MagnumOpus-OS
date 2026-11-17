@@ -14,7 +14,12 @@ Jak jádro funguje dnes (milník 4). Proč je navržené takto, popisuje
    hodin (TSC) a APIC timeru, uvolnění paměti firmwaru, přepnutí na zásobník
    s ochrannou stránkou.
 3. **Plánovač a ostatní CPU**: registrace CPU, start ostatních CPU
-   (INIT-SIPI-SIPI, kontrola a korekce posunu TSC), vlákno `boot`.
+   (INIT-SIPI-SIPI, kontrola a korekce posunu TSC), vlákno `boot`. V raném
+   startu se nikdy nečeká bez termínu (dohoda prvního a nového CPU je
+   v `libs/apstart`, testovaná na hostiteli): CPU, které se neohlásí, se
+   přeskočí a systém běží s méně CPU; CPU, které neodpoví na měření TSC,
+   běží bez kontroly **[ověřeno v QEMU]** (umělé zdržení, x86_64
+   i aarch64).
 4. **Vlákno `boot`**: self-testy jádra, převzetí initfs, spuštění procesu
    `init`. V testovacím režimu (`cargo xtask test`) počká na konec `init`
    a ukončí QEMU s výsledkem.

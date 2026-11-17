@@ -19,6 +19,7 @@ Mikrojádro (`no_std`, `no_main`): paměť, plánovač, objekty s handly a práv
 - Vše v `trap` se volá se zakázanými přerušeními; výjimka je `trap::syscall`.
 - Per-CPU data (`cpu_local`, `kernel_sp`) číst jen se zakázanými přerušeními, pokud se podle nich hned jedná: preempce mezi čtením ukazatele a hodnoty přesune vlákno na jiné CPU (aarch64 `enter_user` tak dřív vzal vrchol zásobníku cizího vlákna -> dvě vlákna na jednom zásobníku jádra, pád s poškozenými rámci).
 - Fatální chyba (panika, neošetřená výjimka) volá `fatal::begin` **před** prvním výpisem: zastaví ostatní CPU, jejich log jde mlčet (`console::write`), druhá souběžná chyba se jen zaznamená a ohlásí na konci.
+- Raný start (`src/smp/`): žádné čekání bez termínu. Každé čekání BSP i AP má termín a o „vzdávám to“ rozhoduje jedna atomická operace v `libs/apstart` (`Claim`, `ClockSync`, zprávy nesou index CPU). AP po zrušeném startu se v `ap_entry` zastaví dřív, než sáhne na cokoli sdíleného; `CpuStarter::abandon` mu nechá stará data startu a dalšímu CPU dá nová. `finish` se volá jen bez přeskočeného CPU. (Dřív BSP čekal na měření TSC navždy, když to AP po 100 ms vzdal -> zaseknutí startu na přetíženém hostiteli.)
 - Žádný root: proces smí jen to, na co dostal handle s právem. Nová operace = kontrola práva handlu, ne identity.
 - Syscally: čísla patří do `libs/abi/src/syscall.rs`, postup přidání je v kořenovém `CLAUDE.md`. Návratová hodnota je číslo nebo záporný kód `abi::Error`.
 - Obsluha přerušení smí brát jen `SpinLock` (zakazuje přerušení), jinak hrozí deadlock.
@@ -50,7 +51,7 @@ Mikrojádro (`no_std`, `no_main`): paměť, plánovač, objekty s handly a práv
 
 ## Testy
 
-- Jádro nemá host testy (`test = false`). Logika, která nezávisí na HW, patří do knihoven (např. `libs/schedcore`, `libs/sizeclass`, `libs/csprng`) a testuje se `cargo test -p <crate>`.
+- Jádro nemá host testy (`test = false`). Logika, která nezávisí na HW, patří do knihoven (např. `libs/schedcore`, `libs/sizeclass`, `libs/csprng`, `libs/apstart`) a testuje se `cargo test -p <crate>`.
 - Přeložitelnost pro druhou architekturu: `cargo xtask check --arch aarch64` (po každé změně mimo `arch/<arch>/` povinná).
 - Self-testy jádra a userspace v QEMU: `cargo xtask test` (feature `qemu-test`); cíleně `cargo xtask test --only <sada>`. Sady self-testů jádra (pamet, platforma, log, planovac, objekty, userspace) běží vždy před userspace.
 

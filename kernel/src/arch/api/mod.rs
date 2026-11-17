@@ -492,6 +492,13 @@ pub trait CpuStarter {
         started: impl Fn() -> bool,
     ) -> CpuStartResult;
 
+    /// CPU `hw_id` se neohlasilo (`TimedOut`) a jadro jeho start zrusilo.
+    /// Zastavit ho, pokud to architektura umi (x86: INIT), a pripravit
+    /// dalsimu CPU nova pomocna data startu; stara (i zasobnik) zustanou
+    /// pozdnimu CPU navzdy, to se pak v `ap_entry` samo zastavi. `false` =
+    /// nova data nejsou, dalsi CPU startovat nejde.
+    fn abandon(&mut self, hw_id: u32) -> bool;
+
     /// Uklid po startu vsech CPU (nevola se, pokud nektere neodpovedelo -
     /// to muze nabehnout pozdeji a pomocna data jeste potrebovat).
     fn finish(self);

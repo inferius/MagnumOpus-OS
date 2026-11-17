@@ -1,0 +1,8 @@
+[package]
+name = "apstart"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Start dalsich CPU nezavisly na architekture: prevzeti startu a mereni posunu citace cyklu, vse s terminem"
+
+[dependencies]
