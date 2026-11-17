@@ -28,6 +28,16 @@ use crate::service::{Client, Service};
 pub const APP_PREFIX: &[u8] = b"app\0";
 /// Zprava initu: odvolat zvuk identite (za ni `app_id`).
 pub const REVOKE_PREFIX: &[u8] = b"revoke\0";
+/// `capture-off\0<app_id>\0<uid>` od initu: odebrane povoleni nahravani.
+pub const CAPTURE_OFF_PREFIX: &[u8] = b"capture-off\0";
+
+/// `<identita>[\0<cislo>]` -> (identita, cislo; 0 = bez cisla).
+pub fn split_id(rest: &[u8]) -> (String, u64) {
+    let mut parts = rest.splitn(2, |&b| b == 0);
+    let app = String::from_utf8_lossy(parts.next().unwrap_or(b"")).into_owned();
+    let n = parts.next().and_then(|s| core::str::from_utf8(s).ok()).and_then(|s| s.parse().ok()).unwrap_or(0);
+    (app, n)
+}
 
 /// Nejvic relaci jedne identity (procesy s roli Audio sdileji identitu).
 pub const MAX_IDENTITY_SESSIONS: usize = 64;
@@ -67,15 +77,38 @@ impl Service {
             .count()
     }
 
-    /// Odvola zvuk identite `app_id`: zavre vsechny jeji relace (streamy
-    /// zaniknou pri `reap`). Vraci pocet relaci.
-    pub fn revoke(&mut self, app_id: &str) -> usize {
+    /// Odvola zvuk identite `app_id` (`session` 0 = ve vsech relacich
+    /// uzivatelu): zavre jeji relace (streamy zaniknou pri `reap`). Vraci
+    /// pocet relaci.
+    pub fn revoke(&mut self, app_id: &str, session: u64) -> usize {
         let mut n = 0;
-        for c in self.clients.iter_mut().filter(|c| c.open && c.app.as_ref().is_some_and(|a| a.app_id == app_id)) {
+        // `*` = vsechny aplikace relace (odhlaseni), jen s relaci.
+        if app_id == "*" && session == 0 {
+            return 0;
+        }
+        for c in self.clients.iter_mut().filter(|c| c.open && c.app.as_ref().is_some_and(|a| (app_id == "*" || a.app_id == app_id) && (session == 0 || a.session == session))) {
             c.open = false;
             n += 1;
         }
-        println!("audiod: zvuk {app_id} odvolan ({n} relaci zavreno)");
+        println!("audiod: zvuk {app_id} (relace {session}) odvolan ({n} relaci zavreno)");
+        n
+    }
+
+    /// Odebrane povoleni nahravani (`permissions revoke`): relacim aplikace
+    /// `app_id` uzivatele `uid` zapomene rozhodnuti (priste se zepta znovu)
+    /// a zavre jejich vstupni streamy. Vraci pocet zavrenych streamu.
+    pub fn capture_off(&mut self, app_id: &str, uid: u64) -> usize {
+        let mut owners = Vec::new();
+        for (i, c) in self.clients.iter_mut().enumerate() {
+            if c.app.as_ref().is_some_and(|a| a.app_id == app_id && a.uid == uid) {
+                c.granted = None;
+                owners.push(i);
+            }
+        }
+        let before = self.streams.len();
+        self.streams.retain(|s| !(owners.contains(&s.owner) && s.is_input()));
+        let n = before - self.streams.len();
+        println!("audiod: nahravani {app_id} (uzivatel {uid}) odebrano ({n} streamu)");
         n
     }
 

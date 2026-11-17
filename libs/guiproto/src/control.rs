@@ -88,8 +88,9 @@ pub const SESSION: &str = "session";
 pub const ACTIONS: &str = "actions";
 pub const INSPECT: &str = "inspect";
 pub const STATUS: &str = "status";
-/// `revoke <id aplikace>`: odebrat aplikaci GUI - zavrit vsechna spojeni
-/// identity (i zdedena roli `Gui`); odpoved `ok <pocet>`. Listky stejne
+/// `revoke <id aplikace> [relace]`: odebrat aplikaci GUI - zavrit vsechna
+/// spojeni identity (s relaci jen v ni; i zdedena roli `Gui`); odpoved
+/// `ok <pocet>`. Listky stejne
 /// identity zrusi supervisor initu (`gui::revoke`).
 pub const REVOKE: &str = "revoke";
 /// `tasks <bezi> <z toho agent>`: pocet uloh pro ikonu v panelu (do
@@ -119,6 +120,9 @@ pub struct ConnectInfo {
     /// Systemova aplikace (`[app] system = true` v manifestu, posoudi init):
     /// odznak duvery ukaze "Systém" se stitem s fajfkou.
     pub system: bool,
+    /// Relace uzivatele, ve ktere aplikace bezi (0 = bez relace):
+    /// odvolani v jedne relaci (`revoke <id> <relace>`).
+    pub session: u64,
 }
 
 impl ConnectInfo {
@@ -134,7 +138,7 @@ impl ConnectInfo {
         for a in &self.actions {
             a.encode(&mut w);
         }
-        w.bool(self.system);
+        w.bool(self.system).u64(self.session);
         w.finish()
     }
 
@@ -159,10 +163,11 @@ impl ConnectInfo {
             return Err(Error::InvalidArgs);
         }
         let system = r.bool()?;
+        let session = r.u64()?;
         if !r.is_empty() {
             return Err(Error::InvalidArgs);
         }
-        Ok(Self { id, name, perms, actions, system })
+        Ok(Self { id, name, perms, actions, system, session })
     }
 }
 

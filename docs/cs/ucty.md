@@ -787,8 +787,13 @@ uživateli a aplikaci (identita z manifestu), aby se nikdo neptal znovu.
   je anglicky (`microphone`), uložený tvar zůstává. Shell se službou účtů
   nemluví: požadavek jde initu (kanál napájení relace shellu) a ten se ptá
   služby účtů jménem uživatele relace terminálu (kanál
-  `permissions-admin`). Cizí rozhodnutí tak shell nevidí. Odvolání
-  v Nastavení **[navrženo]**.
+  `permissions-admin`). Cizí rozhodnutí tak shell nevidí. Po odvolání init
+  hned zúží živé relace aplikace (nahrávání se zavře,
+  [Tvrdé odvolání](odvolani.md)). Odvolání v Nastavení **[navrženo]**.
+- **Odebrání aplikace:** příkaz `app revoke <aplikace> [net|gui|audio|all]`
+  aplikaci hned vezme síť, okna nebo zvuk; ve vlastní relaci bez dotazu,
+  v cizí relaci úkon správy `APP_REVOKE` (10, dialog ukáže jméno aplikace,
+  uživatele relace a co se odebírá) **[ověřeno v QEMU]**.
 
 ## Agent AI a identita
 

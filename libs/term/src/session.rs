@@ -143,6 +143,15 @@ pub trait Env {
     fn permissions(&mut self, _app: &str, _perm: &str) -> Result<String, abi::Error> {
         Err(abi::Error::NotSupported)
     }
+    /// Tvrde odvolani aplikace (prikaz `app revoke`); vychozi = relace ho
+    /// nema.
+    fn app_revoke(&mut self, _app: &str, _what: u8, _session: u64) -> Result<String, abi::Error> {
+        Err(abi::Error::NotSupported)
+    }
+    /// Aplikace relace (prikaz `app`); vychozi = relace je nema.
+    fn app_list(&mut self, _session: u64) -> Result<String, abi::Error> {
+        Err(abi::Error::NotSupported)
+    }
     /// Zmena v `/system` (prikaz `system`, `shlang::host::Host::system_file`);
     /// vychozi = relace ji nema.
     fn system_file(&mut self, _op: u8, _path: &str, _data: &[u8]) -> Result<(), abi::Error> {
@@ -608,6 +617,14 @@ impl Host for SessionHost<'_> {
 
     fn permissions(&mut self, app: &str, perm: &str) -> Result<String, abi::Error> {
         self.env.permissions(app, perm)
+    }
+
+    fn app_revoke(&mut self, app: &str, what: u8, session: u64) -> Result<String, abi::Error> {
+        self.env.app_revoke(app, what, session)
+    }
+
+    fn app_list(&mut self, session: u64) -> Result<String, abi::Error> {
+        self.env.app_list(session)
     }
 
     fn system_file(&mut self, op: u8, path: &str, data: &[u8]) -> Result<(), abi::Error> {

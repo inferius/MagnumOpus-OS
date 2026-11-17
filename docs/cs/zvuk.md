@@ -316,10 +316,13 @@ identitou** jako relaci okna ([role `Gui`](gui.md#relace-okna-pro-potomky-role-g
   mikrofon (indikátor výše).
 - **Opt-out:** runtime při startu nastaví `MO_AUDIO=1`; potomek bez
   `MO_AUDIO` v prostředí relaci nedostane.
-- **Odvolání:** `audio::revoke(id)` v initu zruší lístky identity
-  u `audiod` i lístky z nich odvozené a `audiod` (zpráva `revoke` na
-  řídicím kanálu) zavře všechny relace identity: streamy hned zmlknou,
-  obnova přes lístek je odmítnutá.
+- **Odvolání:** tvrdé odvolání v initu ([Tvrdé odvolání](odvolani.md))
+  zruší lístky identity u `audiod` i lístky z nich odvozené a `audiod`
+  (`revoke\0<identita>\0<relace>` na řídicím kanálu, relace z receptu)
+  zavře relace identity v té relaci: streamy hned zmlknou, obnova přes
+  lístek je odmítnutá. Odebrané povolení mikrofonu (`permissions revoke`)
+  pošle `capture-off\0<identita>\0<uid>`: audiod rozhodnutí zapomene
+  a nahrávání zavře hned, ne až do konce relace **[ověřeno v QEMU]**.
 - **Limity na identitu:** relace (`MAX_IDENTITY_SESSIONS` 64) a streamy
   (`MAX_IDENTITY_STREAMS` 32) se sčítají přes všechny relace stejné
   identity (`user/audiod/src/perm.rs`), procesy je neobejdou.

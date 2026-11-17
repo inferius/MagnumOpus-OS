@@ -46,6 +46,7 @@ mod render;
 mod removable;
 mod rescue;
 mod revocation;
+mod revoke;
 mod session;
 mod sshd;
 mod supervisor;

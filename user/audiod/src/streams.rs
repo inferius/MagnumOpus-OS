@@ -13,6 +13,7 @@ use audiomix::convert::{frame_to_stereo, stereo_to_frame};
 use audiomix::mix::Mixer;
 use audiomix::src::Resampler;
 use libos::abi::vm::{MAP_READ, MAP_WRITE};
+use libos::abi::Rights;
 use libos::{Event, Handle, Mapping, Vmo};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -68,6 +69,11 @@ pub struct Stream {
 impl Stream {
     /// Novy stream: buffer na `latency_us` (zaokrouhleno na periody
     /// zarizeni, min. 2). Vraci stream, odpoved a handly pro klienta.
+    /// Nahravani (vstup)?
+    pub fn is_input(&self) -> bool {
+        self.dir == Direction::Input
+    }
+
     pub fn open(id: u32, owner: usize, dev: DevClock, dir: Direction, format: Format, latency_us: u32) -> Result<(Self, Vec<u8>, Vec<Handle>)> {
         let lat = latency_us.clamp(audioproto::client::MIN_LATENCY_US, audioproto::client::MAX_LATENCY_US);
         // Perioda zarizeni ve snimcich klienta.
@@ -86,7 +92,11 @@ impl Stream {
         let latency = format.us_for_frames(capacity as u64) as u32 + dev.latency_us;
         ring.set_latency_us(latency as u64);
         let event = Event::create()?;
-        let handles = vec![vmo.handle().duplicate(None)?, event.handle().duplicate(None)?];
+        // Klientovi jen potrebna prava: kruh cist, psat, mapovat (ne DMA ani
+        // spousteni), udalost cekat a shazovat (docs/cs/odvolani.md).
+        let ring_rights = Rights::BASIC | Rights::READ | Rights::WRITE | Rights::MAP;
+        let event_rights = Rights::BASIC | Rights::SIGNAL;
+        let handles = vec![vmo.handle().duplicate(Some(ring_rights))?, event.handle().duplicate(Some(event_rights))?];
         let reply = Opened { stream: id, format, capacity, period, latency_us: latency }.encode();
         let src = match dir {
             Direction::Output => Resampler::new(format.rate, dev.rate),

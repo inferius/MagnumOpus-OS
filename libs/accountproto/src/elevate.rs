@@ -37,6 +37,11 @@ pub mod action {
     /// overenou verzi do neaktivniho slotu, nebo navrat na druhy slot.
     /// Sluzba ukonu je `updated` (prikaz `update`, `docs/cs/aktualizace.md`).
     pub const SYSTEM_UPDATE: u32 = 8;
+    /// Tvrde odvolani aplikace v cizi relaci nebo systemove aplikace
+    /// (parametry [`super::AppRevoke`]). Sluzba ukonu je init (prikaz
+    /// `app revoke`, Nastaveni; `docs/cs/odvolani.md`). Ve vlastni relaci
+    /// uzivatel odvolava bez ukonu spravy.
+    pub const APP_REVOKE: u32 = 10;
     pub const LAST: u32 = 15;
 }
 
@@ -171,6 +176,54 @@ impl SystemFile {
         }
         system_path(&path)?;
         Ok(Self { op, path, len, hash })
+    }
+}
+
+/// Parametry ukonu [`action::APP_REVOKE`]: co se odebira komu. Dialog
+/// ukaze jmeno aplikace, uzivatele relace a co se odebira.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppRevoke {
+    /// Identita z manifestu.
+    pub app: String,
+    /// Jmeno aplikace pro cloveka.
+    pub app_name: String,
+    /// Relace (0 = ve vsech relacich).
+    pub session: u64,
+    /// Jmeno uzivatele relace (prazdne = vsichni).
+    pub owner: String,
+    /// Bity `1` sit, `2` okna, `4` zvuk.
+    pub what: u8,
+}
+
+impl AppRevoke {
+    pub fn encode(&self) -> Vec<u8> {
+        let mut w = Writer::new();
+        w.str(&self.app).str(&self.app_name).u64(self.session).str(&self.owner).u8(self.what);
+        w.finish()
+    }
+
+    pub fn decode(b: &[u8]) -> Result<Self> {
+        let mut r = Reader::new(b);
+        let a = Self { app: r.str()?, app_name: r.str()?, session: r.u64()?, owner: r.str()?, what: r.u8()? };
+        if !r.is_empty() || a.app.is_empty() || a.what == 0 || a.what & !7 != 0 {
+            return Err(Error::InvalidArgs);
+        }
+        Ok(a)
+    }
+
+    /// Co se odebira, cesky (dialog, hlaseni).
+    pub fn what_text(&self) -> String {
+        let mut v = Vec::new();
+        if self.what & 1 != 0 {
+            v.push("síť");
+        }
+        if self.what & 2 != 0 {
+            v.push("okna");
+        }
+        if self.what & 4 != 0 {
+            v.push("zvuk");
+        }
+        v.join(", ")
     }
 }
 

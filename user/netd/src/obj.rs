@@ -47,6 +47,9 @@ pub struct Obj {
     pub read_armed: bool,
     /// Je na portu registrace "klient kanal zavrel"?
     pub close_armed: bool,
+    /// Relace uzivatele, ze ktere objekt vznikl (`Restriction::scope`,
+    /// 0 = bez relace): odvolani aplikace v jedne relaci.
+    pub scope: u64,
 }
 
 impl Obj {
@@ -65,6 +68,16 @@ impl Obj {
             ready: None,
             read_armed: false,
             close_armed: false,
+            scope: 0,
+        }
+    }
+
+    /// Relace objektu: relace site ji ma v omezenich, ostatni zdedi od
+    /// objektu, ze ktereho vznikly.
+    pub fn own_scope(&self) -> u64 {
+        match &*self.kind.borrow() {
+            Kind::Session(auth) => auth.borrow().scope(),
+            _ => self.scope,
         }
     }
 }

@@ -267,6 +267,7 @@ fn network(n: &Table, id: &str) -> Result<Restriction, Error> {
             .ok_or_else(|| err("network.ops: mimo rozsah 1 az 1024"))?,
     };
     Ok(Restriction {
+        scope: 0,
         rights: mask,
         policy,
         app: String::from(id),

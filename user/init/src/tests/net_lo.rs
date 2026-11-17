@@ -39,6 +39,7 @@ pub const TESTS: &[Test] = &[
     ("sit: DUP - socket zije do posledniho kanalu, MSG_PEEK", dup),
     ("sit: limit socketu na identitu pres relace", identity_limit),
     ("sit: odvolani site zavre i predany socket", revoke),
+    ("sit: odvolani v jedne relaci uzivatele", revoke_in_session),
 ];
 
 const V4: IpAddr = IpAddr::V4(Ipv4Addr::LOCALHOST);
@@ -239,12 +240,46 @@ fn revoke(_s: &Startup) -> TestResult {
     let (srv, _) = l.accept_timeout(T).map_err(|e| fail("prijeti", e))?;
     // Kanal predany "jinemu procesu".
     let other = TcpStream::from_channel(c.dup().map_err(|e| fail("DUP", e))?).map_err(|e| fail("from_channel", e))?;
-    let n = crate::system::revoke_net("org.magnumopus.test-odvolani").map_err(|e| fail("odvolani", e))?;
+    // Produkcni cesta tvrdeho odvolani (`crate::revoke`), jen sit.
+    let n = crate::revoke::run_in(&mut crate::supervisor::SUPERVISOR.lock(), None, "org.magnumopus.test-odvolani", 0, powerproto::revoke::NET, "test")
+        .map_err(|e| fail("odvolani", e))?
+        .net;
     check!(n >= 3, format!("zavreno kanalu {n} (relace, spojeni, predany)"));
     // Obe strany aplikace jsou mrtve, server cte konec proudu.
     check!(other.write(b"x").is_err() && c.write(b"x").is_err(), "zapis po odvolani");
     let mut b = [0u8; 4];
     check_eq!(srv.read(&mut b).map_err(|e| fail("cteni", e))?, 0, "konec proudu u serveru");
     check!(app.udp_bind_addr(SocketAddr::new(V4, 0), Buffers::DEFAULT).is_err(), "relace po odvolani");
+    Ok(())
+}
+
+/// Tvrde odvolani v jedne relaci (`crate::revoke`, relace v identite
+/// site `Restriction::scope`): stejna aplikace ve dvou relacich, odvolani
+/// v jedne druhou necha; `*` = vsechny aplikace relace.
+fn revoke_in_session(_s: &Startup) -> TestResult {
+    const APP: &str = "org.magnumopus.test-relace";
+    let scoped = |scope: u64| -> Result<netproto::Net, String> {
+        let r = Restriction { rights: rights::ALL, policy: Policy::unrestricted(), scope, ..Restriction::default() };
+        let s = net()?.restrict_with(&r).map_err(|e| fail("relace uzivatele", e))?;
+        let a = Restriction { rights: rights::ALL, policy: Policy::unrestricted(), app: String::from(APP), ..Restriction::default() };
+        s.restrict_with(&a).map_err(|e| fail("aplikace v relaci", e))
+    };
+    let (a, b, c) = (scoped(9101)?, scoped(9102)?, scoped(9103)?);
+    let sa = a.udp_bind_addr(SocketAddr::new(V4, 0), Buffers::DEFAULT).map_err(|e| fail("socket v relaci 9101", e))?;
+    // Aplikace se z relace nevymani (jina relace v zuzeni = INVALID_ARGS).
+    let other = Restriction { rights: rights::ALL, policy: Policy::unrestricted(), scope: 9999, ..Restriction::default() };
+    check!(a.restrict_with(&other).is_err(), "zmena relace v zuzeni");
+    let mut sup = crate::supervisor::SUPERVISOR.lock();
+    let r = crate::revoke::run_in(&mut sup, None, APP, 9101, powerproto::revoke::NET, "test").map_err(|e| fail("odvolani", e))?;
+    check!(r.net >= 2, format!("zavreno kanalu {} (relace a socket)", r.net));
+    check!(a.udp_bind_addr(SocketAddr::new(V4, 0), Buffers::DEFAULT).is_err(), "relace 9101 po odvolani");
+    check!(sa.send_to(b"x", SocketAddr::new(V4, 9)).is_err(), "socket relace 9101 po odvolani");
+    check!(b.udp_bind_addr(SocketAddr::new(V4, 0), Buffers::DEFAULT).is_ok(), "relace 9102 odvolani nezasahlo");
+    // `*` = vsechny aplikace jedne relace (konec relace).
+    let r = crate::revoke::run_in(&mut sup, None, "*", 9103, powerproto::revoke::NET, "test").map_err(|e| fail("odvolani *", e))?;
+    check!(r.net >= 1 && c.udp_bind_addr(SocketAddr::new(V4, 0), Buffers::DEFAULT).is_err(), format!("odvolani * relace 9103: {}", r.net));
+    check!(b.udp_bind_addr(SocketAddr::new(V4, 0), Buffers::DEFAULT).is_ok(), "relace 9102 po odvolani *");
+    // `*` bez relace nikdy (vsechny aplikace vsech relaci).
+    check_eq!(crate::revoke::run_in(&mut sup, None, "*", 0, powerproto::revoke::NET, "test").err(), Some(Error::InvalidArgs), "odvolani * bez relace");
     Ok(())
 }

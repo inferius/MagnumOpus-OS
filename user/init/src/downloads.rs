@@ -54,7 +54,7 @@ fn spawn(startup: &Startup, session: u64) -> Result<App> {
     let fsi = Initfs::open(startup)?;
     let m = crate::apps::manifest(&fsi, "fetch")?.ok_or(Error::NotFound)?;
     let net = crate::system::NET.get().ok_or(Error::ServiceUnavailable)?;
-    let session_net = crate::apps::net_session(&net.root, &m)?.ok_or(Error::NotSupported)?;
+    let session_net = crate::apps::net_session(&net.root, &m, session)?.ok_or(Error::NotSupported)?;
     // Bez revocd prazdny kanal (fetch kontroluje jen OCSP stapling).
     let revocation = match crate::revocation::client() {
         Some(c) => c,

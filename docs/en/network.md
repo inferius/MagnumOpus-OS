@@ -614,10 +614,14 @@ already from `bind`, not only from `listen`.
   the quota of the identity's first session). Processes with an inherited
   network cannot bypass it. A narrowing without a new identity (`RESTRICT`
   with an empty identity) inherits the budget.
-- **Revocation:** init sends netd `revoke\0<identity>` on the control
-  channel (`system::revoke_net`); netd closes all sessions and sockets of
-  the identity, including channels passed to other processes, and replies
-  `revoked <count>`.
+- **Revocation:** init ([Hard revocation](revocation.md)) sends netd
+  `revoke\0<identity>\0<session>` on the control channel; netd closes the
+  identity's sessions and sockets in that user session, including channels
+  passed to other processes, and replies `revoked <count>`. The session is
+  carried by `Restriction::scope` (init sets it for programs from the shell
+  and downloads, a narrowing inherits it and cannot change it), sockets
+  inherit it from the session they came from; `*` = all apps of the
+  session (only with a session) **[verified in QEMU]**.
 - **Role Net (network for children):** the runtime of a process with a
   network session sets `MO_NET=1`; a child with a non-empty `MO_NET` in its
   environment gets its own session narrowed without a new identity

@@ -319,12 +319,16 @@ pub(crate) fn handle(fs: &FsClient, m: ToInit, handles: Vec<Handle>) -> Result<V
             // init bude spoustet) se ukonci zde.
             let u = s.remove(i);
             drop(s);
-            // Vsechny procesy relace (i ty, ktere si spustila sama) a job
-            // uzavrit: nic dalsiho v nem uz nevznikne.
-            if let Err(e) = u.job.kill(libos::abi::process::EXIT_KILLED) {
-                println!("init: job relace {}: {e}", u.id);
-            }
             println!("init: relace {} uzivatele {} skoncila", u.id, u.uid);
+            // Tvrde odvolani aplikaci relace (okna, zvuk, sit hned), pak
+            // vsechny procesy relace a job po lhute odhlaseni.
+            match u.job.duplicate(None) {
+                Ok(j) => crate::revoke::session_ended(u.id, j),
+                Err(e) => {
+                    println!("init: job relace {}: {e}", u.id);
+                    let _ = u.job.kill(libos::abi::process::EXIT_KILLED);
+                }
+            }
             notify(Event::Closed(u.id));
             Ok(Vec::new())
         }

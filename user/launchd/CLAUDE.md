@@ -16,7 +16,7 @@ Spouštěcí služba pro `std::process::Command` (protokol `libs/launchproto`, p
 - Program se zavaděčem ze souboru (`Source::Path`, `spawn::needs_loader`) dostane pro zavaděč novou relaci z relace volajícího (`CONNECT`) a svou cestu (`spawn::Origin`, DL-4c): knihovny z disku a `$ORIGIN` čte zavaděč s právy volajícího.
 - Brána JIT (`child_job`): `jit::RUN` jen programu s `[app] jit = true` v manifestu, `jit::GRANT` podjobu vždy, když ho jádro dovolí (aplikace s JIT spouští své procesy přes launchd). Pod jobem volajícího bez `GRANT`: program s `jit = true` = chyba, ostatní bez JIT. Manifest dává i `static_tls_reserve` a `reserve` (T5) jako `init::apps`.
 - Chyba nese popis pro uživatele (`launchproto::reply`), u odpojeného svazku kód `NOT_MOUNTED`.
-- Odpověď `LAUNCH` nese v datech příznaky z manifestu (`launchproto::launched`, dnes `TERMINAL_VT` z `[app] terminal = "vt"`); init je předá shellu v odpovědi exec.
+- Odpověď `LAUNCH` nese v datech příznaky z manifestu (`launchproto::launched`, dnes `TERMINAL_VT` z `[app] terminal = "vt"`) a za nimi identitu z manifestu; init příznaky předá shellu v odpovědi exec. S příznakem `RETURN_JOB` je třetí handle job potomka (init ho drží pro eskalaci tvrdého odvolání).
 
 ## Testy
 

@@ -36,8 +36,9 @@ pub use wire::{Reader, Writer};
 pub mod op {
     /// `program str, priznaky u32, pocet roli u8, role u8..., blok
     /// parametru (zbytek)`; handly ve zprave v poradi roli. Odpoved:
-    /// handly `[proces, kanal k potomkovi]`, data `priznaky u8`
-    /// ([`launched`]).
+    /// handly `[proces, kanal k potomkovi]` (s `RETURN_JOB` jeste job),
+    /// data `priznaky u8` ([`launched`]) a identita z manifestu (zbytek,
+    /// UTF-8; prazdna = program bez manifestu).
     pub const LAUNCH: u32 = 1;
     /// `program str` -> `zdroj u8, cesta str, manifest u8` (kde by se
     /// program vzal; pro `which` a testy).
@@ -62,7 +63,11 @@ pub mod flags {
     /// aplikace z disku si jmeno nevezmou. Init ho pouziva u programu,
     /// kterym dava vic (kanal podpisu SSH).
     pub const INITFS_ONLY: u32 = 1 << 2;
-    pub const ALL: u32 = ALLOW_FOREIGN | NET_NEEDS_MANIFEST | INITFS_ONLY;
+    /// Odpoved nese navic job potomka (treti handle, pravo `MANAGE`): init
+    /// ho drzi u programu ze shellu kvuli eskalaci tvrdeho odvolani
+    /// (ukonceni celeho stromu procesu aplikace, docs/cs/odvolani.md).
+    pub const RETURN_JOB: u32 = 1 << 3;
+    pub const ALL: u32 = ALLOW_FOREIGN | NET_NEEDS_MANIFEST | INITFS_ONLY | RETURN_JOB;
 }
 
 /// Priznaky v datech odpovedi `LAUNCH` (co rekl manifest spusteneho

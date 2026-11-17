@@ -92,7 +92,7 @@ fn commit(ch: &Channel, txn: u32) -> Result<(), String> {
 
 pub fn nv12_with_fences(_: &Startup) -> TestResult {
     with(|s| {
-        let info = ConnectInfo { id: APP.into(), name: "Video".into(), perms: Vec::new(), actions: Vec::new(), system: false };
+        let info = ConnectInfo { id: APP.into(), name: "Video".into(), perms: Vec::new(), actions: Vec::new(), system: false, session: 0 };
         let ch = s.gui.channel(&info.encode()).map_err(|e| fail("okno pro test", e))?;
         send(&ch, ClientMsg::Hello { version: guiproto::VERSION }, Vec::new())?;
         expect(&ch, "WELCOME", |m| matches!(m, ServerMsg::Welcome { .. }))?;

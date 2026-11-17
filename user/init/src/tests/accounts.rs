@@ -24,6 +24,7 @@ pub const TESTS: &[(&str, fn(&Startup) -> TestResult)] = &[
     ("relace vidi jen svuj domov", own_home_only),
     ("shell uzivatele zapisuje (soukromy /tmp)", super::accounts_shell::shell_writes),
     ("programy ze shellu (sit podle manifestu)", super::exec::programs),
+    ("tvrde odvolani aplikace (app revoke)", super::revoke::shell_revoke),
     ("init nevyrazi systemovou identitu", no_system_identity),
     ("zamceni a odhlaseni", lock_and_logout),
     ("udalosti a job relace", session_events),

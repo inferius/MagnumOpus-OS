@@ -172,7 +172,7 @@ fn start_probe(s: &Startup) -> Result<Probe, String> {
     let m = crate::apps::manifest(&fs, "netprobe")
         .map_err(|e| fail("manifest", e))?
         .ok_or("netprobe nema manifest")?;
-    let session = crate::apps::net_session(root, &m)
+    let session = crate::apps::net_session(root, &m, 0)
         .map_err(|e| fail("relace podle manifestu", e))?
         .ok_or("manifest nechce sit")?;
     let app = crate::apps::spawn(s, "netprobe", vec![StartHandle::user(session.into_channel().map_err(|e| fail("kanal relace", e))?.into_handle())])
@@ -530,7 +530,7 @@ fn audit_and_stats(s: &Startup) -> TestResult {
     check!(probe.sockets >= 2, "spojeni aplikace");
     // Relace aplikace audit cist nesmi.
     check_eq!(
-        crate::apps::net_session(root, &manifest::Manifest::parse("[app]\nid = \"x\"\n[network]\nrights = [\"info\"]\n").unwrap())
+        crate::apps::net_session(root, &manifest::Manifest::parse("[app]\nid = \"x\"\n[network]\nrights = [\"info\"]\n").unwrap(), 0)
             .map_err(|e| fail("relace", e))?
             .ok_or("relace")?
             .audit(0, 1)
@@ -609,6 +609,7 @@ fn ask_backlog_cancel(s: &Startup) -> TestResult {
     const ME: &str = "org.magnumopus.nettest";
     let app = root
         .restrict_with(&Restriction {
+            scope: 0,
             rights: rights::CLIENT,
             policy: netproto::Policy::only(Vec::new()),
             app: String::from(ME),

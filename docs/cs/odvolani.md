@@ -270,10 +270,10 @@ Rezervováno koordinátorem; píše se proti `COUNT` po sloučení `HANDLE_INFO`
 
 ## Postup
 
-0. **Hned, bez jádra:** produkční cesty odvolání pro okna, zvuk, síť
-   a lístky (dnes jen za `feature = "tests"`) s testy v produkční cestě;
-   handle kruhu audiod jen s potřebnými právy (bez `DUPLICATE` velikosti
-   a pečetění). Samostatný commit.
+0. **Bez jádra** **[ověřeno v QEMU]**: produkční cesty odvolání pro okna,
+   zvuk, síť a lístky s testy v produkční cestě; handle kruhu audiod jen
+   s potřebnými právy (kruh `BASIC | READ | WRITE | MAP`, událost
+   `BASIC | SIGNAL`). Popis níže v [Krok 0](#krok-0-služba-odvolání-v-initu).
 1. Jádro: `Revoker`, `VMO_ALIAS`, `REVOKER_REVOKE`, `REVOKED`, self-testy
    a měření na obou architekturách.
 2. fsd: odvolávač na relaci, okna souborů jen přes alias, `REVOKE` relace
@@ -285,3 +285,39 @@ Rezervováno koordinátorem; píše se proti `COUNT` po sloučení `HANDLE_INFO`
 
 Nalezeno při návrhu: audiod dává klientovi handle kruhu s plnými právy
 (`duplicate(None)`); oprava v kroku 0.
+
+## Krok 0: služba odvolání v initu
+
+**[ověřeno v QEMU]** (bez změny jádra). Jedna služba `user/init/src/revoke.rs`
+odebere aplikaci v relaci uživatele síť, okna a zvuk. Volající jdou všichni
+přes ni:
+
+| Volající | Cesta | Oprávnění |
+|---|---|---|
+| příkaz `app revoke <aplikace> [net\|gui\|audio\|all] [--session N]` | `powerproto` `APP_REVOKE` (18), seznam `app` = `APP_LIST` (19) | vlastní relace bez dotazu, cizí relace úkon správy `APP_REVOKE` (10) |
+| Nastavení (vlákno GUI, dávka D3) | služba nastavení v initu volá `revoke::run` a `revoke::apps` přímo | jen vlastní relace |
+| odhlášení, konec vzdálené relace | `revoke::session_ended` | systém |
+| `permissions revoke` (mikrofon) | `revoke::permission_revoked` | uživatel relace |
+
+- **Relace v identitě:** odvolání platí jen v jedné relaci uživatele. Relaci
+  nese síť (`Restriction::scope`), okno (`ConnectInfo::session`) i zvuk
+  (`Recipe::session`); `*` = všechny aplikace relace, jen s relací.
+- **Chráněné:** služby systému z initfs (`revoke::PROTECTED`: init, fsd,
+  compd, netd, audiod, accountd, launchd, ...) odvolat nejde
+  (`ACCESS_DENIED`).
+- **Lístky** drží supervisor, proto žádost provede jeho kolo (fronta,
+  probuzení kanálem); vlákna žádost jen zařadí.
+- **Eskalace:** u `all` se aplikace po **5 s** ukončí (job programu ze
+  shellu: launchd ho initu vrátí s příznakem `RETURN_JOB`, aplikace
+  plochy: job aplikace). Při odhlášení se všechno odvolá hned a job
+  relace skončí po **1 s** (člověk odchází, aplikace už nemají okna;
+  krátká lhůta, aby po odhlášení nic dlouho neběželo).
+- **Audit:** každé odvolání (i odmítnuté) jde do logu: kdo, komu, co,
+  kolik lístků, oken, zvukových relací a kanálů sítě.
+
+Testy (produkční cesta, ne `feature = "tests"`): `ucty: tvrde odvolani
+aplikace (app revoke)` (seznam, chráněná služba, cizí relace, běžící
+program ukončený po lhůtě), `sit: odvolani v jedne relaci uzivatele`,
+`role Gui: odvolani identity zavre okna i potomkum` (sada `gui`), `sdl: role Audio - odvolani zvuku zastavi potomka` a `sdl: zvuk - ... odvolani` (mikrofon),
+`wine: tvrde odvolani bezici aplikace` (sada `wine` jen s diskem Wine,
+`--wine`; zatím nespuštěno).

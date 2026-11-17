@@ -268,6 +268,7 @@ impl Service {
                 continue;
             };
             ops::progress(stack, o, &mut created);
+            inherit_scope(o, &mut created);
             if ops::busy(o) {
                 self.pending.insert(i);
             }
@@ -385,7 +386,10 @@ impl Service {
             }
             match o.ch.try_read() {
                 // Handly v dotazech protokol nepouziva: zahodi se.
-                Ok(msg) => ops::on_message(stack, o, msg.data, &mut created),
+                Ok(msg) => {
+                    ops::on_message(stack, o, msg.data, &mut created);
+                    inherit_scope(o, &mut created);
+                }
                 Err(Error::ShouldWait) => break,
                 Err(_) => {
                     closed = true;
@@ -412,24 +416,29 @@ impl Service {
         true
     }
 
-    /// Zpravy initu na ridicim kanalu. `revoke\0<identita>`: zavre vsechny
-    /// relace a sockety identity (i kanaly predane jinym procesum po
-    /// `DUP`); odpoved `revoked <pocet kanalu>`.
+    /// Zpravy initu na ridicim kanalu. `revoke\0<identita>[\0<relace>]`:
+    /// zavre vsechny relace a sockety identity (s relaci jen v teto relaci
+    /// uzivatele; i kanaly predane jinym procesum po `DUP`); odpoved
+    /// `revoked <pocet kanalu>`.
     fn control_messages(&mut self, stack: &mut Stack) {
         while let Ok(m) = self.control.try_read() {
-            let Some(app) = m.data.strip_prefix(REVOKE_PREFIX) else { continue };
-            let app = core::str::from_utf8(app).unwrap_or("");
+            let Some(rest) = m.data.strip_prefix(REVOKE_PREFIX) else { continue };
+            let (app, scope) = parse_revoke(rest);
             let mut n = 0;
-            if !app.is_empty() {
+            // `*` = vsechny aplikace relace (odhlaseni), jen s relaci.
+            if !app.is_empty() && !(app == "*" && scope == 0) {
                 let doomed: Vec<usize> = (0..self.objs.len())
-                    .filter(|&i| matches!(&self.objs[i], Some(o) if obj::identity(&o.kind.borrow()) == app))
+                    .filter(|&i| {
+                        matches!(&self.objs[i], Some(o) if (app == "*" || obj::identity(&o.kind.borrow()) == app)
+                            && (scope == 0 || o.own_scope() == scope))
+                    })
                     .collect();
                 for i in doomed {
                     self.free(stack, i);
                     n += 1;
                 }
             }
-            println!("netd: sit {app} odvolana ({n} kanalu zavreno)");
+            println!("netd: sit {app} (relace {scope}) odvolana ({n} kanalu zavreno)");
             let _ = self.control.write(alloc::format!("revoked {n}").as_bytes(), Vec::new());
         }
     }
@@ -461,4 +470,21 @@ impl Service {
             self.to_arm.push((i, self.gens[i]));
         }
     }
+}
+
+/// Nove objekty zdedi relaci objektu, ze ktereho vznikly (relace site si
+/// ji nese v omezenich sama).
+fn inherit_scope(parent: &Obj, created: &mut [Obj]) {
+    let scope = parent.own_scope();
+    for n in created.iter_mut() {
+        n.scope = scope;
+    }
+}
+
+/// `<identita>[\0<relace>]` -> (identita, relace; 0 = vsechny relace).
+pub fn parse_revoke(rest: &[u8]) -> (&str, u64) {
+    let mut parts = rest.splitn(2, |&b| b == 0);
+    let app = core::str::from_utf8(parts.next().unwrap_or(b"")).unwrap_or("");
+    let scope = parts.next().and_then(|s| core::str::from_utf8(s).ok()).and_then(|s| s.parse().ok()).unwrap_or(0);
+    (app, scope)
 }

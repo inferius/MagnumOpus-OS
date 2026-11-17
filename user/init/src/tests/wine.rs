@@ -30,6 +30,7 @@ pub const TESTS: &[Test] = &[
     ("wine: klavesy z QEMU - WM_KEYDOWN s VK i u pismen, znak jednou (W3)", super::wine_gui::keys),
     ("wine: poznamkovy blok - psani z QEMU, Ulozit jako, Alt+F4 (W3)", super::wine_gui::notepad),
     ("wine: winecfg okno (W3)", super::wine_gui::winecfg),
+    ("wine: tvrde odvolani bezici aplikace (okna, sit, zvuk)", super::wine_gui::revoke),
     // W4 (wine_w4.rs).
     ("wine: schranka z nasi aplikace do poznamkoveho bloku (W4)", super::wine_w4::clipboard_to_wine),
     ("wine: ton pres WAV, mmdevapi -> audiod (W4)", super::wine_w4::tone_via_audiod),

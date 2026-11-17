@@ -165,7 +165,7 @@ pub const GROUPS: &[(&str, &[&str])] = &[
     ("Úlohy", &["tasks", "jobs", "fg", "wait", "kill", "cancel"]),
     ("Relace a bezpečnost", &["undo", "preview", "history", "run", "error", "exit"]),
     ("Nápověda", &["help", "explain"]),
-    ("Účet a oprávnění", &["permissions", "acl", "ssh-key", "ssh-keygen", "remote-access"]),
+    ("Účet a oprávnění", &["permissions", "app", "acl", "ssh-key", "ssh-keygen", "remote-access"]),
     (
         "Systém",
         &[
@@ -299,6 +299,10 @@ pub const BUILTINS: &[Sig] = &[
     sig!("permissions", "system-permissions", &[opt("action", Kind::Str), opt("app", Kind::Str), opt("permission", Kind::Str)], None,
         NOFLAGS, IN, Io::Records(&["app", "permission", "allowed"]),
         "povolení aplikací (mikrofon): bez argumentu výpis, `permissions revoke <aplikace> [microphone]`"),
+    sig!("app", "system-app", &[opt("action", Kind::Str), opt("app", Kind::Str), opt("what", Kind::Str)], None,
+        &[Flag { long: "session", short: None, value: Some(Kind::Int), help: "relace (výchozí vlastní; cizí potvrdí správce)" }], IN,
+        Io::Records(&["app", "holds"]),
+        "aplikace v relaci: bez argumentu seznam, `app revoke <aplikace> [net|gui|audio|all]` jí odebere přístup hned"),
     sig!("sshd", "remote-sshd", &[opt("action", Kind::Str)], None, NOFLAGS, IN,
         Io::Records(&["enabled", "running", "port", "host_key", "sessions", "connected"]),
         "vzdálený přístup SSH pro celý počítač: bez argumentu stav, `sshd enable` / `sshd disable` (potvrdí správce)"),

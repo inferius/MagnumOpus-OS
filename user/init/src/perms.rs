@@ -51,6 +51,8 @@ pub fn for_uid(uid: u64, app: &str, perm: &str) -> Result<String> {
     }
     let p = from_shell_word(perm).ok_or(Error::InvalidArgs)?;
     call(&ChanMsg::Revoke { uid, app_id: String::from(app), perm: p })?;
+    // Zive relace aplikace se zuzi hned (ne az pri dalsim spusteni).
+    crate::revoke::permission_revoked(uid, app, p);
     Ok(format!("Povolení {perm} pro {app} odvoláno (aplikace se příště zeptá znovu)."))
 }
 

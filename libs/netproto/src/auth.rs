@@ -208,6 +208,9 @@ pub struct Layer {
     /// Identita aplikace (z manifestu), prazdna = bez identity.
     pub app: String,
     pub ask: bool,
+    /// Relace uzivatele, ve ktere aplikace bezi (0 = bez relace); odvolani
+    /// v jedne relaci (docs/cs/odvolani.md).
+    pub scope: u64,
 }
 
 /// Popis zuzeni relace (`op::RESTRICT`).
@@ -221,6 +224,9 @@ pub struct Restriction {
     /// [`layer_flags`].
     pub flags: u8,
     pub quota: Quota,
+    /// Relace uzivatele (0 = zdedit). Jednou nastavenou relaci zuzeni
+    /// nezmeni (jina = `INVALID_ARGS`).
+    pub scope: u64,
 }
 
 /// Nejdelsi identita aplikace.
@@ -241,6 +247,7 @@ impl Restriction {
         self.policy.put(w);
         w.u8(self.flags).str(&self.app);
         w.u32(self.quota.sockets).u64(self.quota.bytes).u32(self.quota.ops);
+        w.u64(self.scope);
     }
 
     pub fn get(r: &mut Reader) -> Result<Self> {
@@ -253,6 +260,7 @@ impl Restriction {
             bytes: r.u64()?,
             ops: r.u32()?,
         };
+        let scope = r.u64()?;
         if flags & !layer_flags::ALL != 0 || app.len() > MAX_APP_ID || !valid_app_id(&app) {
             return Err(Error::InvalidArgs);
         }
@@ -262,6 +270,7 @@ impl Restriction {
             app,
             flags,
             quota,
+            scope,
         })
     }
 }
@@ -343,6 +352,10 @@ impl Auth {
         if self.layers.len() >= MAX_LAYERS {
             return Err(Error::NoResources);
         }
+        if r.scope != 0 && self.scope() != 0 && r.scope != self.scope() {
+            // Relaci uz nastavil rodic: aplikace se z ni nevymani.
+            return Err(Error::InvalidArgs);
+        }
         if r.flags & layer_flags::ASK != 0 && r.app.is_empty() {
             // Dotaz bez identity by uzivatel nemel s cim spojit.
             return Err(Error::InvalidArgs);
@@ -359,6 +372,7 @@ impl Auth {
             policy: r.policy,
             app: r.app,
             ask: r.flags & layer_flags::ASK != 0,
+            scope: r.scope,
         });
         Ok(Self {
             rights: self.rights & r.rights,
@@ -396,6 +410,11 @@ impl Auth {
         } else {
             Err(Error::AccessDenied)
         }
+    }
+
+    /// Relace uzivatele (vrstva, ktera ji nastavila; 0 = bez relace).
+    pub fn scope(&self) -> u64 {
+        self.layers.iter().find(|l| l.scope != 0).map_or(0, |l| l.scope)
     }
 
     /// Identita aplikace (nejvnitrnejsi vrstva s identitou), pro audit.

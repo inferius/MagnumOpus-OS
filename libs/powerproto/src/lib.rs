@@ -110,11 +110,32 @@ pub enum Request {
     /// nebo [`Reply::Failed`]; `sshd-enable` / `sshd-disable` (ukon spravy)
     /// odpovi [`Reply::Ok`] s kanalem a vysledek prijde na nej.
     Ssh { op: String, arg: String, password: String },
+    /// Jen kanal shell nebo Nastaveni -> init: tvrde odvolani aplikace
+    /// (prikaz `app revoke`, `docs/cs/odvolani.md`). `what` bity
+    /// [`revoke`], `session` 0 = vlastni relace volajiciho. Ve vlastni
+    /// relaci bez ukonu spravy, jinak `ELEVATE` `APP_REVOKE`. Odpoved
+    /// [`Reply::Ok`] s kanalem (handle), na ktery prijde [`Reply::Text`]
+    /// (co se zavrelo) nebo [`Reply::Failed`] (`ACCESS_DENIED` u
+    /// chranenych sluzeb systemu).
+    AppRevoke { app: String, what: u8, session: u64 },
+    /// Jen kanal shell nebo Nastaveni -> init: aplikace bezici v relaci
+    /// (`session` 0 = vlastni). Odpoved [`Reply::Text`], radek na aplikaci
+    /// `identita\tco drzi` (`okna`, `program`).
+    AppList { session: u64 },
 }
 
 /// Operace prikazu `update` ([`Request::Update`]): "" = instalace nove
 /// verze, `status`, `rollback`.
 pub const UPDATE_OPS: [&str; 3] = ["", "status", "rollback"];
+
+/// Co odvolat ([`Request::AppRevoke`]).
+pub mod revoke {
+    pub const NET: u8 = 1;
+    pub const GUI: u8 = 2;
+    pub const AUDIO: u8 = 4;
+    /// Vse; po lhute se aplikace ukonci (eskalace).
+    pub const ALL: u8 = NET | GUI | AUDIO;
+}
 
 /// Nejvetsi obsah jednoho zapisu [`Request::SystemFile`] (zprava kanalu
 /// ma 64 KiB vcetne cesty).
@@ -240,6 +261,8 @@ mod op {
     #[allow(dead_code)]
     pub const DEV_MODE: u32 = 15;
     pub const UPDATE: u32 = 17;
+    pub const APP_REVOKE: u32 = 18;
+    pub const APP_LIST: u32 = 19;
 
     pub const R_OK: u32 = 100;
     pub const R_FAILED: u32 = 101;
@@ -272,7 +295,15 @@ impl Request {
             #[cfg(feature = "dev-mode")]
             Request::DevMode { .. } => op::DEV_MODE,
             Request::Ssh { .. } => op::SSH,
+            Request::AppRevoke { .. } => op::APP_REVOKE,
+            Request::AppList { .. } => op::APP_LIST,
         });
+        if let Request::AppRevoke { app, what, session } = self {
+            w.str(app).u8(*what).u64(*session);
+        }
+        if let Request::AppList { session } = self {
+            w.u64(*session);
+        }
         if let Request::Ssh { op, arg, password } = self {
             w.str(op).str(arg).str(password);
         }
@@ -332,6 +363,14 @@ impl Request {
                 }
                 Request::Update { op }
             }
+            op::APP_REVOKE => {
+                let (app, what, session) = (r.str()?, r.u8()?, r.u64()?);
+                if app.is_empty() || app == "*" || what == 0 || what & !revoke::ALL != 0 {
+                    return Err(Error::InvalidArgs);
+                }
+                Request::AppRevoke { app, what, session }
+            }
+            op::APP_LIST => Request::AppList { session: r.u64()? },
             #[cfg(feature = "dev-mode")]
             op::DEV_MODE => Request::DevMode { set: r.u8()? },
             _ => return Err(Error::InvalidArgs),

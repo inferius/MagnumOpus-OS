@@ -111,9 +111,15 @@ pub fn spawn_from(fs: &Initfs, name: &str, handles: Vec<StartHandle>, parent: Op
 }
 
 /// Relace site pro aplikaci podle manifestu (`None` = manifest sit nechce).
-pub fn net_session(root: &Net, m: &Manifest) -> Result<Option<Net>> {
+/// `scope` = relace uzivatele (0 = systemova sluzba): odvolani aplikace
+/// jen v teto relaci (docs/cs/odvolani.md).
+pub fn net_session(root: &Net, m: &Manifest, scope: u64) -> Result<Option<Net>> {
     match &m.network {
         None => Ok(None),
-        Some(r) => root.restrict_with(r).map(Some),
+        Some(r) => {
+            let mut r = r.clone();
+            r.scope = scope;
+            root.restrict_with(&r).map(Some)
+        }
     }
 }

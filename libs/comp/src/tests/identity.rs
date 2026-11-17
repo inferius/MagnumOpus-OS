@@ -2,6 +2,7 @@
 //! relaci okna (role `Gui`, napr. Wine), je neobejdou. Odvolani GUI
 //! identity najde vsechna jeji spojeni.
 
+use guiproto::control::ConnectInfo;
 use super::*;
 use crate::scene::{MAX_IDENTITY_CLIENTS, MAX_WINDOWS};
 
@@ -52,10 +53,17 @@ fn identity_client_limit_and_revoke_list() {
     assert!(!t.c.can_add_client(&info("wine", "wine")), "fork-bomba spojeni neprojde");
     assert!(t.c.can_add_client(&info("jina", "jina")));
     let other = t.client("jina");
-    let mut of = t.c.clients_of("wine");
+    let mut of = t.c.clients_of("wine", 0);
     of.sort();
     assert_eq!(of, ids);
-    assert_eq!(t.c.clients_of("jina"), vec![other]);
+    assert_eq!(t.c.clients_of("jina", 0), vec![other]);
+    // Relace: klienti bez relace (0) do odvolani v relaci 5 nepatri.
+    assert!(t.c.clients_of("wine", 5).is_empty());
+    let in5 = t.c.add_client(ConnectInfo { session: 5, ..info("jina", "jina") }, t.now);
+    assert_eq!(t.c.clients_of("jina", 5), vec![in5], "jen klient z relace 5");
+    assert_eq!(t.c.clients_of("jina", 0).len(), 2, "bez relace = vsechny relace");
+    assert_eq!(t.c.clients_of("*", 5), vec![in5], "vsechny aplikace relace 5");
+    assert!(t.c.clients_of("*", 0).is_empty(), "vsechny aplikace vsech relaci nikdy");
     // Po zavreni spojeni (odvolani) misto zase je.
     for id in ids {
         t.c.remove_client(id);

@@ -286,6 +286,7 @@ pub fn launch(d: &mut Launchd, r: &mut Reader, handles: Vec<Handle>) -> Result<(
 
     let mut opts = Options::default();
     let mut launched = 0u8;
+    let app_id = manifest.as_ref().map(|m| m.id.clone()).unwrap_or_default();
     if let Some(m) = manifest.as_ref() {
         if m.terminal_vt {
             launched |= launchproto::launched::TERMINAL_VT;
@@ -302,7 +303,14 @@ pub fn launch(d: &mut Launchd, r: &mut Reader, handles: Vec<Handle>) -> Result<(
     }
     let (process, _, control) = libos::spawn::spawn_from(&job, &name, &image, start, opts, origin)
         .map_err(|e| fail(e, format!("{name}: spusteni")))?;
-    // Job zije s procesem (proces drzi svuj job); handle tu neni potreba.
+    let mut hs = alloc::vec![process.into_handle(), control.into_handle()];
+    // Job zije s procesem (proces drzi svuj job); volajici ho dostane jen
+    // na zadost (init: eskalace odvolani).
+    if req.flags & flags::RETURN_JOB != 0 {
+        hs.push(job.handle().duplicate(None).map_err(|e| fail(e, "job potomka"))?);
+    }
     drop(job);
-    Ok((alloc::vec![process.into_handle(), control.into_handle()], alloc::vec![launched]))
+    let mut data = alloc::vec![launched];
+    data.extend_from_slice(app_id.as_bytes());
+    Ok((hs, data))
 }

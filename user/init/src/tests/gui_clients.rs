@@ -42,6 +42,7 @@ pub fn many_clients(_: &Startup) -> TestResult {
                 perms: Vec::new(),
                 actions: Vec::new(),
                 system: false,
+                session: 0,
             };
             let ch = s.gui.channel(&info.encode()).map_err(|e| fail(&format!("klient {i}"), e))?;
             chans.push(ch);
@@ -55,7 +56,7 @@ pub fn many_clients(_: &Startup) -> TestResult {
         }
         // Zavrit kazdeho druheho; zbyli a novy klient dal funguji.
         let keep: Vec<Channel> = chans.into_iter().enumerate().filter(|(i, _)| i % 2 == 1).map(|(_, c)| c).collect();
-        let info = ConnectInfo { id: "test.klient-po".into(), name: "Po".into(), perms: Vec::new(), actions: Vec::new(), system: false };
+        let info = ConnectInfo { id: "test.klient-po".into(), name: "Po".into(), perms: Vec::new(), actions: Vec::new(), system: false, session: 0 };
         let late = s.gui.channel(&info.encode()).map_err(|e| fail("klient po zavreni", e))?;
         hello(&late)?;
         welcome(&late, N)?;

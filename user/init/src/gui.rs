@@ -304,8 +304,8 @@ pub fn session_notify(uid: u64) {
 pub struct Gui {
     pub shared: CompdRef,
     pub apps: Vec<App>,
-    /// Aplikace relaci: (relace, index v `apps`); odhlaseni je ukonci.
-    pub session_apps: Vec<(u64, usize)>,
+    /// Aplikace relaci: (relace, index v `apps`, identita z manifestu).
+    pub session_apps: Vec<(u64, usize, String)>,
     /// Velikost obrazovky.
     #[cfg_attr(not(feature = "tests"), allow(dead_code))]
     pub size: (u32, u32),
@@ -425,6 +425,7 @@ pub fn recipe(startup: &Startup, name: &str) -> Result<ConnectInfo> {
         name: m.as_ref().map_or_else(|| String::from(name), |m| m.name.clone()),
         perms,
         actions,
+        session: 0,
     })
 }
 
@@ -492,27 +493,49 @@ impl Gui {
     /// prezije pad kompozitoru (relace a listek od supervisoru `sup`),
     /// s dalsimi handly aplikace za listkem (napr. kanal terminalu).
     pub fn launch_for_session(&mut self, startup: &Startup, name: &str, sup: &mut Supervisor, mut extra: Vec<StartHandle>, session: u64) -> Result<usize> {
-        let info = recipe(startup, name)?;
+        let mut info = recipe(startup, name)?;
+        // Relace v identite: odvolani aplikace jen v teto relaci.
+        info.session = session;
         let job = crate::session::job(session)?;
         let (ch, lease) = sup.session(NAME, info.encode())?;
         // Zvuk s pravy aplikace (bez zvukove sluzby aplikace bezi bez zvuku).
         let uid = crate::session::uid(session).unwrap_or(0);
-        extra.extend(audio_handles(startup, name, sup, uid));
+        extra.extend(audio_handles(startup, name, sup, uid, session));
         // Oznameni s identitou z manifestu.
         extra.extend(crate::notify::app_handles(startup, name, uid));
+        let id = info.id.clone();
         let i = self.launch_in(startup, name, ch, lease, extra, Some(&job))?;
-        self.session_apps.push((session, i));
+        self.session_apps.push((session, i, id));
         Ok(i)
     }
 
-    /// Konec relace: jeji aplikace ukoncit.
+    /// Konec relace: aplikace zapomenout. Ukonci je job relace po lhute
+    /// odhlaseni (`crate::revoke`, eskalace), okna uz zavrelo odvolani.
     pub fn close_session(&mut self, session: u64) {
-        for (_, i) in self.session_apps.iter().filter(|(s, _)| *s == session) {
-            if let Some(a) = self.apps.get(*i) {
-                let _ = a.process.kill();
+        self.session_apps.retain(|(s, _, _)| *s != session);
+    }
+
+    /// Identity aplikaci relace (seznam pro `app list`).
+    pub fn apps_in(&self, session: u64) -> Vec<String> {
+        let mut v: Vec<String> = self.session_apps.iter().filter(|(s, i, _)| *s == session && self.apps.get(*i).is_some()).map(|(_, _, id)| id.clone()).collect();
+        v.sort();
+        v.dedup();
+        v
+    }
+
+    /// Ukonci aplikaci `app` relace `session` (`*` = vsechny; eskalace
+    /// odvolani). Vraci pocet ukoncenych.
+    pub fn kill_app(&mut self, session: u64, app: &str) -> usize {
+        let mut n = 0;
+        for (_, i, _) in self.session_apps.iter().filter(|(s, _, id)| *s == session && (app == "*" || id == app)) {
+            if let Some(a) = self.apps.get(*i)
+                && a.job.kill(libos::abi::process::EXIT_KILLED).is_ok()
+            {
+                n += 1;
             }
         }
-        self.session_apps.retain(|(s, _)| *s != session);
+        self.session_apps.retain(|(s, _, id)| !(*s == session && (app == "*" || id == app)));
+        n
     }
 
     /// Spusti aplikaci: handly 0 = okno, 1 = listek, pak `extra`.
@@ -535,22 +558,19 @@ impl Gui {
     }
 }
 
-/// Odvola aplikaci `app` (id z manifestu) pravo na GUI: supervisor zrusi
-/// vsechny listky jeji identity u kompozitoru i z nich odvozene (role
-/// `Gui` potomku) a kompozitor zavre vsechna jeji spojeni (okna).
-/// Vraci (pocet listku, pocet spojeni).
-#[cfg(feature = "tests")]
-pub fn revoke(gui: &Gui, sup: &mut Supervisor, app: &str) -> Result<(usize, usize)> {
-    let leases = sup.revoke_leases(NAME, |r| ConnectInfo::decode(r).is_ok_and(|i| i.id == app));
-    let (n, _) = gui.command(format!("{} {app}", control::REVOKE).as_bytes(), Vec::new())?;
-    println!("init: GUI aplikace {app} odvolano ({leases} listku, {n} spojeni)");
-    Ok((leases, n.parse().unwrap_or(0)))
+/// Listky GUI aplikace `app` (id z manifestu, `*` = vsechny aplikace
+/// relace) v relaci `session` (0 = ve vsech) u kompozitoru i z nich
+/// odvozene (role `Gui` potomku): supervisor je zrusi, obnova spojeni uz
+/// neprojde. Spojeni (okna) zavre kompozitor (`revoke`, `crate::revoke`).
+/// Vraci pocet listku.
+pub fn revoke_leases(sup: &mut Supervisor, app: &str, session: u64) -> usize {
+    sup.revoke_leases(NAME, |r| ConnectInfo::decode(r).is_ok_and(|i| (app == "*" || i.id == app) && (session == 0 || i.session == session)))
 }
 
 /// Relace zvuku aplikace (`tag::AUDIO`, `tag::AUDIO_LEASE`): recept
 /// z manifestu (identita, jmeno, `[audio] capture`) a uzivatele relace.
 /// Prazdne, kdyz zvukova sluzba nebezi nebo program nema manifest.
-pub fn audio_handles(startup: &Startup, name: &str, sup: &mut Supervisor, uid: u64) -> Vec<StartHandle> {
+pub fn audio_handles(startup: &Startup, name: &str, sup: &mut Supervisor, uid: u64, session: u64) -> Vec<StartHandle> {
     let Ok(fs) = Initfs::open(startup) else { return Vec::new() };
     let Ok(Some(m)) = crate::apps::manifest(&fs, name) else { return Vec::new() };
     let r = audioproto::session::Recipe {
@@ -558,6 +578,7 @@ pub fn audio_handles(startup: &Startup, name: &str, sup: &mut Supervisor, uid: u
         app_name: m.name.clone(),
         uid,
         capture: if m.audio_capture { audioproto::session::Capture::Ask } else { audioproto::session::Capture::No },
+        session,
     };
     match crate::audio::app_session(sup, &r) {
         Ok((ch, lease)) => alloc::vec![

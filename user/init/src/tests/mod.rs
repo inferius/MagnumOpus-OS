@@ -12,6 +12,7 @@ mod accounts;
 mod accounts_shell;
 mod exec;
 mod exec_vt;
+mod revoke;
 mod ssh_client;
 mod ssh_vt;
 mod agent;

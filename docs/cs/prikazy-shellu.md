@@ -11,7 +11,7 @@
 - **Úlohy:** [`tasks`](#tasks), [`jobs`](#jobs), [`fg`](#fg), [`wait`](#wait), [`kill`](#kill), [`cancel`](#cancel)
 - **Relace a bezpečnost:** [`undo`](#undo), [`preview`](#preview), [`history`](#history), [`run`](#run), [`error`](#error), [`exit`](#exit)
 - **Nápověda:** [`help`](#help), [`explain`](#explain)
-- **Účet a oprávnění:** [`permissions`](#permissions), [`acl`](#acl), [`ssh-key`](#ssh-key), [`ssh-keygen`](#ssh-keygen), [`remote-access`](#remote-access)
+- **Účet a oprávnění:** [`permissions`](#permissions), [`app`](#app), [`acl`](#acl), [`ssh-key`](#ssh-key), [`ssh-keygen`](#ssh-keygen), [`remote-access`](#remote-access)
 - **Systém:** [`audio`](#audio), [`theme`](#theme), [`sshd`](#sshd), [`system`](#system), [`update`](#update), [`loglevel`](#loglevel), [`report`](#report), [`install`](#install), [`shutdown`](#shutdown), [`reboot`](#reboot)
 
 ## Soubory
@@ -1810,6 +1810,44 @@ permissions revoke org.libsdl.testaudio
 **Chyby:** `SH_ARGS`, `NOT_FOUND`, `ACCESS_DENIED`, `NOT_SUPPORTED`
 
 **Souvisí:** [`audio`](#audio)
+
+
+### `app`
+
+aplikace v relaci: bez argumentu seznam, `app revoke <aplikace> [net|gui|audio|all]` jí odebere přístup hned
+
+Bez argumentu vypíše aplikace běžící v relaci (`app`, `holds`: `okna` = aplikace s okny, `program` = program ze shellu). `app revoke <aplikace>` aplikaci hned odebere přístup: `net` zavře její sockety, `gui` okna, `audio` zvuk, `all` (výchozí) vše a když do 5 s neskončí, systém ji ukončí. Ve vlastní relaci bez dotazu, cizí relaci (`--session N`) potvrdí správce. Služby systému odebrat nejde.
+
+```shell
+app [action] [app] [what] [--session hodnota]
+```
+
+Plné jméno `system-app` · vstup: nic · výstup: tabulka (app, holds)
+
+| Argument | Typ | Výchozí | Popis |
+|---|---|---|---|
+| `[action]` | text |  | revoke (odebrat), bez něj seznam |
+| `[app]` | text |  | identita aplikace ze seznamu |
+| `[what]` | text | all | net, gui, audio nebo all |
+| `--session` | číslo |  | relace (výchozí vlastní; cizí potvrdí správce) |
+
+Aplikace v relaci.
+
+```shell
+app
+```
+
+Přehrávač hned zmlkne.
+
+```shell
+app revoke org.example.player audio
+```
+
+**Potřebuje:** přihlášená relace (cizí relace: potvrzení správce)
+
+**Chyby:** `SH_ARGS`, `ACCESS_DENIED`, `NOT_FOUND`, `CANCELED`, `NOT_SUPPORTED`
+
+**Souvisí:** [`permissions`](#permissions)
 
 
 ### `acl`

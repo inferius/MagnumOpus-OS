@@ -31,7 +31,7 @@ pub(crate) fn call(it: &mut Interp, host: &mut dyn Host, name: &str, a: Args, in
         "echo" | "log" | "lines" | "split" | "join" | "trim" | "upper" | "lower" | "contains" | "starts-with"
         | "ends-with" | "replace" | "from" | "to" | "describe" => text::call(it, host, name, a, input),
         "audio" => audio::call(it, host, a),
-        "theme" | "permissions" => system::call(host, name, a),
+        "theme" | "permissions" | "app" => system::call(host, name, a),
         "acl" => acl::call(it, host, a),
         "sshd" | "ssh-key" | "ssh-keygen" | "remote-access" => remote::call(it, host, name, a, input),
         "start" => start::call(it, host, a),

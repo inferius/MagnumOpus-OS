@@ -178,6 +178,8 @@ enum Item {
     Sessions,
     /// Sluzba "otevri cestu" (`crate::open`).
     Open,
+    /// Zadosti o tvrde odvolani (`crate::revoke`).
+    Revoke,
 }
 
 impl Default for Supervisor {
@@ -342,6 +344,10 @@ impl Supervisor {
             items.push((h, *m));
             what.push(Item::Open);
         }
+        if let Some(h) = crate::revoke::wait_handle() {
+            items.push((h, Signals::READABLE));
+            what.push(Item::Revoke);
+        }
         let wake = [deadline, self.next_due(), self.leases_due()]
             .into_iter()
             .flatten()
@@ -387,6 +393,7 @@ impl Supervisor {
                 Item::Launcher => launch_ready = sig.intersects(Signals::READABLE | Signals::PEER_CLOSED),
                 Item::Sessions => sessions_ready = sig.intersects(Signals::READABLE),
                 Item::Open => open_ready |= sig.intersects(Signals::READABLE | Signals::PEER_CLOSED),
+                Item::Revoke => {}
                 Item::Service(_) | Item::Starting(_) => {}
             }
         }
@@ -415,6 +422,7 @@ impl Supervisor {
             crate::open::poll(startup, self);
         }
         crate::power::run_pending(self);
+        crate::revoke::run_pending(self);
         self.start_timeouts();
         self.restart_due(startup, &mut out);
         self.serve_pending(&mut out);

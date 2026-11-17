@@ -346,6 +346,39 @@ impl Env for SysEnv {
         }
     }
 
+    /// `app revoke`: tvrde odvolani aplikace (init; cizi relace po dialogu
+    /// spravy, vysledek na kanal z odpovedi).
+    fn app_revoke(&mut self, app: &str, what: u8, session: u64) -> Result<String, Error> {
+        let guard = POWER.lock();
+        let chan = guard.as_ref().ok_or(Error::NotSupported)?;
+        let req = powerproto::Request::AppRevoke { app: String::from(app), what, session };
+        chan.write(&req.encode(), Vec::new())?;
+        let mut m = chan.read(Some(time::deadline_after(Duration::from_secs(10))))?;
+        if let Ok(powerproto::Reply::Ok) = powerproto::Reply::decode(&m.data) {
+            let h = m.handles.pop().ok_or(Error::Corrupted)?;
+            drop(guard);
+            m = Channel::from_handle(h).read(Some(time::deadline_after(Duration::from_secs(120))))?;
+        }
+        match powerproto::Reply::decode(&m.data)? {
+            powerproto::Reply::Text(t) => Ok(t),
+            powerproto::Reply::Failed(e) => Err(e),
+            _ => Err(Error::Corrupted),
+        }
+    }
+
+    /// `app`: aplikace relace (init).
+    fn app_list(&mut self, session: u64) -> Result<String, Error> {
+        let guard = POWER.lock();
+        let chan = guard.as_ref().ok_or(Error::NotSupported)?;
+        chan.write(&powerproto::Request::AppList { session }.encode(), Vec::new())?;
+        let m = chan.read(Some(time::deadline_after(Duration::from_secs(10))))?;
+        match powerproto::Reply::decode(&m.data)? {
+            powerproto::Reply::Text(t) => Ok(t),
+            powerproto::Reply::Failed(e) => Err(e),
+            _ => Err(Error::Corrupted),
+        }
+    }
+
     /// `acl`: jmena uctu (pres init). Radek `uid\tjmeno\tzobrazovane`.
     fn accounts(&mut self) -> Result<Vec<shlang::acl::Account>, Error> {
         let guard = POWER.lock();

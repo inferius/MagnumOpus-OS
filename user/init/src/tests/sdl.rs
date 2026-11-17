@@ -328,7 +328,7 @@ fn audio_permission(startup: &Startup) -> TestResult {
         crate::accounts::give_dialog(d).map_err(|e| fail("dialog pro sluzbu uctu", e))
     })?;
     let _ = crate::perms::for_uid(uid, SDL_APP, "microphone");
-    let recipe = |capture| Recipe { app_id: SDL_APP.into(), app_name: "SDL test MagnumOpus".into(), uid, capture };
+    let recipe = |capture| Recipe { app_id: SDL_APP.into(), app_name: "SDL test MagnumOpus".into(), uid, capture, session: 0 };
     let t = Duration::from_secs(20);
     gt::with(|s| {
         // 1) Bez nahravani v manifestu: ton ano, nahravani ne (bez dialogu).

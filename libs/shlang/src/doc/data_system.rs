@@ -240,6 +240,25 @@ pub const DOCS: &[Doc] = &[
         needs_en: "a signed-in session (decisions belong to the session's user)",
     },
     Doc {
+        name: "app",
+        short_en: "apps in the session: list without arguments, `app revoke <app> [net|gui|audio|all]` takes access away immediately",
+        long_cs: "Bez argumentu vypíše aplikace běžící v relaci (`app`, `holds`: `okna` = aplikace s okny, `program` = program ze shellu). `app revoke <aplikace>` aplikaci hned odebere přístup: `net` zavře její sockety, `gui` okna, `audio` zvuk, `all` (výchozí) vše a když do 5 s neskončí, systém ji ukončí. Ve vlastní relaci bez dotazu, cizí relaci (`--session N`) potvrdí správce. Služby systému odebrat nejde.",
+        long_en: "Without arguments lists the apps running in the session (`app`, `holds`: `okna` = an app with windows, `program` = a program from the shell). `app revoke <app>` takes access away from the app immediately: `net` closes its sockets, `gui` its windows, `audio` its sound, `all` (default) everything and if it does not end within 5 s, the system ends it. In your own session without a question, another session (`--session N`) is confirmed by an administrator. System services cannot be revoked.",
+        args: &[
+            Arg { name: "action", default: "", cs: "revoke (odebrat), bez něj seznam", en: "revoke, without it the list" },
+            Arg { name: "app", default: "", cs: "identita aplikace ze seznamu", en: "the app identity from the list" },
+            Arg { name: "what", default: "all", cs: "net, gui, audio nebo all", en: "net, gui, audio or all" },
+        ],
+        examples: &[
+            Ex { code: "app", cs: "Aplikace v relaci.", en: "Apps in the session.", check: Skip },
+            Ex { code: "app revoke org.example.player audio", cs: "Přehrávač hned zmlkne.", en: "The player goes silent immediately.", check: Skip },
+        ],
+        related: &["permissions"],
+        errors: &["SH_ARGS", "ACCESS_DENIED", "NOT_FOUND", "CANCELED", "NOT_SUPPORTED"],
+        needs_cs: "přihlášená relace (cizí relace: potvrzení správce)",
+        needs_en: "a signed-in session (another session: an administrator's confirmation)",
+    },
+    Doc {
         name: "update",
         short_en: "system update from the server in the settings (an administration action): `update`, `update status`, `update rollback`",
         long_cs: "Bez argumentu zkontroluje server z `/system/config/aktualizace.toml`, ověří podpis a verzi a po potvrzení člověkem s rolí správy (systémový dialog) stáhne novou verzi do druhého slotu na oddílu EFI. Použije se po restartu; když třikrát nenastartuje, zavaděč vrátí současnou verzi. `update status` ukáže sloty, verze, zbývající pokusy a místo; `update rollback` vrátí při dalším startu předchozí verzi, pokud to ochrana proti návratu dovolí.",

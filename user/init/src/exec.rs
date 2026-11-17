@@ -50,6 +50,44 @@ pub fn endpoint(session: u64) -> Result<Channel> {
 /// Konec relace: init zahodi svuj konec (vlakno skonci, az zavrou i okna).
 pub fn close_session(session: u64) {
     ENDPOINTS.lock().retain(|(s, _)| *s != session);
+    PROGRAMS.lock().retain(|p| p.session != session);
+}
+
+/// Program spusteny ze shellu: relace, identita z manifestu a job (strom
+/// procesu aplikace; eskalace tvrdeho odvolani, `crate::revoke`).
+pub struct Program {
+    pub session: u64,
+    pub app: String,
+    pub job: libos::job::Job,
+}
+
+/// Bezici programy ze shellu (skoncene se uklidi pri dalsim pristupu).
+pub static PROGRAMS: spin::Mutex<Vec<Program>> = spin::Mutex::new(Vec::new());
+
+/// Ukonci joby programu `app` v relaci `session` (`*` = vsechny programy
+/// relace). Vraci pocet ukoncenych.
+pub fn kill_programs(session: u64, app: &str) -> usize {
+    let mut l = PROGRAMS.lock();
+    let mut n = 0;
+    l.retain(|p| {
+        if p.session == session && (app == "*" || p.app == app) {
+            if p.job.kill(libos::abi::process::EXIT_KILLED).is_ok() {
+                n += 1;
+            }
+            false
+        } else {
+            true
+        }
+    });
+    n
+}
+
+/// Identity programu bezicich v relaci (seznam pro `app list`).
+pub fn programs_in(session: u64) -> Vec<String> {
+    let mut v: Vec<String> = PROGRAMS.lock().iter().filter(|p| p.session == session && !p.app.is_empty()).map(|p| p.app.clone()).collect();
+    v.sort();
+    v.dedup();
+    v
 }
 
 fn serve(session: u64, ch: Channel) {
@@ -96,7 +134,7 @@ fn run(session: u64, req: &Exec, stdio: Vec<Handle>, tty: Option<Handle>, prompt
     let uid = crate::session::uid(session).ok_or_else(|| err(Error::NotFound, "relace skoncila"))?;
     let fs = session_fs(session, uid, &req.mounts).map_err(|e| err(e, "relace FS programu"))?;
     let job = crate::session::job(session).map_err(|e| err(e, "job relace"))?;
-    let net = if req.net { program_net().map_err(|e| err(e, "relace site"))? } else { None };
+    let net = if req.net { program_net(session).map_err(|e| err(e, "relace site"))? } else { None };
     // Prostredi: domov a jmeno uzivatele relace (napr. `~/.ssh` klienta SSH).
     let name = crate::session::name(session).unwrap_or_default();
     let env = [alloc::format!("HOME=/home/{name}"), alloc::format!("USER={name}")];
@@ -117,7 +155,8 @@ fn run(session: u64, req: &Exec, stdio: Vec<Handle>, tty: Option<Handle>, prompt
     }
     // Klient SSH: kanal podpisu u sluzby uctu (soukromy klic program nema)
     // a jen program z initfs (jmeno si nikdo jiny nevezme).
-    let mut fl = flags::NET_NEEDS_MANIFEST;
+    // Job potomka si init necha (eskalace odvolani, `kill_programs`).
+    let mut fl = flags::NET_NEEDS_MANIFEST | flags::RETURN_JOB;
     if launchproto::exec::SSH_PROGRAMS.contains(&program) {
         fl |= flags::INITFS_ONLY;
         let initfs = crate::install::STARTUP_INITFS.get().ok_or_else(|| err(Error::NotFound, "initfs"))?;
@@ -144,8 +183,18 @@ fn run(session: u64, req: &Exec, stdio: Vec<Handle>, tty: Option<Handle>, prompt
     match r {
         Ok(data) => {
             println!("init: exec {program} v relaci {session} (uzivatel {uid})");
+            let app = data.get(1..).map(|b| String::from_utf8_lossy(b).into_owned()).unwrap_or_default();
+            let mut hs = m.handles;
+            // Shell dostane [proces, kanal k potomkovi]; job zustane initu.
+            if hs.len() >= 3 {
+                let job = libos::job::Job::from_handle(hs.remove(2));
+                let mut l = PROGRAMS.lock();
+                // Skoncene programy (job bez procesu) pryc.
+                l.retain(|p| p.job.processes().is_ok_and(|ps| ps.iter().any(|x| x.flags & libos::abi::job::proc_flags::FINISHED == 0)));
+                l.push(Program { session, app, job });
+            }
             // Priznaky z manifestu (surovy terminal) jdou shellu dal.
-            Ok((m.handles, data.first().copied().unwrap_or(0)))
+            Ok((hs, data.first().copied().unwrap_or(0)))
         }
         Err((e, msg)) => Err((e, if msg.is_empty() { alloc::format!("{program}: {e}") } else { msg })),
     }
@@ -168,9 +217,11 @@ fn session_fs(session: u64, uid: u64, mounts: &[launchproto::exec::Mount]) -> Re
 
 /// Sit pro program: bezna prava klienta i serveru a `RESTRICT` (launchd
 /// ji zuzi manifestem programu); bez nastaveni a auditu. Bez site = `None`.
-fn program_net() -> Result<Option<Handle>> {
+fn program_net(session: u64) -> Result<Option<Handle>> {
     let Some(net) = crate::system::NET.get() else { return Ok(None) };
-    let r = Restriction::new(rights::CLIENT | rights::TCP_LISTEN | rights::PING | rights::RESTRICT, Policy::default());
+    // Relace uzivatele v identite: odvolani programu jen v teto relaci;
+    // launchd ji pri zuzeni manifestem zdedi.
+    let r = Restriction { scope: session, ..Restriction::new(rights::CLIENT | rights::TCP_LISTEN | rights::PING | rights::RESTRICT, Policy::default()) };
     Ok(Some(net.root.restrict_with(&r)?.into_channel()?.into_handle()))
 }
 

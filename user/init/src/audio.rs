@@ -87,23 +87,36 @@ pub fn app_session(sup: &mut crate::supervisor::Supervisor, recipe: &audioproto:
     sup.session("audiod", recipe.encode())
 }
 
-/// Odvola zvuk aplikaci `app` (id z manifestu): supervisor zrusi listky
-/// jeji identity u audiod i z nich odvozene (role `Audio` potomku), audiod
-/// zavre vsechny jeji relace (streamy zmlknou). Vraci (pocet listku, pocet
-/// relaci).
-#[cfg(feature = "tests")]
-pub fn revoke(sup: &mut crate::supervisor::Supervisor, app: &str) -> Result<(usize, usize)> {
-    let leases = sup.revoke_leases("audiod", |r| audioproto::session::Recipe::decode(r).is_ok_and(|x| x.is_some_and(|x| x.app_id == app)));
+/// Listky zvuku aplikace `app` (id z manifestu, `*` = vsechny aplikace
+/// relace) v relaci `session` (0 = ve vsech) u audiod i z nich odvozene
+/// (role `Audio` potomku): supervisor je zrusi. Vraci pocet listku.
+pub fn revoke_leases(sup: &mut crate::supervisor::Supervisor, app: &str, session: u64) -> usize {
+    sup.revoke_leases("audiod", |r| {
+        audioproto::session::Recipe::decode(r).is_ok_and(|x| x.is_some_and(|x| (app == "*" || x.app_id == app) && (session == 0 || x.session == session)))
+    })
+}
+
+/// audiod zavre relace zvuku aplikace (streamy zmlknou). Vraci pocet
+/// relaci. Vola jen `crate::revoke`.
+pub fn revoke_service(app: &str, session: u64) -> Result<usize> {
+    control_call(&alloc::format!("revoke\0{app}\0{session}"))
+}
+
+/// Odebrane povoleni nahravani (`permissions revoke`): audiod zapomene
+/// rozhodnuti relaci aplikace `app` uzivatele `uid` a zavre jejich
+/// nahravani. Vraci pocet zavrenych streamu.
+pub fn capture_off(app: &str, uid: u64) -> Result<usize> {
+    control_call(&alloc::format!("capture-off\0{app}\0{uid}"))
+}
+
+/// Zprava na ridicim kanalu audiod; odpoved = cislo.
+fn control_call(msg: &str) -> Result<usize> {
     let st = STATE.lock();
     let control = st.control.as_ref().ok_or(Error::ServiceUnavailable)?;
     while control.try_read().is_ok() {}
-    let mut m = Vec::from(&b"revoke\0"[..]);
-    m.extend_from_slice(app.as_bytes());
-    control.write(&m, Vec::new())?;
+    control.write(msg.as_bytes(), Vec::new())?;
     let r = control.read(Some(time::deadline_after(REPLY_TIMEOUT)))?;
-    let n = core::str::from_utf8(audioproto::decode_reply(&r.data)?).ok().and_then(|t| t.parse().ok()).unwrap_or(0);
-    println!("init: zvuk aplikace {app} odvolan ({leases} listku, {n} relaci)");
-    Ok((leases, n))
+    Ok(core::str::from_utf8(audioproto::decode_reply(&r.data)?).ok().and_then(|t| t.parse().ok()).unwrap_or(0))
 }
 
 /// Bezici audiod i v supervisoru testu `sup` (relace zvuku s listky pro

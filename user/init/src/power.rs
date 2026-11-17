@@ -209,6 +209,19 @@ pub fn request_from_shell(data: &[u8], chan: Channel, session: Option<u64>) -> O
             Ok(text) => Reply::Text(text),
             Err(e) => Reply::Failed(e),
         },
+        // Tvrde odvolani aplikace (`app revoke`, Nastaveni): vysledek po
+        // kole supervisoru (u cizi relace po dialogu) na kanal z odpovedi.
+        Ok(Request::AppRevoke { app, what, session: target }) => match crate::revoke::from_shell(session, &app, what, target) {
+            Ok(ch) => {
+                let _ = chan.write(&Reply::Ok.encode(), alloc::vec![ch.into_handle()]);
+                return Some(chan);
+            }
+            Err(r) => r,
+        },
+        Ok(Request::AppList { session: target }) => match crate::revoke::list(session, target) {
+            Ok(text) => Reply::Text(text),
+            Err(e) => Reply::Failed(e),
+        },
         // Jmena uctu pro prikaz `acl`.
         Ok(Request::Accounts) => match crate::perms::accounts() {
             Ok(text) => Reply::Text(text),

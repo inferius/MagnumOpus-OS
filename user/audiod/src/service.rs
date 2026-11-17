@@ -341,8 +341,18 @@ impl Service {
             }
             // Odvolani zvuku identite, jen init; odpoved = pocet relaci.
             if self.clients[i].privileged && m.data.starts_with(crate::perm::REVOKE_PREFIX) {
-                let app = String::from_utf8_lossy(&m.data[crate::perm::REVOKE_PREFIX.len()..]).into_owned();
-                let n = if app.is_empty() { 0 } else { self.revoke(&app) };
+                let (app, session) = crate::perm::split_id(&m.data[crate::perm::REVOKE_PREFIX.len()..]);
+                let n = if app.is_empty() { 0 } else { self.revoke(&app, session) };
+                if self.clients[i].chan.write(&encode_reply(Ok(alloc::format!("{n}").into_bytes())), Vec::new()).is_err() {
+                    self.clients[i].open = false;
+                    return;
+                }
+                continue;
+            }
+            // Odebrane povoleni nahravani (init po `permissions revoke`).
+            if self.clients[i].privileged && m.data.starts_with(crate::perm::CAPTURE_OFF_PREFIX) {
+                let (app, uid) = crate::perm::split_id(&m.data[crate::perm::CAPTURE_OFF_PREFIX.len()..]);
+                let n = if app.is_empty() { 0 } else { self.capture_off(&app, uid) };
                 if self.clients[i].chan.write(&encode_reply(Ok(alloc::format!("{n}").into_bytes())), Vec::new()).is_err() {
                     self.clients[i].open = false;
                     return;

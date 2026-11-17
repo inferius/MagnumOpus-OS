@@ -43,6 +43,9 @@ pub struct Recipe {
     /// Uzivatel relace (identita z `accountd`).
     pub uid: u64,
     pub capture: Capture,
+    /// Relace uzivatele, ve ktere aplikace bezi (0 = bez relace):
+    /// odvolani v jedne relaci.
+    pub session: u64,
 }
 
 /// Znacka receptu aplikace (prazdny recept = systemova relace).
@@ -53,7 +56,7 @@ pub const MAX_NAME: usize = 128;
 impl Recipe {
     pub fn encode(&self) -> Vec<u8> {
         let mut w = Writer::new();
-        w.u8(APP_TAG).str(&self.app_id).str(&self.app_name).u64(self.uid).u8(self.capture as u8);
+        w.u8(APP_TAG).str(&self.app_id).str(&self.app_name).u64(self.uid).u8(self.capture as u8).u64(self.session);
         w.finish()
     }
 
@@ -74,10 +77,11 @@ impl Recipe {
             1 => Capture::Ask,
             _ => return Err(Error::InvalidArgs),
         };
+        let session = r.u64()?;
         if app_id.is_empty() || app_id.len() > MAX_NAME || app_name.len() > MAX_NAME || !r.is_empty() {
             return Err(Error::InvalidArgs);
         }
-        Ok(Some(Self { app_id, app_name, uid, capture }))
+        Ok(Some(Self { app_id, app_name, uid, capture, session }))
     }
 }
 

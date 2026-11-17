@@ -577,3 +577,17 @@ fn aktualizace_systemu_parametry() {
     assert_eq!(SystemUpdate::decode(&[3]), Err(Error::InvalidArgs));
     assert!(SystemUpdate::decode(&[1, 0, 0]).is_err());
 }
+
+#[test]
+fn app_revoke_params() {
+    use crate::elevate::AppRevoke;
+    let a = AppRevoke { app: "org.example.player".into(), app_name: "Přehrávač".into(), session: 7, owner: "bob".into(), what: 7 };
+    assert_eq!(AppRevoke::decode(&a.encode()).unwrap(), a);
+    assert_eq!(a.what_text(), "síť, okna, zvuk");
+    for bad in [AppRevoke { what: 0, ..a.clone() }, AppRevoke { what: 9, ..a.clone() }, AppRevoke { app: String::new(), ..a.clone() }] {
+        assert!(AppRevoke::decode(&bad.encode()).is_err(), "{bad:?}");
+    }
+    let mut b = a.encode();
+    b.push(0);
+    assert!(AppRevoke::decode(&b).is_err(), "zbytek za koncem");
+}

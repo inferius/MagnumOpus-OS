@@ -840,11 +840,12 @@ impl Service {
             control::BACKEND => self.set_backend(words.next().unwrap_or(""), handles.into_iter().next()),
             control::REVOKE => {
                 let app = words.next().unwrap_or("");
+                let session: u64 = words.next().and_then(|s| s.parse().ok()).unwrap_or(0);
                 match self.comp.as_mut() {
                     Some(c) if !app.is_empty() => {
-                        let ids = c.clients_of(app);
+                        let ids = c.clients_of(app, session);
                         self.peers.close_clients(&ids, c);
-                        println!("compd: GUI pravo {app} odvolano ({} spojeni zavreno)", ids.len());
+                        println!("compd: GUI pravo {app} (relace {session}) odvolano ({} spojeni zavreno)", ids.len());
                         Ok((format!("{}", ids.len()), Vec::new()))
                     }
                     Some(_) => Err(Error::InvalidArgs),

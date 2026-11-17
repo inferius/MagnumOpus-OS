@@ -736,6 +736,15 @@ impl Host for LineHost {
         self.call(move |c| c.env.permissions(&a, &p)).unwrap_or(Err(abi::Error::Canceled))
     }
 
+    fn app_revoke(&mut self, app: &str, what: u8, session: u64) -> Result<String, abi::Error> {
+        let a = String::from(app);
+        self.call(move |c| c.env.app_revoke(&a, what, session)).unwrap_or(Err(abi::Error::Canceled))
+    }
+
+    fn app_list(&mut self, session: u64) -> Result<String, abi::Error> {
+        self.call(move |c| c.env.app_list(session)).unwrap_or(Err(abi::Error::Canceled))
+    }
+
     fn system_file(&mut self, op: u8, path: &str, data: &[u8]) -> Result<(), abi::Error> {
         let (p, d) = (String::from(path), data.to_vec());
         self.call(move |c| c.env.system_file(op, &p, &d)).unwrap_or(Err(abi::Error::Canceled))

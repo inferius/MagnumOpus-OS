@@ -286,6 +286,7 @@ fn ask_layers_and_user_rules() {
 fn root_app(policy: Policy, ask: bool) -> Auth {
     Auth::root()
         .restrict_with(Restriction {
+            scope: 0,
             rights: rights::CLIENT,
             policy,
             app: String::from("org.test.app"),
@@ -298,6 +299,7 @@ fn root_app(policy: Policy, ask: bool) -> Auth {
 #[test]
 fn restriction_wire_roundtrip() {
     let r = Restriction {
+        scope: 0,
         rights: rights::CLIENT,
         policy: Policy::only(vec![Rule::port(proto::TCP, Target::Any, 443)]),
         app: String::from("org.magnumopus.test"),
@@ -720,4 +722,23 @@ fn bind_scope_loopback_layer_blocks_network() {
     let mut bytes = w.finish();
     *bytes.last_mut().unwrap() = 9;
     assert_eq!(Policy::get(&mut Reader::new(&bytes)).err(), Some(Error::InvalidArgs));
+}
+
+/// Relace uzivatele v identite site: nastavi ji init, zuzeni ji zdedi,
+/// jinou uz nastavit nejde (odvolani v jedne relaci, docs/cs/odvolani.md).
+#[test]
+fn scope_is_inherited_and_fixed() {
+    let root = Auth::root();
+    let s = root.restrict_with(Restriction { rights: rights::ALL, scope: 7, ..Restriction::default() }).unwrap();
+    assert_eq!(s.scope(), 7);
+    let app = s.restrict_with(Restriction { rights: rights::ALL, app: "org.x".into(), ..Restriction::default() }).unwrap();
+    assert_eq!((app.scope(), app.app()), (7, "org.x"));
+    assert_eq!(app.restrict_with(Restriction { rights: rights::ALL, scope: 8, ..Restriction::default() }).err(), Some(Error::InvalidArgs));
+    assert!(app.restrict_with(Restriction { rights: rights::ALL, scope: 7, ..Restriction::default() }).is_ok());
+    assert_eq!(root.scope(), 0);
+    let r = Restriction { rights: rights::ALL, scope: 0x1234_5678_9abc, app: "a".into(), ..Restriction::default() };
+    let mut w = crate::Writer::new();
+    r.put(&mut w);
+    let b = w.finish();
+    assert_eq!(Restriction::get(&mut crate::Reader::new(&b)).unwrap(), r);
 }
