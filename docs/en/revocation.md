@@ -326,6 +326,16 @@ in a user session. All callers go through it:
   and the session job ends after **1 s** (the person is leaving, the apps
   have no windows any more; a short period so that nothing keeps running
   long after logout).
+- **Windows programs (Wine):** all programs of one prefix share the
+  identity `org.winehq.wine` and the prefix server (`wineserver`, a
+  process without a window). After `all` the windows disappear at once,
+  the window program (driver `winemo.drv`) ends by itself once the
+  compositor refuses to restore its connection, and after 5 s the whole
+  app job ends including the prefix server. After revoking only the
+  network (`net`) the prefix server keeps running with the revoked
+  network: all programs of the prefix are without network until they end
+  and the server starts again (Winsock reports `WSAECONNRESET`)
+  **[verified in QEMU]**.
 - **Audit:** every revocation (also a refused one) goes to the log: who, to
   whom, what, how many leases, windows, audio sessions and network
   channels.

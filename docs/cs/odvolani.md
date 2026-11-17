@@ -312,6 +312,14 @@ přes ni:
   plochy: job aplikace). Při odhlášení se všechno odvolá hned a job
   relace skončí po **1 s** (člověk odchází, aplikace už nemají okna;
   krátká lhůta, aby po odhlášení nic dlouho neběželo).
+- **Programy Windows (Wine):** všechny programy jednoho prefixu sdílejí
+  identitu `org.winehq.wine` a server prefixu (`wineserver`, proces bez
+  okna). Po `all` zmizí okna hned, program okna (ovladač `winemo.drv`)
+  sám skončí, jakmile mu kompozitor odmítne obnovu spojení, a po 5 s
+  skončí celý job aplikace i se serverem prefixu. Po odvolání jen sítě
+  (`net`) server prefixu běží dál s odvolanou sítí: síť nemají všechny
+  programy prefixu, dokud neskončí a server se nespustí znovu (Winsock
+  hlásí `WSAECONNRESET`) **[ověřeno v QEMU]**.
 - **Audit:** každé odvolání (i odmítnuté) jde do logu: kdo, komu, co,
   kolik lístků, oken, zvukových relací a kanálů sítě.
 
