@@ -27,7 +27,8 @@ pub struct Arch {
     pub iommus: &'static [&'static str],
     /// Navratovy kod QEMU pri uspechu testu (viz `arch::qemu_exit` v jadru).
     pub test_success: i32,
-    /// Jak dlouho smi testy v QEMU bezet (aarch64 bezi v emulaci TCG).
+    /// Jak dlouho smi bezet beh QEMU bez sad testu userspace (test padu,
+    /// napajeni maji vlastni); behy sad hlida `testwatch.rs` podle postupu.
     pub test_timeout: Duration,
     /// Stroj QEMU ma radic PS/2 (i8042): test vstupu PS/2 bezi a xtask mu
     /// posila udalosti.

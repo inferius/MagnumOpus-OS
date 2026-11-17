@@ -64,6 +64,7 @@ příkaz `report`.
 | všechny testy (x86_64) | `cargo xtask test` |
 | testy ARM | `cargo xtask test --arch aarch64` |
 | jen vybrané sady testů | `cargo xtask test --only gui,sit` |
+| jen skupina sad (po červeném běhu jen selhané) | `cargo xtask test --group sit` (`zaklad`, `sit`, `gui`, `konec`) |
 | jen QEMU (bez host testů, checku a docs) | `cargo xtask test --no-host --arch aarch64` |
 | jen start v release | `cargo xtask test --only release` |
 | plná sada obou architektur nad čistou revizí, na pozadí (souhrn v `<repo>-ci/runs`) | `cargo xtask ci` |

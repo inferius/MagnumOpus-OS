@@ -31,6 +31,12 @@ pub struct Parsed {
     /// Faze kroku s casem (`xtask: cas faze <jmeno>: <s> s`): host testy,
     /// check, docs; QEMU je zbytek doby kroku ([`phases`]).
     pub phases: Vec<(String, u64)>,
+    /// Casy sad (`xtask: cas sady <jmeno>: <ms> ms`, `testwatch.rs`),
+    /// soucet pres skupiny a opakovani.
+    pub suite_times: Vec<(String, u64)>,
+    /// Kroky QEMU (`xtask: krok <x>: proslo|SELHALO (<s> s)`, `testrun.rs`):
+    /// skupiny sad i zvlastni behy (napajeni, release, ...).
+    pub test_steps: Vec<(String, bool, u64)>,
 }
 
 const FAIL: &str = "[SELHAL] ";
@@ -40,6 +46,8 @@ const FIRMWARE: &str = "xtask: souhrn: ";
 const SERIAL: &str = "xtask: vystup seriove linky je v ";
 const COUNT: &str = "testu userspace proslo";
 const PHASE: &str = "xtask: cas faze ";
+const SUITE_TIME: &str = crate::testwatch::TIME_LINE;
+const TEST_STEP: &str = crate::testrun::STEP_LINE;
 
 /// Rozebere log kroku (stdout a stderr `cargo xtask test`).
 pub fn parse(log: &str) -> Parsed {
@@ -59,6 +67,21 @@ pub fn parse(log: &str) -> Parsed {
             && let Some(secs) = secs.trim().strip_suffix(" s").and_then(|n| n.parse().ok())
         {
             p.phases.push((name.to_string(), secs));
+        } else if let Some(rest) = line.strip_prefix(TEST_STEP)
+            && let Some((name, res)) = rest.rsplit_once(": ")
+            && let Some((word, secs)) = res.trim().split_once(" (")
+            && (word == "proslo" || word == "SELHALO")
+            && let Some(secs) = secs.strip_suffix(" s)").and_then(|n| n.parse().ok())
+        {
+            p.test_steps.push((name.to_string(), word == "proslo", secs));
+        } else if let Some(rest) = line.strip_prefix(SUITE_TIME)
+            && let Some((name, ms)) = rest.rsplit_once(": ")
+            && let Some(ms) = ms.trim().strip_suffix(" ms").and_then(|n| n.parse::<u64>().ok())
+        {
+            match p.suite_times.iter_mut().find(|(n, _)| n == name) {
+                Some((_, t)) => *t += ms,
+                None => p.suite_times.push((name.to_string(), ms)),
+            }
         } else if let Some(rest) = line.strip_prefix(SERIAL) {
             p.serial_logs.push(PathBuf::from(rest.trim()));
         } else if let Some(start) = count_start(line) {
@@ -202,6 +225,32 @@ pub fn markdown(r: &Run) -> String {
             let _ = writeln!(s, "- [{}] {}", st.name, l.trim());
         }
     }
+    let stepped: Vec<&Step> = r.steps.iter().filter(|st| !st.parsed.test_steps.is_empty()).collect();
+    if !stepped.is_empty() {
+        let _ = writeln!(s, "
+## Behy QEMU (skupiny a zvlastni kroky)
+");
+        for st in stepped {
+            let list: Vec<String> = st
+                .parsed
+                .test_steps
+                .iter()
+                .map(|(n, ok, secs)| format!("{n} {} {}", if *ok { "proslo" } else { "SELHALO" }, duration(*secs)))
+                .collect();
+            let _ = writeln!(s, "- [{}] {}", st.name, list.join(", "));
+        }
+    }
+    let timed: Vec<&Step> = r.steps.iter().filter(|st| !st.parsed.suite_times.is_empty()).collect();
+    if !timed.is_empty() {
+        let _ = writeln!(s, "\n## Casy sad (nejdelsi; kde mizi cas)\n");
+        for st in timed {
+            let mut t = st.parsed.suite_times.clone();
+            t.sort_by(|a, b| b.1.cmp(&a.1));
+            let sum: u64 = t.iter().map(|(_, ms)| ms).sum();
+            let top: Vec<String> = t.iter().take(12).map(|(n, ms)| format!("{n} {:.1} s", *ms as f64 / 1000.0)).collect();
+            let _ = writeln!(s, "- [{}] soucet {} s: {}", st.name, sum / 1000, top.join(", "));
+        }
+    }
     let slow: Vec<(&Step, &Finding)> = r.steps.iter().flat_map(|st| st.parsed.slow.iter().map(move |f| (st, f))).collect();
     if !slow.is_empty() {
         let _ = writeln!(s, "\n## Pomale testy\n");
@@ -251,7 +300,7 @@ pub fn json(r: &Run) -> String {
         .iter()
         .map(|st| {
             format!(
-                "{{\"name\":{},\"ok\":{},\"secs\":{},\"phases\":[{}],\"log\":{},\"failures\":{},\"errors\":{},\"slow\":{},\"firmware\":[{}],\"counts\":[{}]}}",
+                "{{\"name\":{},\"ok\":{},\"secs\":{},\"phases\":[{}],\"log\":{},\"failures\":{},\"errors\":{},\"slow\":{},\"firmware\":[{}],\"counts\":[{}],\"suite_times\":[{}],\"test_steps\":[{}]}}",
                 esc(&st.name),
                 st.ok,
                 st.secs,
@@ -262,6 +311,8 @@ pub fn json(r: &Run) -> String {
                 findings(&st.parsed.slow, &st.log),
                 st.parsed.firmware.iter().map(|l| esc(l.trim())).collect::<Vec<_>>().join(","),
                 st.parsed.counts.iter().map(|l| esc(l)).collect::<Vec<_>>().join(","),
+                st.parsed.suite_times.iter().map(|(n, ms)| format!("{{\"suite\":{},\"ms\":{ms}}}", esc(n))).collect::<Vec<_>>().join(","),
+                st.parsed.test_steps.iter().map(|(n, ok, secs)| format!("{{\"name\":{},\"ok\":{ok},\"secs\":{secs}}}", esc(n))).collect::<Vec<_>>().join(","),
             )
         })
         .collect();
