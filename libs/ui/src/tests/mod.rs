@@ -329,6 +329,7 @@ mod hover;
 mod keys;
 mod layout;
 mod panel;
+mod cards;
 mod popup;
 mod shots;
 mod spatial;

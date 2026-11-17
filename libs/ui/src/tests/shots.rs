@@ -245,3 +245,33 @@ fn shot_button_variants() {
         &none,
     );
 }
+
+/// Karty vyberu (motiv s nahledem, profil s ikonou) a radky voleb
+/// (design/nastaveni.html `.themes`, `.prof`, `.opt`).
+#[test]
+fn shot_cards_and_setting_rows() {
+    shot(
+        "karty-volby",
+        560,
+        420,
+        &|| {
+            let lt = theme::Theme::builtin(theme::Mode::Light).color;
+            let dk = theme::Theme::builtin(theme::Mode::Dark).color;
+            column([
+                choice_cards::<M>(
+                    vec![
+                        Card::new("Podle denní doby").swatch(lt.bg, dk.bg),
+                        Card::new("Světlý").swatch(lt.bg, lt.bg),
+                        Card::new("Tmavý").swatch(dk.bg, dk.bg),
+                    ],
+                    0,
+                ),
+                choice_cards(vec![Card::new("Standardní").icon("shieldcheck").desc("Doporučeno."), Card::new("Přísný").icon("lock").desc("Pro citlivá data.")], 1),
+                switch("Vysoký kontrast", true).setting_row("contrast", "Text 7 : 1, bez stínů a průhlednosti."),
+                switch("Omezit pohyb", false).setting_row("gauge", "Posuny nahradí krátké prolnutí."),
+                setting_row("textsize", "Velikost písma", "Zvětší celé rozhraní.", segmented(vec![String::from("100 %"), String::from("125 %")], 0)),
+            ])
+        },
+        &none,
+    );
+}

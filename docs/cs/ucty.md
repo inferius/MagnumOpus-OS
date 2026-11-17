@@ -494,7 +494,7 @@ nastavení se svou identitou z manifestu **[navrženo]**.
 | 2 `ACCOUNT_DELETE` | uid |
 | 3 `ACCOUNT_RESET_PASSWORD` | uid (šifrovaný domov se tím neotevře) |
 | 4 `ROLE_SET` | uid, zapnout |
-| 5 `APPEARANCE_SYSTEM` | volba vzhledu přihlašovací obrazovky (text `tmavy ne ne`); služba úkonu je init (`theme --system`), grant ověří na kanálu `grants` |
+| 5 `APPEARANCE_SYSTEM` | volba vzhledu přihlašovací obrazovky (text `tmavy ne ne`); služba úkonu je init (služba nastavení: `theme --system`, klíče `appearance.system.*`), grant ověří na kanálu `grants` |
 | 6 `SYSTEM_FILE` | změna v `/system`: operace (zápis, smazání, složka), cesta, u zápisu délka a otisk XXH3-128 obsahu (`accountproto::elevate::SystemFile`); služba úkonu je init (příkaz `system`), viz [Systémové soubory](#systémové-soubory) |
 | 7-15 | ovladače, aktualizace, disky, firewall, čas - doplní jejich služby |
 

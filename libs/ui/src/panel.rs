@@ -69,6 +69,12 @@ pub struct Deco {
 pub struct RowLook {
     pub icon: Option<&'static str>,
     pub desc: String,
+    /// Radek volby v okne (`setting_row`, design/nastaveni.html `.opt`):
+    /// ikona v dlazdici `surface_3` (`accent_ink`), tucny nazev, popis
+    /// `caption` `ink_muted`, svisle odsazeni `s4`, bez bocniho odsazeni.
+    pub setting: bool,
+    /// Cara `border` nahore pres celou sirku (oddeleni voleb).
+    pub line: bool,
 }
 
 /// Ikona (velikost 0 = `size.icon_m`).
@@ -131,7 +137,15 @@ impl<M> Node<M> {
     /// Prvek jako radek panelu s ikonou a popisem (tlacitko, volba,
     /// prepinac, stitek).
     pub fn panel_row(mut self, icon: Option<&'static str>, desc: &str) -> Self {
-        self.row = Some(Box::new(RowLook { icon, desc: desc.into() }));
+        self.row = Some(Box::new(RowLook { icon, desc: desc.into(), setting: false, line: false }));
+        self
+    }
+
+    /// Radek volby v okne (prepinac, stitek): ikona v dlazdici, nazev
+    /// = text prvku, popis pod nim, prepinac vpravo, cara nahore. Pro jiny
+    /// prvek vpravo (vyber, segmenty) [`setting_row`].
+    pub fn setting_row(mut self, icon: &'static str, desc: &str) -> Self {
+        self.row = Some(Box::new(RowLook { icon: Some(icon), desc: desc.into(), setting: true, line: true }));
         self
     }
 }
@@ -228,6 +242,15 @@ pub(crate) fn tone_color(c: &theme::Colors, tone: TextTone) -> u32 {
     }
 }
 
+/// Radek volby s libovolnym prvkem vpravo (`.opt .ctl`): ikona v dlazdici,
+/// nazev a popis vlevo, `control` vpravo, cara nahore. Prepinac patri
+/// primo do radku (`switch(..).setting_row(..)`: cely radek je cil).
+pub fn setting_row<M>(icon: &'static str, title: &str, desc: &str, control: Node<M>) -> Node<M> {
+    let mut l = label(title);
+    l.row = Some(Box::new(RowLook { icon: Some(icon), desc: desc.into(), setting: true, line: false }));
+    row([l.grow(), control]).gap(0).deco(Deco { fill: None, radius: 0, top_border: true })
+}
+
 /// Vypln a cara kontejneru.
 pub(crate) fn draw_deco(c: &mut gfx::Canvas<'_>, r: gfx::Rect, d: &Deco, col: &theme::Colors) {
     match d.fill {
@@ -253,6 +276,13 @@ pub(crate) fn row_size<M>(t: &crate::Look, kind: &Kind<M>, rl: &RowLook, avail: 
     let body = th.text.body;
     let small = th.text.caption;
     let lines = body.line + if rl.desc.is_empty() { 0 } else { small.line };
+    if rl.setting {
+        // Dlazdice `control_h`, text, prepinac; svisle `s4`.
+        let tile = th.size.control_h;
+        let trailing = if matches!(kind, Kind::Switch { .. }) { th.size.switch_w + th.space[4] } else { 0 };
+        let w = tile + th.space[4] + t.width(text, th.text.body_strong).max(t.width(&rl.desc, small)) + trailing;
+        return (w.max(avail), tile.max(lines) + 2 * th.space[4]);
+    }
     let trailing = match kind {
         Kind::Switch { .. } => th.size.switch_w + s.gap,
         Kind::Radio { .. } => th.size.icon_m + s.gap,
@@ -283,6 +313,9 @@ impl<M: Clone> crate::Ui<M> {
         };
         let k = if st.disabled { th.opacity.disabled } else { 255 };
         let fade = |x: u32| crate::draw::fade(x, col.surface, k);
+        if rl.setting {
+            return self.draw_setting_row(c, r, &rl, &text, switch, st, fade);
+        }
         if active && (st.hover || st.pressed) && !st.disabled {
             c.fill(r, col.surface_3);
         }
@@ -333,6 +366,53 @@ impl<M: Clone> crate::Ui<M> {
             let f = self.look.face(small);
             let b = top + title.line as i32 + f.baseline_in(small.size, small.line);
             f.draw_ellipsized(c, x, b, &rl.desc, small.size, fade(col.ink_muted), room);
+        }
+    }
+
+    /// Radek volby (`RowLook::setting`): cara nahore, dlazdice s ikonou,
+    /// tucny nazev a popis, vpravo prepinac; fokus jako ramecek kolem.
+    #[allow(clippy::too_many_arguments)]
+    fn draw_setting_row(&mut self, c: &mut gfx::Canvas<'_>, r: gfx::Rect, rl: &RowLook, text: &str, switch: Option<bool>, st: crate::State, fade: impl Fn(u32) -> u32) {
+        let th = self.look.theme.clone();
+        let col = &th.color;
+        let sp = &th.space;
+        if rl.line {
+            c.fill(gfx::Rect::new(r.x, r.y, r.w, 1), col.border);
+        }
+        if switch.is_some() && st.focus_visible {
+            crate::draw::focus_ring(c, r, th.radius.control, th.size.focus_ring, 0, col.focus);
+        }
+        let tile = th.size.control_h;
+        let mut x = r.x;
+        if let Some(n) = rl.icon {
+            let t = gfx::Rect::new(x, r.y + (r.h as i32 - tile as i32) / 2, tile, tile);
+            c.round_fill(t, th.radius.control, fade(col.surface_3));
+            let im = th.size.icon_m;
+            self.icons.draw(c, n, t.x + (tile - im) as i32 / 2, t.y + (tile - im) as i32 / 2, im, th.icon_stroke, fade(col.accent_ink));
+            x += (tile + sp[4]) as i32;
+        }
+        let mut right = r.right() as i32;
+        if let Some(on) = switch {
+            let (sw, sh) = (th.size.switch_w, th.size.switch_h);
+            let tr = gfx::Rect::new(right - sw as i32, r.y + (r.h as i32 - sh as i32) / 2, sw, sh);
+            let (bg, edge, knob) = if on { (col.accent, col.accent, col.on_accent) } else { (col.surface_3, col.border_strong, col.ink_muted) };
+            c.round_fill_bordered(tr, sh / 2, fade(bg), fade(edge), 1);
+            let kn = th.size.switch_knob;
+            let inset = (sh - kn) / 2;
+            let kx = if on { tr.right() as i32 - (kn + inset) as i32 } else { tr.x + inset as i32 };
+            c.round_fill(gfx::Rect::new(kx, tr.y + inset as i32, kn, kn), kn / 2, fade(knob));
+            right -= (sw + sp[4]) as i32;
+        }
+        let room = (right - x).max(0) as u32;
+        let title = th.text.body_strong;
+        let small = th.text.caption;
+        let block = title.line + if rl.desc.is_empty() { 0 } else { small.line };
+        let top = r.y + (r.h as i32 - block as i32) / 2;
+        let f = self.look.face(title);
+        f.draw_ellipsized(c, x, top + f.baseline_in(title.size, title.line), text, title.size, fade(col.ink), room);
+        if !rl.desc.is_empty() {
+            let f = self.look.face(small);
+            f.draw_ellipsized(c, x, top + title.line as i32 + f.baseline_in(small.size, small.line), &rl.desc, small.size, fade(col.ink_muted), room);
         }
     }
 }

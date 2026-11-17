@@ -107,6 +107,8 @@ tlačítko Menu = kontextová nabídka.
 | Výběr (select) | ano | jako pole; seznam `radius.card`, max. 8 položek | Enter / Mezerník / Alt+&darr; / F4, šipky, písmena, Esc, Tab zvolí aktivní |
 | Záložky | ano | `--k-h`, max. šířka 180, vybraná podtržení 3 px `accent` | &larr; &rarr; Home End s automatickou aktivací, Ctrl+PgUp / PgDn |
 | Segmentový přepínač | ano | dráha `surface_3`, vybraný díl `surface` + `accent_ink` | &larr; &rarr; Home End |
+| Karty výběru (`choice_cards`, nastaveni.html `.themes`, `.prof`) | ano | karty stejné šířky, okraj 2 px `border`, vybraná `accent` + `accent_soft`, náhled dvou barev (2 &times; `hit_min`, `radius.badge`) nebo dlaždice s ikonou (`bar_icon`), titulek `body_strong`, popis `small`; přístupnost jako segmenty (radio) | šipky, Home End |
+| Řádek volby (`.setting_row`, `setting_row`, nastaveni.html `.opt`) | ano | dlaždice `control_h` `surface_3` s ikonou `accent_ink`, název `body_strong`, popis `caption` `ink_muted`, přepínač nebo jiný prvek vpravo, čára `border` nahoře, svisle `s4`; přepínač: celý řádek je cíl | Mezerník (přepínač) |
 | Nabídka, kontextová nabídka | ano | `radius.card`, položka `--k-item`, zkratka vpravo, oddělovač, nadpis skupiny, podnabídka, nebezpečná položka poslední | &uarr; &darr; s cyklem, &rarr; / &larr; podnabídka, písmena, Esc, Tab zavře |
 | Popisek (tooltip) | ano | `ink` na `surface`, max. 280, `radius.xs` | ukáže se při fokusu, Esc skryje |
 | Bublina (popover) | ne | `radius.card`, šipka 12, šířka 300, nemodální | fokus dovnitř, Esc vrátí na spouštěč |

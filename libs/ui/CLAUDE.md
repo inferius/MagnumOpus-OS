@@ -8,6 +8,7 @@ Nativní knihovna UI (milník 6c): jedna pro všechny aplikace. Aplikace popíš
 - Vzhled jen z tokenů (`libs/theme` / `look.rs`), žádná pevná čísla vzhledu v prvcích.
 - Jádro `Ui` zůstává bez závislosti na `libos`; všechno OS-specifické patří do `client/` (feature `os`).
 - Knihovna nenabízí aplikacím barvy `trust_*` (odznak důvěry, systémové dialogy) ani `ai_*` (jen agent AI); patří jen systému.
+- Řádek, který se nevejde ani po zúžení zalamovaných štítků, zúží rostoucí děti bez pevné šířky (`row_sizes`, jako `flex-shrink`; test `layout.rs` `growing_scroll_shrinks_next_to_fixed_panel`).
 - Rozvržení v řádku (`layout.rs`, `stretches`): kontejnery (`Column`, `Scroll`, `Table`, `List`) bez pevné výšky se natáhnou na výšku řádku, listy a vnořené řádky jsou svisle na středu, `.height()` má přednost. Změna pravidla mění vzhled všech aplikací - snímky (`--update-shots`) a test `tests/layout.rs`.
 - Protokol s kompozitorem je v `libs/guiproto`; změny drž kompatibilní s `libs/comp`.
 
@@ -22,6 +23,7 @@ Nativní knihovna UI (milník 6c): jedna pro všechny aplikace. Aplikace popíš
 
 - `empty_state` (prázdný stav) a `table(..).plain()` (seznam bez rámečku a čar) jsou v `panel.rs` a `table.rs`.
 - Buňky tabulky jsou text; výjimky jsou vlastnosti `Cells`: `.agent(sloupec)` (řádek agenta: podklad `ai_soft`, pruh `ai`, štítek, v přístupnosti předpona `agent: `, jen pro systémová okna) a `.progress(sloupec, hodnota)` (pruh místo textu, text zůstává v přístupnosti) a `.actions(vec![CellAction])` (ikonová tlačítka vpravo v posledním sloupci, `on_row_action(id řádku, id akce)`; klik nemění výběr, Šipka vpravo / vlevo fokus mezi tlačítky řádku s kurzorem, `TableState::action`; uzly `Button` pod řádkem; kód `table/actions.rs`, test `row_action_buttons`).
+- Karty výběru (`cards.rs`, `choice_cards`, `Card`) jsou druh prvku `Cards` chovající se jako segmenty (radio, šipky, `on_pick`); řádek volby je styl `RowLook::setting` (`.setting_row` u přepínače a štítku, `setting_row(..)` s libovolným prvkem vpravo), kreslí `draw_setting_row`. Testy `tests/cards.rs`, snímek `karty-volby`.
 - Varianty tlačítka jsou vlastnost uzlu `Node::variant` (`.primary()`, `.danger()`, `.ghost()`), ne druh prvku; kreslí `draw.rs` (Button). Nejvýš jedno primární na obrazovce.
 - Komponenta panel (`panel.rs`) nemá vlastní druh prvku: vlastnosti uzlu `pad`, `gap`, `deco`, `tone` a `row` (radek s ikonou a popisem pro tlačítko, radio, přepínač, štítek; kreslí `draw_panel_row`, rozměr `row_size`). `Ui::transparent` (bez pozadí, materiál kreslí volající) a `Ui::window_pad` (okraj okna). Test `tests/panel.rs`.
 - Režim barev při startu je součást pozdravu: `handshake` nesmí zahodit `THEME` mezi `WELCOME` a `CONFIGURE` (`Window::mode`, `run_video` ho použije před prvním kreslením, obnova pošle `Event::Theme`, když se mezitím změnil; test QEMU `compd: aplikace spustena v tmavem rezimu ...`).

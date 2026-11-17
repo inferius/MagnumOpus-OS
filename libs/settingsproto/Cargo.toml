@@ -1,0 +1,10 @@
+[package]
+name = "settingsproto"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Protokol sluzby nastaveni (typovane klice, opravneni po klici)"
+
+[dependencies]
+abi = { workspace = true }
+wire = { path = "../wire" }

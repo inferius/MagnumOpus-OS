@@ -46,6 +46,8 @@ pub(crate) enum PanelMsg {
     CloseAll,
     /// Panel hodin: o mesic zpet nebo dopredu.
     Month(i32),
+    /// Tlacitko v pate panelu: otevrit Nastaveni na strance `page`.
+    Settings(&'static str),
     /// Panel uloh: akce nad ulohou, otevrit Spravce uloh.
     Task(crate::TaskAct),
     OpenTasks,
@@ -72,9 +74,17 @@ pub(crate) struct BarPanel {
 }
 
 /// Duvod nastaveni, ktere zatim nejsou (vypnute tlacitko v pate).
-const NO_SETTINGS: &str = "Nastavení zatím nejsou";
+/// Duvod vypnuteho tlacitka stranky Nastaveni, ktera zatim neni.
+const NO_SETTINGS: &str = "Tato stránka Nastavení zatím není";
 
 impl Comp {
+    /// Tlacitko "Nastaveni ..." v pate panelu: otevre aplikaci Nastaveni na
+    /// strance `page` (vypnute, kdyz aplikace v systemu neni).
+    pub(crate) fn settings_button(&self, text: &str, icon: &'static str, page: &'static str) -> Node<PanelMsg> {
+        let b = button(text).icon(icon).on_click(PanelMsg::Settings(page)).grow();
+        if self.has_app(crate::launch::SETTINGS_APP) { b } else { b.disabled(true).tooltip("Aplikace Nastavení v systému není") }
+    }
+
     /// Kresli panel `f` knihovna ui (ostatni karty jsou ve `flyout.rs`)?
     pub(crate) fn is_ui_panel(f: Flyout) -> bool {
         match f {
@@ -109,7 +119,7 @@ impl Comp {
             column(opts).gap(0).key("volby"),
             panel_state(s, "info", &state, false),
             switch("Vysoký kontrast", p.contrast).on_toggle(PanelMsg::Contrast).panel_row(Some("contrast"), "z Přístupnosti; přebíjí světlý i tmavý").key("kontrast"),
-            panel_footer(s, vec![button("Nastavení vzhledu").icon("palette").disabled(true).tooltip(NO_SETTINGS).grow()]),
+            panel_footer(s, vec![self.settings_button("Nastavení vzhledu", "palette", "look")]),
         ])
     }
 
@@ -459,6 +469,11 @@ impl Comp {
             PanelMsg::Output(i) => self.out.push(crate::Out::Audio(crate::AudioReq::Output(i))),
             PanelMsg::Input(i) => self.out.push(crate::Out::Audio(crate::AudioReq::Input(i))),
             PanelMsg::Task(a) => self.out.push(crate::Out::Task(a)),
+            PanelMsg::Settings(page) => {
+                self.set_flyout(None);
+                let args = if page.is_empty() { Vec::new() } else { alloc::vec![(String::from("page"), guiproto::action::Value::Text(String::from(page)))] };
+                self.system_action(crate::launch::SETTINGS_APP, "settings.show", args, time);
+            }
             PanelMsg::Dnd(on) => {
                 if let Some(uid) = self.active_uid() {
                     self.notify_set_dnd(uid, if on { u64::MAX } else { 0 });

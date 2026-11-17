@@ -38,6 +38,7 @@ pub const TESTS: &[Test] = &[
     ("compd: okno terminalu s vlastnim titulkem", terminal_window),
     ("compd: terminal: tah mysi, Ctrl+C a Ctrl+V pres schranku, nabidka doplnovani (QMP)", super::gui_term::select_copy_paste),
     ("compd: spravce uloh a ikona uloh v panelu", task_manager),
+    ("compd: Nastaveni: motiv pres sluzbu nastaveni, ucinek a zmena odjinud", super::gui_settings::settings_app),
     ("compd: diagnosticky snimek po Print Screen (QMP)", super::gui_snapshot::diag_snapshot),
     ("compd: paleta prikazu z klavesnice: okno a akce aplikace (QMP)", super::gui_palette::palette_keys),
     ("compd: vzhled podle navrhu, snimky obrazovky (QMP)", look_shots),

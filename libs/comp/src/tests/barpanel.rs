@@ -214,3 +214,43 @@ fn tasks_panel_rows_actions_and_manager() {
     assert_eq!(t.c.take_launch_requests(), alloc::vec![String::from(crate::render::TASKS_APP)]);
     assert_eq!(t.c.flyout, None);
 }
+
+/// Tlacitko "Nastaveni vzhledu" v panelu Vzhled: Nastaveni se spusti
+/// a po zobrazeni okna dostanou akci `settings.show` se strankou; bezici
+/// aplikace ji dostane hned (aktivace okna).
+#[test]
+fn settings_button_opens_settings_page() {
+    use guiproto::action;
+    let mut t = T::new();
+    t.c.set_launchable(alloc::vec![(String::from(crate::launch::SETTINGS_APP), String::from("Nastavení"))]);
+    t.frame();
+    assert!(t.c.open_panel("look"));
+    t.frame();
+    let n = tree(&t);
+    let b = n.iter().find(|x| x.role == Role::Button && x.name == "Nastavení vzhledu").expect("tlacitko").clone();
+    assert_eq!(b.state & state::DISABLED, 0, "aplikace Nastaveni je");
+    let p = t.c.flyout_rect().unwrap();
+    t.click(p.x + b.bounds.x + b.bounds.w as i32 / 2, p.y + b.bounds.y + b.bounds.h as i32 / 2);
+    assert_eq!(t.c.take_launch_requests(), alloc::vec![String::from(crate::launch::SETTINGS_APP)]);
+    // Aplikace se pripoji a zobrazi okno: akce prijde az ted.
+    let mut i = info(crate::launch::SETTINGS_APP, "Nastavení");
+    i.actions = action::parse_manifest("[[action]]\nid = \"settings.show\"\ntitle = \"Otevřít stránku\"\n\n[[action.param]]\nname = \"page\"\ntype = \"text\"\nrequired = false\n").unwrap();
+    let a = t.c.add_client(i, t.now);
+    t.msg(a, ClientMsg::Hello { version: guiproto::VERSION });
+    t.out();
+    t.window(a, Mode::Standard, RED);
+    let got = client_msgs(&t.out(), a);
+    assert!(
+        got.iter().any(|m| matches!(m, ServerMsg::ActionInvoke { action, args, .. } if action == "settings.show" && args == &alloc::vec![(String::from("page"), action::Value::Text(String::from("look")))])),
+        "{got:?}"
+    );
+    // Bezici aplikace: akce hned.
+    assert!(t.c.open_panel("look"));
+    t.frame();
+    let n = tree(&t);
+    let b = n.iter().find(|x| x.role == Role::Button && x.name == "Nastavení vzhledu").unwrap().clone();
+    let p = t.c.flyout_rect().unwrap();
+    t.click(p.x + b.bounds.x + b.bounds.w as i32 / 2, p.y + b.bounds.y + b.bounds.h as i32 / 2);
+    assert!(t.c.take_launch_requests().is_empty());
+    assert!(client_msgs(&t.out(), a).iter().any(|m| matches!(m, ServerMsg::ActionInvoke { action, .. } if action == "settings.show")));
+}

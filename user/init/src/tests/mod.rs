@@ -50,6 +50,7 @@ mod gui_clients;
 mod gui_player;
 mod gui_recovery;
 mod gui_role;
+mod gui_settings;
 mod wine_gui;
 mod wine_net;
 mod wine_w4;

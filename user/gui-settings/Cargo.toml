@@ -1,0 +1,19 @@
+[package]
+name = "gui-settings"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "gui-settings"
+test = false
+bench = false
+
+[dependencies]
+libos = { path = "../../libs/libos" }
+guiproto = { path = "../../libs/guiproto" }
+settingsproto = { path = "../../libs/settingsproto" }
+settingsview = { path = "../../libs/settingsview" }
+theme = { path = "../../libs/theme" }
+ui = { path = "../../libs/ui", features = ["os"] }

@@ -51,6 +51,7 @@ testkit = { path = "../../libs/testkit", optional = true }
 svcclient = { path = "../../libs/svcclient", features = ["client"] }
 shlang = { path = "../../libs/shlang" }
 powerproto = { path = "../../libs/powerproto" }
+settingsproto = { path = "../../libs/settingsproto" }
 abi = { workspace = true }
 term = { path = "../../libs/term" }
 audioproto = { path = "../../libs/audioproto", features = ["client"] }

@@ -1,0 +1,15 @@
+[package]
+name = "settingsview"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Aplikace Nastaveni: model a rozhrani nad sluzbou nastaveni (settingsproto)"
+
+[dependencies]
+settingsproto = { path = "../settingsproto" }
+guiproto = { path = "../guiproto" }
+ui = { path = "../ui" }
+
+[dev-dependencies]
+gfx = { path = "../gfx" }
+theme = { path = "../theme" }

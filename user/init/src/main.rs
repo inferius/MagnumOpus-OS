@@ -47,6 +47,7 @@ mod removable;
 mod rescue;
 mod revocation;
 mod session;
+mod settings;
 mod sshd;
 mod supervisor;
 mod system;
