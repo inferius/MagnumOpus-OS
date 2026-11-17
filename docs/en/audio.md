@@ -128,6 +128,7 @@ into the buffer and one wait per period, no message per block of data.
 | `APPS`, `APP_VOLUME` | applications with streams by the manifest identity (streams of one application from several processes, e.g. Wine, are one entry) and their volume; the application volume multiplies the stream volume, applies to streams opened later too, does not affect recording **[verified in QEMU]** (test "aplikace podle identity") |
 | `OVERVIEW` | state, devices, applications and the recording device in one reply; the compositor asks for it instead of `STATUS` (the Sound panel in the bar) **[verified in QEMU]** |
 | `SELECT_INPUT` | the recording device (255 = automatic: the active card's input, otherwise the first with an input); while recording it applies from the next input open **[verified in QEMU]** |
+| `WATCH` (18) | change subscription (system session only): after the reply the `STATE` event (100) comes on the same channel with the master volume, mute, the name of the active device, the name of the chosen input (empty = automatic) and the lists of connected devices with an output and with an input; one at once with the current state and then on every change, whoever made it. Framing as `legacy signed` in [IDL](idl.md) (reply = `i32` status <= 0, event = operation number > 0, `audioproto::watch::is_event`), ready for conversion to `.idl`. Devices by name, not index (the index changes after a driver restart). The subscriber is init, the [settings service](settings.md) **[verified in QEMU]** (test "sluzba nastaveni: klice zvuku ...") |
 
 Volume 50 % is about -18 dB, 10 % -60 dB (a cubic curve follows perceived
 loudness better than a linear one).
@@ -424,7 +425,10 @@ audio device 1
 
 `audio volume` without a number returns the volume, `audio unmute`
 unmutes, `audio devices` lists sound cards and `audio device N`
-switches. `tone` and `play` return a record with the played duration and
+switches. Changes (`volume N`, `mute`, `unmute`, `device N`) go through
+the [settings service](settings.md) (keys `audio.*`); a session without it
+(the rescue shell) changes audiod directly and init still sees the change
+in its subscription and stores it **[verified in QEMU]**. `tone` and `play` return a record with the played duration and
 the underrun count. Audio goes to the session in 100 ms chunks: the
 interpreter reads the WAV file in parts through the session FS (same
 rights as `open`, any size) and checks **Ctrl-C** between chunks (then it

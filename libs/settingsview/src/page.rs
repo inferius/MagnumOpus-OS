@@ -14,6 +14,7 @@ use crate::{Backend, Msg, Settings};
 pub enum Page {
     Look,
     Accessibility,
+    Devices,
 }
 
 const SCHEME: &str = "appearance.scheme";
@@ -22,13 +23,14 @@ const MOTION: &str = "appearance.reduce_motion";
 const TARGETS: &str = "appearance.large_targets";
 
 impl Page {
-    pub const ALL: [Page; 2] = [Page::Look, Page::Accessibility];
+    pub const ALL: [Page; 3] = [Page::Look, Page::Accessibility, Page::Devices];
 
     /// Jmeno stranky v akci `settings.show` (`page`).
     pub fn id(self) -> &'static str {
         match self {
             Page::Look => "look",
             Page::Accessibility => "a11y",
+            Page::Devices => "dev",
         }
     }
 
@@ -40,6 +42,7 @@ impl Page {
         match self {
             Page::Look => "Vzhled",
             Page::Accessibility => "Přístupnost",
+            Page::Devices => "Zařízení",
         }
     }
 
@@ -47,6 +50,7 @@ impl Page {
         match self {
             Page::Look => "palette",
             Page::Accessibility => "accessibility",
+            Page::Devices => "keyboard",
         }
     }
 
@@ -55,6 +59,7 @@ impl Page {
         match self {
             Page::Look => &[SCHEME],
             Page::Accessibility => &[CONTRAST, MOTION, TARGETS],
+            Page::Devices => crate::devices::KEYS,
         }
     }
 
@@ -77,20 +82,21 @@ impl Page {
         match self {
             Page::Look => look(s),
             Page::Accessibility => accessibility(s),
+            Page::Devices => crate::devices::view(s),
         }
     }
 }
 
 /// Nadpis stranky (`h2`) a sekce (`h3`).
-fn h2(t: &str) -> Node<Msg> {
+pub(crate) fn h2(t: &str) -> Node<Msg> {
     label(t).heading()
 }
 
-fn h3(t: &str) -> Node<Msg> {
+pub(crate) fn h3(t: &str) -> Node<Msg> {
     label(t).tone(TextTone::Strong)
 }
 
-fn note(t: &str) -> Node<Msg> {
+pub(crate) fn note(t: &str) -> Node<Msg> {
     label(t).tone(TextTone::Muted)
 }
 

@@ -12,7 +12,7 @@
 - **Session and safety:** [`undo`](#undo), [`preview`](#preview), [`history`](#history), [`run`](#run), [`error`](#error), [`exit`](#exit)
 - **Help:** [`help`](#help), [`explain`](#explain)
 - **Account and permissions:** [`permissions`](#permissions), [`app`](#app), [`acl`](#acl), [`ssh-key`](#ssh-key), [`ssh-keygen`](#ssh-keygen), [`remote-access`](#remote-access)
-- **System:** [`audio`](#audio), [`theme`](#theme), [`sshd`](#sshd), [`system`](#system), [`update`](#update), [`loglevel`](#loglevel), [`report`](#report), [`install`](#install), [`shutdown`](#shutdown), [`reboot`](#reboot)
+- **System:** [`audio`](#audio), [`theme`](#theme), [`settings`](#settings), [`keyboard`](#keyboard), [`sshd`](#sshd), [`system`](#system), [`update`](#update), [`loglevel`](#loglevel), [`report`](#report), [`install`](#install), [`shutdown`](#shutdown), [`reboot`](#reboot)
 
 ## Files
 
@@ -2023,7 +2023,7 @@ Switches the appearance of the whole environment: light (`light`), dark (`dark`)
 theme [what] [value] [-s]
 ```
 
-Full name `system-theme` · input: nothing · output: table (scheme, contrast, reduce_motion)
+Full name `system-theme` · input: nothing · output: table (scheme, contrast, reduce_motion, large_targets)
 
 | Argument | Type | Default | Description |
 |---|---|---|---|
@@ -2054,6 +2054,85 @@ theme contrast on
 **Errors:** `SH_ARGS`, `ACCESS_DENIED`, `CANCELED`, `NOT_SUPPORTED`
 
 **Related:** [`audio`](#audio)
+
+
+### `settings`
+
+settings as in the Settings app: `settings list`, `get <key>`, `set <key> <value>`, `actions`, `invoke <action> <target>`
+
+Everything the Settings app can do is available from the terminal too (also over SSH and without graphics): the same settings service with the same permissions. `settings` or `settings list` lists the keys as a table (`key`, `label`, `scope` user or system, `writable`, `kind`, `value`). `settings get <key>` returns the value, `settings set <key> <value>` changes it and returns the value actually stored (booleans `on`/`off` or `true`/`false`, numbers, for a choice the option id from `kind`). A key with `scope` system changes the whole computer and is confirmed by a person with the administration role in a system dialog. `settings actions` lists the service actions and their valid targets (e.g. `media.eject` and the connected media), `settings invoke <action> <target>` runs one.
+
+```shell
+settings [action] [key] [value]
+```
+
+Full name `system-settings` · input: nothing · output: table (key, label, scope, writable, kind, value)
+
+| Argument | Type | Default | Description |
+|---|---|---|---|
+| `[action]` | text | list | list, get, set, actions or invoke |
+| `[key]` | text |  | a key (`audio.volume`) or an action (`media.eject`) |
+| `[value]` | value |  | the new value (for `set`) or the action target (for `invoke`) |
+
+The user's options.
+
+```shell
+settings list | where scope == "user"
+```
+
+Master volume 40 %.
+
+```shell
+settings set audio.volume 40
+```
+
+Ejects a medium.
+
+```shell
+settings invoke media.eject KINGSTON
+```
+
+**Needs:** a user session with the settings service (system keys: an administrator's confirmation)
+
+**Errors:** `SH_ARGS`, `NOT_FOUND`, `INVALID_ARGS`, `ACCESS_DENIED`, `NOT_SUPPORTED`
+
+**Related:** [`keyboard`](#keyboard), [`theme`](#theme), [`audio`](#audio)
+
+
+### `keyboard`
+
+keyboard layout: `keyboard layout` shows the current and available ones, `keyboard layout cz` changes it
+
+`keyboard layout` shows the current keyboard layout (`layout`) and the available ones (`available`: `layout`, `name`). `keyboard layout cz` sets the main layout for the whole computer (written to `/system/config/system.toml`, applies at once); a person with the administration role confirms it in a system dialog. Left Alt + left Shift switches to the other layouts. A shortcut for `settings set keyboard.layout <layout>`.
+
+```shell
+keyboard [what] [layout]
+```
+
+Full name `system-keyboard` · input: nothing · output: table (layout, available)
+
+| Argument | Type | Default | Description |
+|---|---|---|---|
+| `[what]` | text |  | layout |
+| `[layout]` | text |  | the layout (`cz`, `us`); without it the listing |
+
+The current and available layouts.
+
+```shell
+keyboard layout
+```
+
+The English layout (an administrator confirms).
+
+```shell
+keyboard layout us
+```
+
+**Needs:** a user session with the settings service, an administrator's confirmation
+
+**Errors:** `SH_ARGS`, `ACCESS_DENIED`, `NOT_SUPPORTED`
+
+**Related:** [`settings`](#settings)
 
 
 ### `sshd`

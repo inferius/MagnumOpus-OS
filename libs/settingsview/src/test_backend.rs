@@ -7,7 +7,7 @@ use alloc::collections::BTreeMap;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use settingsproto::{ChoiceOpt, Failure, FromClient, FromService, KeyInfo, Kind, Scope, SettingsError, Value};
+use settingsproto::{ActionInfo, ChoiceOpt, Failure, FromClient, FromService, KeyInfo, Kind, Scope, SettingsError, Value};
 
 use crate::Backend;
 
@@ -23,6 +23,8 @@ pub struct TestBackend {
     pub page: usize,
     /// Odpovedi drzene za cekajicim systemovym `set` (`None` = nic neceka).
     pub held: Option<Vec<FromService>>,
+    /// Ukony sluzby (`actions`); `invoke` cil odebere (odpojene medium).
+    pub actions: Vec<ActionInfo>,
 }
 
 impl Default for TestBackend {
@@ -45,7 +47,7 @@ impl Default for TestBackend {
         values.insert(String::from("appearance.contrast"), Value::bool(false));
         values.insert(String::from("appearance.reduce_motion"), Value::bool(false));
         values.insert(String::from("appearance.system.scheme"), Value::choice("auto"));
-        TestBackend { keys, values, confirm: Some(true), sent: Vec::new(), page: 16, held: None }
+        TestBackend { keys, values, confirm: Some(true), sent: Vec::new(), page: 16, held: None, actions: Vec::new() }
     }
 }
 
@@ -62,6 +64,17 @@ impl TestBackend {
                 FromService::Keys { keys: self.keys[start..end].to_vec(), more: end < self.keys.len() }
             }
             FromClient::Watch {} => FromService::Watching {},
+            FromClient::Actions {} => FromService::ActionList { actions: self.actions.clone() },
+            FromClient::Invoke { action, target } => {
+                let Some(a) = self.actions.iter_mut().find(|a| a.id == action) else {
+                    return Some(err(SettingsError::UnknownAction));
+                };
+                let Some(i) = a.targets.iter().position(|t| t.id == target) else {
+                    return Some(err(SettingsError::BadValue));
+                };
+                a.targets.remove(i);
+                FromService::Done {}
+            }
             FromClient::Get { key } => match self.values.get(&key) {
                 Some(v) => FromService::Value { value: v.clone() },
                 None => err(SettingsError::UnknownKey),

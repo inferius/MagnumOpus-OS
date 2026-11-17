@@ -51,7 +51,9 @@ fn key_name(system: bool, field: &str) -> String {
 /// Vsechny klice (poradi = poradi v rozhrani).
 pub fn list() -> Vec<KeyInfo> {
     let mut v = appearance_list();
+    v.extend(super::audio::list());
     v.extend(super::keyboard::list());
+    v.extend(super::storage::list());
     #[cfg(feature = "tests")]
     v.extend(super::testkey::list());
     v
@@ -123,6 +125,9 @@ pub fn get(uid: u64, key: &str) -> Result<Value, Failure> {
     if let Some(v) = super::keyboard::get(key) {
         return Ok(v);
     }
+    if let Some(r) = super::audio::get(key).or_else(|| super::storage::get(key)) {
+        return r;
+    }
     #[cfg(feature = "tests")]
     if let Some(v) = super::testkey::get(key) {
         return Ok(v);
@@ -134,6 +139,9 @@ pub fn get(uid: u64, key: &str) -> Result<Value, Failure> {
 
 /// Uzivatelsky klic (bez dotazu): ulozit, poslat kompozitoru, ohlasit.
 pub fn set_user(uid: u64, key: &str, value: &Value) -> Result<Value, Failure> {
+    if key.starts_with("audio.") {
+        return super::audio::set(key, value);
+    }
     let (system, field) = appearance_key(key).ok_or(SettingsError::UnknownKey)?;
     if system {
         return Err(SettingsError::Refused.into());

@@ -96,6 +96,8 @@ impl Failure {
             Self::Settings(SettingsError::BadValue) => "neplatná hodnota",
             Self::Settings(SettingsError::ReadOnly) => "jen pro čtení",
             Self::Settings(SettingsError::Refused) => "správce změnu nepovolil",
+            Self::Settings(SettingsError::UnknownAction) => "neznámý úkon",
+            Self::Settings(SettingsError::InUse) => "používá se",
             Self::System(e) => e.description(),
         }
     }
@@ -109,6 +111,8 @@ impl From<Failure> for Error {
             Failure::Settings(SettingsError::UnknownKey) => Error::NotFound,
             Failure::Settings(SettingsError::BadValue) => Error::InvalidArgs,
             Failure::Settings(SettingsError::ReadOnly | SettingsError::Refused) => Error::AccessDenied,
+            Failure::Settings(SettingsError::UnknownAction) => Error::NotSupported,
+            Failure::Settings(SettingsError::InUse) => Error::Locked,
             Failure::System(e) => e,
         }
     }

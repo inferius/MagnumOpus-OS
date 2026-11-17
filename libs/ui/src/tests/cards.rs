@@ -68,3 +68,31 @@ fn setting_row_switch_toggles_from_whole_row() {
     let th = &u.look.theme;
     assert!(b.h >= th.size.control_h + 2 * th.space[4], "vyska radku {}", b.h);
 }
+
+/// Dlouhy popis radku volby se zalomi do sirky textu a radek roste (design
+/// `.opt .h`); v uzkem okne vic radku nez v sirokem, zadne `...`.
+#[test]
+fn setting_row_description_wraps() {
+    let desc = "Když zvolené zařízení chybí, hraje výchozí; volba se vrátí, až se zařízení připojí. Stejnou hlasitost mění lišta i klávesy médií.";
+    let height = |w: u32, row_fn: bool| {
+        let v: Node<M> = if row_fn {
+            column([setting_row("audio-output", "Výstup", desc, button("Vybrat")).key("r")])
+        } else {
+            column([switch("Omezit pohyb", false).on_toggle(M::Toggle).setting_row("gauge", desc).key("r")])
+        };
+        let mut u: Ui<M> = Ui::new(crate::Look::ui_fonts(), w, 600);
+        u.rebuild(String::new(), v);
+        let n = u.a11y();
+        let name = if row_fn { "Výstup" } else { "Omezit pohyb" };
+        n.iter().find(|x| x.name == name).map(|x| x.bounds.h).unwrap()
+    };
+    let th = theme::Theme::builtin(theme::Mode::Light);
+    let one = th.text.body_strong.line + th.text.caption.line;
+    // Prepinac s popisem: cely radek je prvek.
+    let (wide, narrow) = (height(1600, false), height(420, false));
+    assert!(narrow > wide, "uzky {narrow} > siroky {wide}");
+    assert!(narrow >= one + th.text.caption.line, "aspon dva radky popisu");
+    // `setting_row(..)` s prvkem vpravo: stitek roste s popisem.
+    let (wide, narrow) = (height(1600, true), height(420, true));
+    assert!(narrow > wide, "radek s prvkem: uzky {narrow} > siroky {wide}");
+}

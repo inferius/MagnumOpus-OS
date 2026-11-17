@@ -100,6 +100,7 @@ pub fn app_allowed(req: &Request) -> bool {
             | Request::AppVolume { .. }
             | Request::Overview
             | Request::SelectInput { .. }
+            | Request::Watch
     )
 }
 
@@ -144,5 +145,6 @@ pub fn op_of(req: &Request) -> u32 {
         Request::AppVolume { .. } => op::APP_VOLUME,
         Request::Overview => op::OVERVIEW,
         Request::SelectInput { .. } => op::SELECT_INPUT,
+        Request::Watch => op::WATCH,
     }
 }

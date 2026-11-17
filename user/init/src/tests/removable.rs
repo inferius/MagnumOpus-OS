@@ -148,6 +148,10 @@ fn media(startup: &Startup) -> TestResult {
     check_eq!(user.stat(&dst).err(), Some(Error::NotFound), "cesta odpojeneho media");
     println!("init: {GUEST_MARK}");
 
+    // Odpojit v aplikaci Nastaveni: ukon `media.eject` sluzby nastaveni
+    // (stejna operace fsd jako Soubory), cil overeny proti zivemu seznamu.
+    eject_via_settings(sys)?;
+
     // Zasunuti a vytazeni za behu (QMP device_add/device_del).
     println!("{PLUG}");
     wait_list(sys, "flash disk zasunuty za behu", |l| l.iter().any(|m| m.name == HOT))?;
@@ -181,4 +185,37 @@ fn media(startup: &Startup) -> TestResult {
     );
     check!(gone(before.1), "vytazeni flashek ukoncilo ovladace a procesy medii");
     Ok(())
+}
+
+/// Ukon sluzby nastaveni `media.eject` na NTFS (mistni relace testu).
+fn eject_via_settings(sys: &FsClient) -> TestResult {
+    use settingsproto::{FromClient, FromService, SettingsError};
+    use super::settings_service::{expect, send};
+    const SESSION: u64 = 0x5e_7703;
+    let r = (|| -> TestResult {
+        let ch = crate::settings::connect_test(SESSION, 1_000_323).map_err(|e| fail("kanal nastaveni", e))?;
+        send(&ch, FromClient::Actions {})?;
+        let list = match expect(&ch, "seznam ukonu")? {
+            FromService::ActionList { actions } => actions,
+            r => return Err(format!("seznam ukonu: {r:?}")),
+        };
+        let eject = list.iter().find(|a| a.id == "media.eject").ok_or("ukon media.eject chybi")?;
+        check!(eject.targets.iter().any(|t| t.id == NTFS), format!("NTFS v cilech: {:?}", eject.targets));
+        // Neznamy ukon a cil mimo zivy seznam: typovana chyba, nic se nestane.
+        let code = |r: FromService| match r {
+            FromService::ErrorMessage { code } => code,
+            _ => 0,
+        };
+        send(&ch, FromClient::Invoke { action: String::from("media.format"), target: String::from(NTFS) })?;
+        check_eq!(code(expect(&ch, "neznamy ukon")?), SettingsError::UnknownAction.to_raw(), "neznamy ukon");
+        send(&ch, FromClient::Invoke { action: String::from("media.eject"), target: String::from("NENI") })?;
+        check_eq!(code(expect(&ch, "neznamy cil")?), SettingsError::BadValue.to_raw(), "cil mimo seznam");
+        send(&ch, FromClient::Invoke { action: String::from("media.eject"), target: String::from(NTFS) })?;
+        let r = expect(&ch, "odpojeni NTFS")?;
+        check!(r == FromService::Done {}, format!("odpojeni: {r:?}"));
+        check!(!sys.media_list().map_err(|e| fail("seznam po odpojeni", e))?.iter().any(|m| m.name == NTFS), "NTFS po odpojeni zmizel");
+        Ok(())
+    })();
+    crate::settings::close_session(SESSION);
+    r
 }

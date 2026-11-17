@@ -25,11 +25,16 @@ pub mod op {
     pub const GET: u32 = 2;
     pub const SET: u32 = 3;
     pub const WATCH: u32 = 4;
+    pub const ACTIONS: u32 = 5;
+    pub const INVOKE: u32 = 6;
     pub const CHANGED: u32 = 110;
+    pub const KEYS_CHANGED: u32 = 111;
     pub const KEYS: u32 = 101;
     pub const VALUE: u32 = 102;
     pub const STORED: u32 = 103;
     pub const WATCHING: u32 = 104;
+    pub const ACTION_LIST: u32 = 105;
+    pub const DONE: u32 = 106;
     pub const ERROR_MESSAGE: u32 = 199;
 }
 
@@ -109,6 +114,10 @@ pub enum SettingsError {
     ReadOnly,
     /// Spravce ukon odmitl (nebo ho relace nesmi zadat).
     Refused,
+    /// Sluzba ukon `invoke` nezna.
+    UnknownAction,
+    /// Cil ukonu se prave pouziva (medium s otevrenymi soubory).
+    InUse,
 }
 
 impl SettingsError {
@@ -118,6 +127,8 @@ impl SettingsError {
             Self::BadValue => -1001,
             Self::ReadOnly => -1002,
             Self::Refused => -1003,
+            Self::UnknownAction => -1004,
+            Self::InUse => -1005,
         }
     }
 
@@ -127,6 +138,8 @@ impl SettingsError {
             -1001 => Self::BadValue,
             -1002 => Self::ReadOnly,
             -1003 => Self::Refused,
+            -1004 => Self::UnknownAction,
+            -1005 => Self::InUse,
             _ => return Err(Error::InvalidArgs),
         })
     }
@@ -353,6 +366,36 @@ impl KeyInfo {
     }
 }
 
+/// Ukon sluzby (ne nastaveni: odpojit medium, ...). Tabulka ukonu je pevna ve sluzbe, kazdy ma vlastni kontrolu opravneni; `targets` = platne argumenty prave ted (zivy seznam), jiny argument sluzba odmitne (`bad_value`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ActionInfo {
+    pub id: String,
+    pub label: String,
+    pub targets: Vec<ChoiceOpt>,
+}
+
+impl ActionInfo {
+    fn put<H>(self, w: &mut Writer, hs: &mut Vec<H>, ver: u32) -> Result<()> {
+        if self.id.len() > 64 { return Err(Error::InvalidArgs); }
+        w.str(&self.id);
+        if self.label.len() > 120 { return Err(Error::InvalidArgs); }
+        w.str(&self.label);
+        if self.targets.len() > 16 { return Err(Error::InvalidArgs); }
+        w.u16(self.targets.len() as u16);
+        for x in self.targets {
+            x.put(w, hs, ver)?;
+        }
+        Ok(())
+    }
+
+    fn get<H, I: Iterator<Item = H>>(r: &mut Reader, hs: &mut I, ver: u32, check: &dyn Fn(&H, u32, u32) -> bool) -> Result<Self> {
+        let id = get_str(r, 64)?;
+        let label = get_str(r, 120)?;
+        let targets = { let n = r.u16()? as usize; if n > 16 || n.saturating_mul(4) > r_left(r) { return Err(Error::InvalidArgs); } let mut v = Vec::with_capacity(n); for _ in 0..n { v.push(ChoiceOpt::get(r, hs, ver, check)?); } v };
+        Ok(Self { id, label, targets })
+    }
+}
+
 /// Zpravy, ktere posila strana `client` (pozadavky, odpovedi na pozadavky druhe strany, chyba).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FromClient {
@@ -364,6 +407,10 @@ pub enum FromClient {
     Set { key: String, value: Value },
     /// Odber zmen: po odpovedi chodi `changed` pri kazde zmene, at ji udelal kdokoli (lista, shell, jine okno).
     Watch {  },
+    /// Ukony, ktere sluzba zna (tabulka je mala, jedna stranka).
+    Actions {  },
+    /// Provede ukon `action` s argumentem `target` (id z `ActionInfo.targets`).
+    Invoke { action: String, target: String },
 }
 
 impl FromClient {
@@ -398,6 +445,20 @@ impl FromClient {
                 let w = &mut wr;
                 wr
             }
+            Self::Actions {  } => {
+                let mut wr = Writer::op(op::ACTIONS);
+                let w = &mut wr;
+                wr
+            }
+            Self::Invoke { action, target } => {
+                let mut wr = Writer::op(op::INVOKE);
+                let w = &mut wr;
+                if action.len() > 64 { return Err(Error::InvalidArgs); }
+                w.str(&action);
+                if target.len() > 64 { return Err(Error::InvalidArgs); }
+                w.str(&target);
+                wr
+            }
         };
         let data = w.finish();
         if data.len() > 65536 {
@@ -430,6 +491,14 @@ impl FromClient {
             op::WATCH => {
                 Self::Watch {  }
             }
+            op::ACTIONS => {
+                Self::Actions {  }
+            }
+            op::INVOKE => {
+                let action = get_str(r, 64)?;
+                let target = get_str(r, 64)?;
+                Self::Invoke { action, target }
+            }
             _ => return Err(Error::NotSupported),
         };
         // Nadbytecne handly = chyba (zbytek dat smi byt: pole novejsi verze).
@@ -445,6 +514,8 @@ impl FromClient {
 pub enum FromService {
     /// Zmena klice (jen po `watch`).
     Changed { key: String, value: Value },
+    /// Klice, ukony nebo jejich moznosti se zmenily (pripojene zarizeni, medium); klient zavola `list` a `actions` znovu (jen po `watch`).
+    KeysChanged {  },
     /// Odpoved na `list`.
     Keys { keys: Vec<KeyInfo>, more: bool },
     /// Odpoved na `get`.
@@ -453,6 +524,10 @@ pub enum FromService {
     Stored { value: Value },
     /// Odpoved na `watch`.
     Watching {  },
+    /// Odpoved na `actions`.
+    ActionList { actions: Vec<ActionInfo> },
+    /// Odpoved na `invoke`.
+    Done {  },
     /// Chybova odpoved (kod `abi::Error` nebo vlastni chyby protokolu).
     ErrorMessage { code: i32 },
 }
@@ -469,6 +544,11 @@ impl FromService {
                 if key.len() > 64 { return Err(Error::InvalidArgs); }
                 w.str(&key);
                 value.put(w, hs, ver)?;
+                wr
+            }
+            Self::KeysChanged {  } => {
+                let mut wr = Writer::op(op::KEYS_CHANGED);
+                let w = &mut wr;
                 wr
             }
             Self::Keys { keys, more } => {
@@ -499,6 +579,21 @@ impl FromService {
                 let w = &mut wr;
                 wr
             }
+            Self::ActionList { actions } => {
+                let mut wr = Writer::op(op::ACTION_LIST);
+                let w = &mut wr;
+                if actions.len() > 16 { return Err(Error::InvalidArgs); }
+                w.u16(actions.len() as u16);
+                for x in actions {
+                    x.put(w, hs, ver)?;
+                }
+                wr
+            }
+            Self::Done {  } => {
+                let mut wr = Writer::op(op::DONE);
+                let w = &mut wr;
+                wr
+            }
             Self::ErrorMessage { code } => {
                 let mut wr = Writer::op(op::ERROR_MESSAGE);
                 let w = &mut wr;
@@ -526,6 +621,9 @@ impl FromService {
                 let value = Value::get(r, hs, ver, check)?;
                 Self::Changed { key, value }
             }
+            op::KEYS_CHANGED => {
+                Self::KeysChanged {  }
+            }
             op::KEYS => {
                 let keys = { let n = r.u16()? as usize; if n > 16 || n.saturating_mul(7) > r_left(r) { return Err(Error::InvalidArgs); } let mut v = Vec::with_capacity(n); for _ in 0..n { v.push(KeyInfo::get(r, hs, ver, check)?); } v };
                 let more = get_bool(r)?;
@@ -541,6 +639,13 @@ impl FromService {
             }
             op::WATCHING => {
                 Self::Watching {  }
+            }
+            op::ACTION_LIST => {
+                let actions = { let n = r.u16()? as usize; if n > 16 || n.saturating_mul(6) > r_left(r) { return Err(Error::InvalidArgs); } let mut v = Vec::with_capacity(n); for _ in 0..n { v.push(ActionInfo::get(r, hs, ver, check)?); } v };
+                Self::ActionList { actions }
+            }
+            op::DONE => {
+                Self::Done {  }
             }
             op::ERROR_MESSAGE => {
                 let code = r.i32()?;

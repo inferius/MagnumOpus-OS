@@ -37,8 +37,21 @@ Popis v `libs/settingsproto/settingsproto.idl` ([IDL](idl.md), rámování
 - `list` je stránkovaný (16 klíčů na zprávu, `more`), aby se největší
   zpráva vešla do limitu kanálu 64 KiB.
 - Chyby: `unknown_key`, `bad_value` (jiný druh, mimo meze nebo
-  možnosti), `read_only`, `refused` (správce úkon odmítl); systémové
-  `abi` chyby jen při selhání služby samotné. Nikdy tichý úspěch.
+  možnosti), `read_only`, `refused` (správce úkon odmítl),
+  `unknown_action`, `in_use`; systémové `abi` chyby jen při selhání služby
+  samotné. Nikdy tichý úspěch.
+- **Úkony** (`actions`, `invoke`): pevná tabulka ve službě, žádné obecné
+  volání. Každý úkon má vlastní kontrolu oprávnění a `targets` = platné
+  argumenty právě teď; jiný argument je `bad_value`, neznámý úkon
+  `unknown_action`. Dnes jediný: `media.eject` (cíl = jméno média v
+  `/media`, smí místní relace s plochou, stejná operace fsd jako Soubory,
+  [Média](media.md)) **[ověřeno v QEMU]**.
+- `keys_changed` (událost): klíče, úkony nebo jejich možnosti se změnily
+  (zvuková karta, odpojené médium); klient zavolá `list` a `actions` znovu
+  **[implementováno]**. Po připojení média ji služba pošle hned a ještě
+  jednou po 1,5 s: fsd ohlásí médium jako připravené až po odpovědi procesu
+  média a událost od fsd zatím není (fronta úkolů, spolu se stavem „médium
+  se používá“).
 
 <!-- idl:settingsproto -->
 
@@ -54,11 +67,16 @@ Verze 1 (nejstarší přijatá 1), rámování `legacy tagged`, neznámá operac
 | `get` | 2 | client | `key: str(max 64)` | Hodnota klíče. |
 | `set` | 3 | client | `key: str(max 64)`, `value: Value` | Změna; odpověď nese skutečně uloženou hodnotu. Systémový klíč odpoví až po dialogu správy. |
 | `watch` | 4 | client | - | Odběr změn: po odpovědi chodí `changed` při každé změně, ať ji udělal kdokoli (lišta, shell, jiné okno). |
+| `actions` | 5 | client | - | Úkony, které služba zná (tabulka je malá, jedna stránka). |
+| `invoke` | 6 | client | `action: str(max 64)`, `target: str(max 64)` | Provede úkon `action` s argumentem `target` (id z `ActionInfo.targets`). |
 | `changed` | 110 | service | `key: str(max 64)`, `value: Value` | Změna klíče (jen po `watch`). |
+| `keys_changed` | 111 | service | - | Klíče, úkony nebo jejich možnosti se změnily (připojené zařízení, médium); klient zavolá `list` a `actions` znovu (jen po `watch`). |
 | `keys` | 101 | service | `keys: list<KeyInfo>(max 16)`, `more: bool` | Odpověď na `list`. |
 | `value` | 102 | service | `value: Value` | Odpověď na `get`. |
 | `stored` | 103 | service | `value: Value` | Odpověď na `set`. |
 | `watching` | 104 | service | - | Odpověď na `watch`. |
+| `action_list` | 105 | service | `actions: list<ActionInfo>(max 16)` | Odpověď na `actions`. |
+| `done` | 106 | service | - | Odpověď na `invoke`. |
 | `error_message` | 199 | service | `code: i32` | Chybová odpověď (kód `abi::Error` nebo vlastní chyby protokolu). |
 
 **`SettingsError`** (výčet, `i32`, strict) Chyby protokolu (vlastní, -1000..-1999). Systémové chyby (`abi`) jen pro selhání služby samotné (zápis souboru, kompozitor).
@@ -69,6 +87,8 @@ Verze 1 (nejstarší přijatá 1), rámování `legacy tagged`, neznámá operac
 | -1001 | `bad_value` | - | Hodnota jiného druhu, mimo meze nebo mimo možnosti klíče. |
 | -1002 | `read_only` | - | Klíč jen pro čtení. |
 | -1003 | `refused` | - | Správce úkon odmítl (nebo ho relace nesmí žádat). |
+| -1004 | `unknown_action` | - | Služba úkon `invoke` nezná. |
+| -1005 | `in_use` | - | Cíl úkonu se právě používá (médium s otevřenými soubory). |
 
 **`Scope`** (výčet, `u8`, strict) Komu nastavení patří.
 
@@ -111,6 +131,14 @@ Verze 1 (nejstarší přijatá 1), rámování `legacy tagged`, neznámá operac
 | `scope` | `Scope` |  |
 | `writable` | `bool` |  |
 | `kind` | `Kind` |  |
+
+**`ActionInfo`** (struktura, strict) Úkon služby (ne nastavení: odpojit médium, ...). Tabulka úkonů je pevná ve službě, každý má vlastní kontrolu oprávnění; `targets` = platné argumenty právě teď (živý seznam), jiný argument služba odmítne (`bad_value`).
+
+| Pole | Typ | Popis |
+|---|---|---|
+| `id` | `str(max 64)` |  |
+| `label` | `str(max 120)` |  |
+| `targets` | `list<ChoiceOpt>(max 16)` |  |
 <!-- /idl:settingsproto -->
 
 ## Služba v initu
@@ -138,6 +166,9 @@ Verze 1 (nejstarší přijatá 1), rámování `legacy tagged`, neznámá operac
 | `appearance.reduce_motion` | uživatel | ano/ne | totéž |
 | `appearance.large_targets` | uživatel | ano/ne (Větší cíle kliknutí: nejmenší cíl oken `size.hit_min_touch` místo `size.hit_min_fine`, kompozitor pošle oknům nový kontext) | totéž |
 | `appearance.system.*` | systém (`ELEVATE APPEARANCE_SYSTEM`) | totéž | `/system/config/vzhled/system.toml` (přihlašovací obrazovka) |
+| `audio.volume`, `audio.muted` | uživatel | 0-100, ano/ne | audiod (živý stav); [odběr změn](zvuk.md) `WATCH`, sloučeně (500 ms) do `/system/config/zvuk/<uid>.toml` uživatele relace na obrazovce, po přihlášení a po restartu audiod zpět |
+| `audio.output`, `audio.input` | uživatel | zařízení jménem (vstup i `auto`), možnosti = připojená zařízení | totéž; chybí-li uložené zařízení, hraje výchozí a uložená volba se nepřepíše (vrátí se, až se zařízení objeví), přepíše ji jen výslovná jiná volba |
+| `storage.system.total`, `storage.system.free` | systém, jen pro čtení | bajty | `FsClient::info` systémového svazku |
 | `keyboard.layout` | systém (`ELEVATE SYSTEM_SETTING`) | rozložení z `keymap::LayoutId` (`cz`, `us`) | `/system/config/system.toml` (`klavesnice`, první = hlavní, další přepíná levý Alt + levý Shift); hned do `inputd` |
 
 ## Aplikace Nastavení
@@ -161,8 +192,11 @@ Verze 1 (nejstarší přijatá 1), rámování `legacy tagged`, neznámá operac
 - **Zařízení** (D2): Zvuk (hlavní hlasitost a ztlumení, výstup, vstup),
   Klávesnice (rozložení pro celý počítač přes úkon správy), Úložiště
   (systémový disk, vyměnitelná média s Odpojit). Návrh
-  [nastaveni.html#dev](../../design/nastaveni.html), snímky
-  `design/snimky/nastaveni/zarizeni-{svetly,tmavy}.png` **[navrženo]**.
+  [nastaveni.html#dev](../../design/nastaveni.html), snímky návrhu
+  `design/snimky/nastaveni/zarizeni-{svetly,tmavy}.png`, aplikace
+  `target/shots/nastaveni-zarizeni-*.png` **[implementováno]** (host
+  `devices_page_sound_keyboard_storage`); služba pod ní
+  **[ověřeno v QEMU]** (sady `zvuk`, `vymenna media`, `gui`).
 - Další stránky po dávkách: Účty, Síť a O systému, Zabezpečení
   **[navrženo]**.
 
@@ -172,3 +206,24 @@ Verze 1 (nejstarší přijatá 1), rámování `legacy tagged`, neznámá operac
 s `--system` `appearance.system.*`) **[implementováno]**; dřívější
 `powerproto::Request::Appearance` už není (číslo operace se nepoužije
 znovu).
+
+Všechno, co jde v aplikaci Nastavení, jde i z terminálu (i přes SSH a bez
+grafiky) stejnou službou a se stejnými oprávněními **[ověřeno v QEMU]**
+(test `shell: settings a keyboard pres sluzbu nastaveni`):
+
+- **Obecný příkaz** `settings`: `settings list` (tabulka klíčů s rozsahem,
+  druhem a hodnotou), `settings get <klíč>`, `settings set <klíč>
+  <hodnota>` (vrátí uloženou hodnotu; `on`/`off`, čísla, id možnosti),
+  `settings actions` a `settings invoke <úkon> <cíl>` ([Příkazy
+  shellu](prikazy-shellu.md#settings)).
+- **Pohodlné zkratky** pro časté věci: `theme` (vzhled), `audio volume`,
+  `mute`, `device` (zvuk; čtení stavu přímo z audiod), `keyboard layout
+  [cz|us]` (rozložení pro celý počítač, potvrdí správce).
+- Proč obecný příkaz a jen pár zkratek: nový klíč služby je hned
+  dostupný i v terminálu bez nového příkazu; zkratky jen tam, kde se píšou
+  často.
+- Vzdálená relace (SSH) dostane kanál služby jen s uživatelskými klíči
+  vzhledu (čtení i změna): `list` jí vrátí jen je, ostatní klíče jsou pro
+  ni neznámé, úkony žádné. Zvuk mění fyzický počítač a systémové klíče
+  chtějí úkon správy, který vzdálená relace nemá **[ověřeno v QEMU]** (test
+  `sluzba nastaveni: vzdalena relace jen klice vzhledu`).

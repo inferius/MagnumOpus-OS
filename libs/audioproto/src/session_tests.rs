@@ -38,7 +38,7 @@ fn app_cannot_touch_system_controls() {
     for ok in [Request::Open { dir: Direction::Output, format: fmt, latency_us: 50_000 }, Request::Start { stream: 1 }, Request::StreamVolume { stream: 1, percent: 50 }, Request::Status, Request::Devices] {
         assert!(app_allowed(&ok), "{ok:?}");
     }
-    for no in [Request::MasterVolume { percent: 10 }, Request::Mute { on: true }, Request::Select { index: 0 }, Request::Connect] {
+    for no in [Request::MasterVolume { percent: 10 }, Request::Mute { on: true }, Request::Select { index: 0 }, Request::Connect, Request::Watch] {
         assert!(!app_allowed(&no), "{no:?}");
     }
 }

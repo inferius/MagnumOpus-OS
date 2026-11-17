@@ -17,6 +17,42 @@ fn app() -> Settings<TestBackend> {
     Settings::new(TestBackend::default(), sw())
 }
 
+/// Testovaci sluzba s klici a ukonem stranky Zarizeni (zvuk, klavesnice,
+/// uloziste, jedno medium).
+fn devices_backend() -> TestBackend {
+    use settingsproto::{ActionInfo, ChoiceOpt, KeyInfo, Kind, Scope};
+    let mut b = TestBackend::default();
+    let key = |k: &str, label: &str, scope, writable, kind| KeyInfo { key: k.into(), label: label.into(), scope, writable, kind };
+    let opts = |v: &[(&str, &str)]| Kind::Choice { options: v.iter().map(|(i, l)| ChoiceOpt::new(i, l)).collect() };
+    let size = Kind::Int { min: 0, max: i64::MAX, step: 1 };
+    b.keys.extend([
+        key("audio.volume", "Hlavní hlasitost", Scope::User, true, Kind::Int { min: 0, max: 100, step: 1 }),
+        key("audio.muted", "Ztlumit", Scope::User, true, Kind::Bool {}),
+        key("audio.output", "Výstup", Scope::User, true, opts(&[("HDA Intel", "HDA Intel"), ("USB sluchátka", "USB sluchátka")])),
+        key("audio.input", "Vstup", Scope::User, true, opts(&[("auto", "Automaticky"), ("HDA Intel", "HDA Intel")])),
+        key("keyboard.layout", "Rozložení klávesnice", Scope::System, true, opts(&[("us", "Anglická (US)"), ("cz", "Česká (QWERTZ)")])),
+        key("storage.system.total", "Systémový disk: velikost (B)", Scope::System, false, size.clone()),
+        key("storage.system.free", "Systémový disk: volno (B)", Scope::System, false, size),
+    ]);
+    for (k, v) in [
+        ("audio.volume", Value::Int { v: 60 }),
+        ("audio.muted", Value::bool(false)),
+        ("audio.output", Value::choice("HDA Intel")),
+        ("audio.input", Value::choice("auto")),
+        ("keyboard.layout", Value::choice("cz")),
+        ("storage.system.total", Value::Int { v: 256_000_000_000 }),
+        ("storage.system.free", Value::Int { v: 182_000_000_000 }),
+    ] {
+        b.values.insert(k.into(), v);
+    }
+    b.actions.push(ActionInfo {
+        id: "media.eject".into(),
+        label: "Odpojit médium".into(),
+        targets: alloc::vec![ChoiceOpt::new("KINGSTON", "exFAT, volno 12,4 GB z 29,8 GB")],
+    });
+    b
+}
+
 fn ui_for(s: &Settings<TestBackend>) -> ui::Ui<Msg> {
     let mut u = ui::Ui::new(ui::Look::ui_fonts(), 900, 620);
     u.refresh(s);
@@ -113,13 +149,13 @@ fn search_and_show_action() {
     assert!(s.action("settings.show", &bad).is_err());
 }
 
-/// Snimky stranek Vzhled a Pristupnost (svetly, tmavy) do
+/// Snimky stranek Vzhled, Pristupnost a Zarizeni (svetly, tmavy) do
 /// `target/shots/nastaveni-*.png` (porovnani s design/nastaveni.html).
 #[test]
 fn shots_pages() {
     for (mode, mname) in [(theme::Mode::Light, "svetly"), (theme::Mode::Dark, "tmavy")] {
-        for (page, pname) in [(0usize, "vzhled"), (1, "pristupnost")] {
-            let mut s = app();
+        for (page, pname) in [(0usize, "vzhled"), (1, "pristupnost"), (2, "zarizeni")] {
+            let mut s = Settings::new(devices_backend(), sw());
             s.update(Msg::Page(page));
             let (w, h) = (900u32, 620u32);
             let mut u = ui::Ui::new(ui::Look::ui_fonts(), w, h);
@@ -212,4 +248,48 @@ fn large_targets_row_sets_key() {
     // Hledani najde stranku podle popisu klice.
     s.update(Msg::Search("cíle".into()));
     assert_eq!(s.pages(), alloc::vec![Page::Accessibility]);
+}
+
+/// Stranka Zarizeni: zvuk, klavesnice a uloziste z klicu a ukonu sluzby;
+/// posuvnik a vyber meni klice, Odpojit vola ukon a medium zmizi.
+#[test]
+fn devices_page_sound_keyboard_storage() {
+    let mut s = Settings::new(devices_backend(), sw());
+    assert_eq!(s.pages(), alloc::vec![Page::Look, Page::Accessibility, Page::Devices]);
+    s.update(Msg::Page(2));
+    let mut u = ui_for(&s);
+    let a = u.a11y();
+    for name in ["Hlavní hlasitost", "Výstup", "Vstup", "Rozložení klávesnice", "Systémový disk", "KINGSTON"] {
+        assert!(a.iter().any(|n| n.name == name), "{name}: {:?}", a.iter().map(|n| n.name.clone()).collect::<Vec<_>>());
+    }
+    assert!(a.iter().any(|n| n.name.contains("Volno 182 GB z 256 GB") || n.value.contains("Volno 182 GB z 256 GB")), "misto na disku");
+    // Hlasitost a vystup jdou do sluzby, okno ukaze ulozenou hodnotu.
+    s.update(Msg::Set("audio.volume".into(), Value::Int { v: 35 }));
+    s.update(Msg::Set("audio.output".into(), Value::choice("USB sluchátka")));
+    assert_eq!(s.value("audio.volume"), Some(&Value::Int { v: 35 }));
+    assert_eq!(s.value("audio.output"), Some(&Value::choice("USB sluchátka")));
+    // Odpojit: ukon sluzby, hlaska a medium zmizi ze seznamu.
+    u.refresh(&s);
+    act(&mut s, &mut u, Role::Button, "Odpojit");
+    assert!(s.backend.sent.iter().any(|r| matches!(r, FromClient::Invoke { action, target } if action == "media.eject" && target == "KINGSTON")));
+    assert!(s.status.contains("KINGSTON je odpojené"), "{}", s.status);
+    u.refresh(&s);
+    assert!(nodes(&u, Role::Label).iter().any(|n| n.name == "Žádné vyměnitelné médium."));
+    // Neplatny cil se vubec neposle.
+    let before = s.backend.sent.len();
+    s.update(Msg::Invoke("media.eject".into(), "KINGSTON".into()));
+    assert_eq!(s.backend.sent.len(), before);
+}
+
+/// Udalost `keys_changed` (pripojene zarizeni): klice i ukony se nactou
+/// znovu a nahradi (zadne zdvojeni).
+#[test]
+fn keys_changed_reloads_keys_and_actions() {
+    let mut s = Settings::new(devices_backend(), sw());
+    let n = s.keys.len();
+    s.backend.keys.retain(|k| k.key != "audio.input");
+    s.reply(&FromService::KeysChanged {});
+    assert_eq!(s.keys.len(), n - 1, "seznam nahrazen");
+    assert!(s.info("audio.input").is_none());
+    assert!(s.service_action("media.eject").is_some());
 }

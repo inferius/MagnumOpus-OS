@@ -131,6 +131,8 @@ fn try_attach(d: &Devices, o: Offer) -> Result<()> {
         list.push(Attached { name: String::from(name), read_only: false, process, end });
     }
     println!("init: medium {} ({}) predano fsd", name, o.fs);
+    // Nastaveni (Zarizeni, Uloziste): seznam medii znovu.
+    crate::settings::media_added();
     let kind = match o.fs.as_str() {
         "ntfs" => "NTFS, jen pro čtení",
         "exfat" => "exFAT",

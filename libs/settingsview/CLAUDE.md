@@ -1,6 +1,6 @@
 # libs/settingsview
 
-Aplikace Nastavení (`user/gui-settings`): model (`Settings`) a rozhraní nad `libs/ui`, stránky v `page.rs`, testovací služba `TestBackend`. Popis `docs/cs/nastaveni.md`, návrh `design/nastaveni.html`.
+Aplikace Nastavení (`user/gui-settings`): model (`Settings`) a rozhraní nad `libs/ui`, stránky v `page.rs` (Vzhled, Přístupnost) a `devices.rs` (Zařízení: zvuk, klávesnice, úložiště s Odpojit přes úkon `media.eject`), testovací služba `TestBackend`. Na `keys_changed` model načte klíče (`list` od 0 nahradí seznam) i úkony znovu. Popis `docs/cs/nastaveni.md`, návrh `design/nastaveni.html`.
 
 ## Invarianty
 

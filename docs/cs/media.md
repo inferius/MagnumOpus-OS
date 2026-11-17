@@ -177,7 +177,15 @@ změny zahodí.
 - **Odpojit** (Soubory, `FsClient::media_remove`): fsd pošle `UNMOUNT`,
   proces zapíše data a označí svazek jako čistý, médium zmizí z `/media`
   **[ověřeno v QEMU]**. Smí ho volat relace s `/media` připojeným pro zápis
-  nebo správce.
+  nebo správce. Aplikace Nastavení (Zařízení, Úložiště) volá stejnou
+  operaci přes úkon `media.eject` [služby nastavení](nastaveni.md): init
+  ověří, že relace kanálu je místní relace, a cíl proti živému seznamu
+  médií **[ověřeno v QEMU]** (sada `vymenna media`).
+- **Známé omezení (riziko ztráty dat):** stav „médium se používá“ dnes
+  neexistuje: odpojení proběhne i s otevřenými soubory (handly pak vrací
+  `NOT_FOUND`), v Souborech i v Nastavení stejně. Ve frontě je samostatný
+  úkol pro volfs a fsd: stav busy a vynucené odpojení s varováním, událost
+  „médium připraveno“; služba nastavení má chybu `in_use` připravenou.
 - **Vytažení bez odpojení:** ovladač `usb-storage` při zavření kanálu USB
   zařízení skončí (`blockproto::server::Disks::gone`), `volfs` skončí
   s kódem 4 a fsd médium odebere; otevřené handly vrací `NOT_FOUND`

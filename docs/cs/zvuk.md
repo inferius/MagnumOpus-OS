@@ -123,6 +123,7 @@ a jedno čekání na periodu, žádná zpráva na blok dat.
 | `APPS`, `APP_VOLUME` | aplikace s proudy podle identity z manifestu (proudy jedné aplikace z víc procesů, např. Wine, jsou jedna položka) a jejich hlasitost; hlasitost aplikace se násobí s hlasitostí proudu, platí i pro proudy otevřené později, nahrávání neovlivní **[ověřeno v QEMU]** (test „aplikace podle identity“) |
 | `OVERVIEW` | stav, zařízení, aplikace a zařízení pro nahrávání v jedné odpovědi; kompozitor se na něj ptá místo `STATUS` (panel Zvuk v liště) **[ověřeno v QEMU]** |
 | `SELECT_INPUT` | zařízení pro nahrávání (255 = automaticky: vstup aktivní karty, jinak první se vstupem); za běhu nahrávání platí od dalšího otevření vstupu **[ověřeno v QEMU]** |
+| `WATCH` (18) | odběr změn (jen systémová relace): po odpovědi chodí na stejný kanál událost `STATE` (100) s hlavní hlasitostí, ztlumením, jménem aktivního zařízení, jménem zvoleného vstupu (prázdné = automaticky) a seznamy připojených zařízení s výstupem a se vstupem; hned jedna se současným stavem a pak při každé změně, ať ji udělal kdokoli. Rámování jako `legacy signed` v [IDL](idl.md) (odpověď = stav `i32` <= 0, událost = číslo operace > 0, `audioproto::watch::is_event`), připravené na převod do `.idl`. Zařízení jménem, ne indexem (index se po restartu ovladače mění). Odebírá init, [služba nastavení](nastaveni.md) **[ověřeno v QEMU]** (test „služba nastavení: klíče zvuku ...“) |
 
 Hlasitost 50 % je asi -18 dB, 10 % -60 dB (kubická křivka se blíží
 vnímání hlasitosti lépe než lineární).
@@ -403,6 +404,10 @@ audio device 1
 
 `audio volume` bez čísla vrátí hlasitost, `audio unmute` zruší ztlumení,
 `audio devices` vypíše zvukové karty a `audio device N` přepne.
+Změny (`volume N`, `mute`, `unmute`, `device N`) jdou přes [službu
+nastavení](nastaveni.md) (klíče `audio.*`); relace bez ní (záchranný shell)
+mění audiod přímo a init změnu stejně uvidí v odběru a uloží ji
+**[ověřeno v QEMU]**.
 `tone` a `play` vrátí záznam s délkou přehrání a počtem podtečení.
 Zvuk jde do relace po kouscích 100 ms: soubor WAV čte interpret po
 částech přes FS relace (stejná práva jako `open`, velikost

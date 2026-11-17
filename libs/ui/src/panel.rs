@@ -248,7 +248,8 @@ pub(crate) fn tone_color(c: &theme::Colors, tone: TextTone) -> u32 {
 pub fn setting_row<M>(icon: &'static str, title: &str, desc: &str, control: Node<M>) -> Node<M> {
     let mut l = label(title);
     l.row = Some(Box::new(RowLook { icon: Some(icon), desc: desc.into(), setting: true, line: false }));
-    row([l.grow(), control]).gap(0).deco(Deco { fill: None, radius: 0, top_border: true })
+    // Mezera mezi textem a prvkem = vychozi mezera radku (`Look::gap`).
+    row([l.grow(), control]).deco(Deco { fill: None, radius: 0, top_border: true })
 }
 
 /// Vypln a cara kontejneru.
@@ -264,6 +265,18 @@ pub(crate) fn draw_deco(c: &mut gfx::Canvas<'_>, r: gfx::Rect, d: &Deco, col: &t
     }
 }
 
+/// Nejvic radku popisu radku volby (posledni se pak zkrati `...`).
+pub(crate) const SETTING_DESC_LINES: usize = 4;
+
+/// Radky popisu radku volby pri sirce textu `room` (prazdny popis = zadny).
+pub(crate) fn setting_desc(t: &crate::Look, desc: &str, room: u32) -> Vec<String> {
+    if desc.is_empty() {
+        return Vec::new();
+    }
+    let small = t.theme.text.caption;
+    crate::wrap::wrap(desc, room.max(1), SETTING_DESC_LINES, &|s| t.width(s, small))
+}
+
 /// Velikost radku panelu (prvek s [`RowLook`]) pri sirce `avail`: cela
 /// sirka, vyska nejmene `size.panel_row`.
 pub(crate) fn row_size<M>(t: &crate::Look, kind: &Kind<M>, rl: &RowLook, avail: u32) -> (u32, u32) {
@@ -277,10 +290,13 @@ pub(crate) fn row_size<M>(t: &crate::Look, kind: &Kind<M>, rl: &RowLook, avail: 
     let small = th.text.caption;
     let lines = body.line + if rl.desc.is_empty() { 0 } else { small.line };
     if rl.setting {
-        // Dlazdice `control_h`, text, prepinac; svisle `s4`.
+        // Dlazdice `control_h`, text, prepinac; svisle `s4`. Popis se
+        // zalamuje do sirky textu (vyska radku roste, design `.opt .h`).
         let tile = th.size.control_h;
         let trailing = if matches!(kind, Kind::Switch { .. }) { th.size.switch_w + th.space[4] } else { 0 };
         let w = tile + th.space[4] + t.width(text, th.text.body_strong).max(t.width(&rl.desc, small)) + trailing;
+        let room = avail.saturating_sub(tile + th.space[4] + trailing);
+        let lines = body.line + setting_desc(t, &rl.desc, room).len() as u32 * small.line;
         return (w.max(avail), tile.max(lines) + 2 * th.space[4]);
     }
     let trailing = match kind {
@@ -406,13 +422,15 @@ impl<M: Clone> crate::Ui<M> {
         let room = (right - x).max(0) as u32;
         let title = th.text.body_strong;
         let small = th.text.caption;
-        let block = title.line + if rl.desc.is_empty() { 0 } else { small.line };
+        let desc = setting_desc(&self.look, &rl.desc, room);
+        let block = title.line + desc.len() as u32 * small.line;
         let top = r.y + (r.h as i32 - block as i32) / 2;
         let f = self.look.face(title);
         f.draw_ellipsized(c, x, top + f.baseline_in(title.size, title.line), text, title.size, fade(col.ink), room);
-        if !rl.desc.is_empty() {
-            let f = self.look.face(small);
-            f.draw_ellipsized(c, x, top + title.line as i32 + f.baseline_in(small.size, small.line), &rl.desc, small.size, fade(col.ink_muted), room);
+        let f = self.look.face(small);
+        for (k, line) in desc.iter().enumerate() {
+            let y = top + title.line as i32 + (k as u32 * small.line) as i32 + f.baseline_in(small.size, small.line);
+            f.draw_ellipsized(c, x, y, line, small.size, fade(col.ink_muted), room);
         }
     }
 }

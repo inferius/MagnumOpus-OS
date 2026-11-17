@@ -35,6 +35,9 @@ pub struct Client {
     pub app: Option<audioproto::session::Recipe>,
     /// Rozhodnuti o nahravani v teto relaci (`Some(true)` i "jen tentokrat").
     pub granted: Option<bool>,
+    /// Odebira zmeny stavu (`WATCH`); `Some(false)` = jeste nedostal prvni
+    /// udalost.
+    pub watching: Option<bool>,
 }
 
 /// Zarizeni v seznamu. `chan` je `None`, kdyz je zarizeni prave otevrene
@@ -73,6 +76,8 @@ pub struct Service {
     pub app_volumes: alloc::collections::BTreeMap<String, u8>,
     /// Zvolene zarizeni pro nahravani (`SELECT_INPUT`); `None` = automaticky.
     pub input_pref: Option<usize>,
+    /// Posledni stav poslany odberatelum (`watch.rs`).
+    pub watch_last: Option<audioproto::watch::StateEvent>,
 }
 
 impl Service {
@@ -214,6 +219,8 @@ impl Service {
         loop {
             // Nejdrive zavrene klienty (s jejich streamy) odstranit.
             self.reap();
+            // Zmeny stavu z minuleho kola odberatelum (`watch.rs`).
+            self.notify_state();
             if self.clients.is_empty() {
                 println!("audiod: zadni klienti, koncim");
                 return;
@@ -459,6 +466,11 @@ impl Service {
                 (Ok(o.encode()), none())
             }
             Request::SelectInput { index } => ok(self.select_input(index)),
+            Request::Watch => {
+                // Prvni udalost (soucasny stav) jde hned po odpovedi.
+                self.clients[client].watching = Some(false);
+                (Ok(Vec::new()), none())
+            }
             Request::StreamInfo { stream } => (self.stream_mut(client, stream).map(|s| s.info().encode()), none()),
             Request::Devices => (Ok(DeviceEntry::encode_list(&self.device_list())), none()),
             Request::Select { index } => {
@@ -474,7 +486,7 @@ impl Service {
                         // Novy kanal ma stejna prava jako volajici (aplikace
                         // CONNECT nesmi, `check_rights`).
                         let id = self.next_client_id();
-                        self.clients.push(Client { chan: ours, open: true, privileged: false, id, app: None, granted: None });
+                        self.clients.push(Client { chan: ours, open: true, privileged: false, id, app: None, granted: None, watching: None });
                         (Ok(Vec::new()), vec![theirs.into_handle()])
                     }
                     Err(e) => (Err(e), none()),

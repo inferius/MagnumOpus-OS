@@ -1,6 +1,6 @@
 # libs/settingsproto
 
-Protokol služby nastavení (`docs/cs/nastaveni.md`), psaný v IDL: `settingsproto.idl` (jazyk `docs/cs/idl.md`, rámování `legacy tagged`). Typované klíče (`KeyInfo`: rozsah uživatel/systém, zápis, druh `Kind`), hodnota `Value` (unie bool/int/text/choice), volání `list` (po stránkách), `get`, `set`, `watch`, událost `changed`, chyby `SettingsError`. Služba je v initu (`user/init/src/settings/`), klienti aplikace Nastavení (`libs/settingsview`) a shell (`user/shsess`).
+Protokol služby nastavení (`docs/cs/nastaveni.md`), psaný v IDL: `settingsproto.idl` (jazyk `docs/cs/idl.md`, rámování `legacy tagged`). Typované klíče (`KeyInfo`: rozsah uživatel/systém, zápis, druh `Kind`), hodnota `Value` (unie bool/int/text/choice), volání `list` (po stránkách), `get`, `set`, `watch`, `actions` a `invoke` (pevná tabulka úkonů služby s cíli z živého seznamu), události `changed` a `keys_changed`, chyby `SettingsError`. Služba je v initu (`user/init/src/settings/`), klienti aplikace Nastavení (`libs/settingsview`) a shell (`user/shsess`).
 
 ## Klíčové soubory
 

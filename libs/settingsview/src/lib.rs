@@ -18,6 +18,7 @@
 
 extern crate alloc;
 
+mod devices;
 mod page;
 mod test_backend;
 
@@ -29,7 +30,7 @@ use alloc::format;
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use settingsproto::{Failure, FromClient, FromService, KeyInfo, SettingsError, Value};
+use settingsproto::{ActionInfo, Failure, FromClient, FromService, KeyInfo, SettingsError, Value};
 use ui::{App, Cells, Node, col, column, row, table};
 
 pub use page::Page;
@@ -72,15 +73,20 @@ pub enum Msg {
     Search(String),
     /// Zmenit klic (posle se sluzbe).
     Set(String, Value),
+    /// Ukon sluzby (`invoke`): id ukonu a cil (napr. `media.eject`, medium).
+    Invoke(String, String),
 }
 
 /// Na co ceka odeslany pozadavek (odpovedi chodi v poradi).
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Expect {
     Watch,
-    List,
+    /// Stranka `list` od poradi (0 = seznam znovu od zacatku).
+    List(u32),
     Get(String),
     Set(String),
+    Actions,
+    Invoke(String, String),
 }
 
 /// Hodnoty z tokenu, ktere stranky ukazuji (nacteno jednou pri startu,
@@ -114,6 +120,8 @@ pub struct Settings<B: Backend> {
     pub search: String,
     /// Text o posledni zmene ("Čekám na potvrzení…", chyba).
     pub status: String,
+    /// Ukony sluzby (`actions`) s platnymi cili.
+    pub actions: Vec<ActionInfo>,
     /// Odeslane pozadavky bez odpovedi (v poradi odeslani).
     inflight: VecDeque<Expect>,
     tokens: Tokens,
@@ -128,11 +136,13 @@ impl<B: Backend> Settings<B> {
             page: Page::Look,
             search: String::new(),
             status: String::new(),
+            actions: Vec::new(),
             inflight: VecDeque::new(),
             tokens,
         };
         s.send(FromClient::Watch {}, Expect::Watch);
-        s.send(FromClient::List { start: 0 }, Expect::List);
+        s.send(FromClient::List { start: 0 }, Expect::List(0));
+        s.send(FromClient::Actions {}, Expect::Actions);
         s
     }
 
@@ -145,18 +155,30 @@ impl<B: Backend> Settings<B> {
 
     /// Zprava od sluzby nastaveni.
     pub fn reply(&mut self, r: &FromService) {
-        if let FromService::Changed { key, value } = r {
-            self.values.insert(key.clone(), value.clone());
-            return;
+        match r {
+            FromService::Changed { key, value } => {
+                self.values.insert(key.clone(), value.clone());
+                return;
+            }
+            // Zarizeni nebo medium: klice i ukony znovu (seznam se nahradi).
+            FromService::KeysChanged {} => {
+                self.send(FromClient::List { start: 0 }, Expect::List(0));
+                self.send(FromClient::Actions {}, Expect::Actions);
+                return;
+            }
+            _ => {}
         }
         // Odpoved na nejstarsi pozadavek bez odpovedi.
         let Some(e) = self.inflight.pop_front() else { return };
         match (e, r) {
-            (Expect::List, FromService::Keys { keys, more }) => {
+            (Expect::List(start), FromService::Keys { keys, more }) => {
+                if start == 0 {
+                    self.keys.clear();
+                }
                 self.keys.extend(keys.iter().cloned());
                 if *more {
                     let start = self.keys.len() as u32;
-                    self.send(FromClient::List { start }, Expect::List);
+                    self.send(FromClient::List { start }, Expect::List(start));
                 } else {
                     let names: Vec<String> = self.keys.iter().map(|k| k.key.clone()).collect();
                     for key in names {
@@ -180,10 +202,43 @@ impl<B: Backend> Settings<B> {
                     f => format!("{what}: změna se nepovedla ({}).", f.describe()),
                 };
             }
+            (Expect::Actions, FromService::ActionList { actions }) => self.actions = actions.clone(),
+            // Jediny ukon je dnes `media.eject` (cil = jmeno media).
+            (Expect::Invoke(_, target), FromService::Done {}) => {
+                self.status = format!("Médium {target} je odpojené, můžeš ho vytáhnout.");
+                self.send(FromClient::Actions {}, Expect::Actions);
+            }
+            (Expect::Invoke(_, target), FromService::ErrorMessage { code }) => {
+                let what = format!("Médium {target}");
+                self.status = match Failure::from_code(*code) {
+                    Failure::Settings(SettingsError::InUse) => format!("{what}: používá se, zavři soubory a zkus to znovu."),
+                    Failure::Settings(SettingsError::BadValue) => format!("{what}: už není připojené."),
+                    f => format!("{what}: nepovedlo se ({}).", f.describe()),
+                };
+                self.send(FromClient::Actions {}, Expect::Actions);
+            }
             // Chyba get, list nebo watch: hodnota se neukaze (stranka bez
             // ni volbu nezobrazi).
             _ => {}
         }
+    }
+
+    /// Ukon `id` (`None` = sluzba ho nema).
+    pub fn service_action(&self, id: &str) -> Option<&ActionInfo> {
+        self.actions.iter().find(|a| a.id == id)
+    }
+
+    /// Ceka ukon na odpoved?
+    pub fn is_invoking(&self, action: &str, target: &str) -> bool {
+        self.inflight.iter().any(|e| matches!(e, Expect::Invoke(a, t) if a == action && t == target))
+    }
+
+    fn invoke(&mut self, action: String, target: String) {
+        let valid = self.service_action(&action).is_some_and(|a| a.targets.iter().any(|t| t.id == target));
+        if !valid || self.is_invoking(&action, &target) {
+            return;
+        }
+        self.send(FromClient::Invoke { action: action.clone(), target: target.clone() }, Expect::Invoke(action, target));
     }
 
     fn is_pending_any_set(&self) -> bool {
@@ -280,6 +335,7 @@ impl<B: Backend> App for Settings<B> {
             }
             Msg::Search(s) => self.search = s,
             Msg::Set(k, v) => self.set(k, v),
+            Msg::Invoke(a, t) => self.invoke(a, t),
         }
     }
 

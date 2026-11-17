@@ -48,8 +48,20 @@ Czech page are generated **[implemented]** (host
   fits the 64 KiB channel limit.
 - Errors (`error_message` 199): `unknown_key`, `bad_value` (other kind,
   out of bounds or options), `read_only`, `refused` (the administrator
-  refused); system `abi` errors only when the service itself fails. Never
-  a silent success.
+  refused), `unknown_action`, `in_use`; system `abi` errors only when the
+  service itself fails. Never a silent success.
+- **Actions** (`actions`, `invoke`): a fixed table in the service, no
+  generic call. Every action has its own permission check and `targets` =
+  the valid arguments right now; another argument is `bad_value`, an
+  unknown action `unknown_action`. Today only `media.eject` (target = the
+  medium name in `/media`, a local desktop session may, the same fsd
+  operation as Files, [Media](media.md)) **[verified in QEMU]**.
+- `keys_changed` (event): keys, actions or their options changed (a sound
+  card, an ejected medium); the client calls `list` and `actions` again
+  **[implemented]**. After a medium is attached the service sends it at once
+  and once more after 1.5 s: fsd reports the medium ready only after the
+  medium process replies and there is no event from fsd yet (task queue,
+  together with the "medium in use" state).
 
 ## The service in init
 
@@ -76,6 +88,9 @@ Czech page are generated **[implemented]** (host
 | `appearance.reduce_motion` | user | yes/no | same |
 | `appearance.large_targets` | user | yes/no (Larger click targets: the smallest window target `size.hit_min_touch` instead of `size.hit_min_fine`, the compositor sends windows a new context) | same |
 | `appearance.system.*` | system (`ELEVATE APPEARANCE_SYSTEM`) | same | `/system/config/vzhled/system.toml` (login screen) |
+| `audio.volume`, `audio.muted` | user | 0-100, yes/no | audiod (live state); [change subscription](audio.md) `WATCH`, merged (500 ms) into `/system/config/zvuk/<uid>.toml` of the user of the session on screen, restored after login and after an audiod restart |
+| `audio.output`, `audio.input` | user | a device by name (input also `auto`), options = connected devices | same; if the stored device is missing, the default plays and the stored choice is not overwritten (it comes back when the device appears), only an explicit other choice overwrites it |
+| `storage.system.total`, `storage.system.free` | system, read-only | bytes | `FsClient::info` of the system volume |
 | `keyboard.layout` | system (`ELEVATE SYSTEM_SETTING`) | a layout from `keymap::LayoutId` (`cz`, `us`) | `/system/config/system.toml` (`klavesnice`, the first is the main one, the others are switched with left Alt + left Shift); applied to `inputd` at once |
 
 ## The Settings app
@@ -102,8 +117,11 @@ Czech page are generated **[implemented]** (host
 - **Devices** (D2): Sound (master volume and mute, output, input),
   Keyboard (the layout for the whole computer via an administration
   action), Storage (the system disk, removable media with Eject). Design
-  [nastaveni.html#dev](../../design/nastaveni.html), screenshots
-  `design/snimky/nastaveni/zarizeni-{svetly,tmavy}.png` **[designed]**.
+  [nastaveni.html#dev](../../design/nastaveni.html), design screenshots
+  `design/snimky/nastaveni/zarizeni-{svetly,tmavy}.png`, app
+  `target/shots/nastaveni-zarizeni-*.png` **[implemented]** (host
+  `devices_page_sound_keyboard_storage`); the service below it
+  **[verified in QEMU]** (suites `zvuk`, `vymenna media`, `gui`).
 - More pages in batches: Accounts, Network and About, Security
   **[designed]**.
 
@@ -113,3 +131,27 @@ Czech page are generated **[implemented]** (host
 `--system` `appearance.system.*`) **[implemented]**; the former
 `powerproto::Request::Appearance` is gone (the operation number is not
 reused).
+
+Everything the Settings app can do is available from the terminal too
+(also over SSH and without graphics) through the same service with the
+same permissions **[verified in QEMU]** (test `shell: settings a keyboard
+pres sluzbu nastaveni`):
+
+- **The general command** `settings`: `settings list` (a table of keys with
+  scope, kind and value), `settings get <key>`, `settings set <key>
+  <value>` (returns the stored value; `on`/`off`, numbers, an option id),
+  `settings actions` and `settings invoke <action> <target>` ([Shell
+  commands](shell-commands.md#settings)).
+- **Convenient shortcuts** for frequent things: `theme` (look), `audio
+  volume`, `mute`, `device` (sound; state read directly from audiod),
+  `keyboard layout [cz|us]` (the layout for the whole computer, an
+  administrator confirms).
+- Why a general command and only a few shortcuts: a new service key is
+  available in the terminal at once without a new command; shortcuts only
+  where something is typed often.
+- A remote session (SSH) gets a service channel with only the user
+  appearance keys (read and change): `list` returns only those, other keys
+  are unknown to it, no actions. Sound changes the physical computer and
+  system keys need an administration action, which a remote session does
+  not have **[verified in QEMU]** (test `sluzba nastaveni: vzdalena relace
+  jen klice vzhledu`).

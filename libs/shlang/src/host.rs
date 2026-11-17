@@ -265,6 +265,62 @@ pub struct FsChange {
     pub is_dir: bool,
 }
 
+/// Pozadavek na sluzbu nastaveni (`settings`, `keyboard`).
+#[derive(Debug, Clone, PartialEq)]
+pub enum SettingsReq {
+    /// Vsechny klice s hodnotami.
+    List,
+    Get(String),
+    /// Zmena; hodnotu na druh klice prevede hostitel (`on`/`off`, cislo,
+    /// id moznosti).
+    Set(String, SettingValue),
+    /// Ukony sluzby s platnymi cili.
+    Actions,
+    /// Ukon a cil (napr. `media.eject`, jmeno media).
+    Invoke(String, String),
+}
+
+/// Hodnota klice v shellu.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SettingValue {
+    Bool(bool),
+    Int(i64),
+    Text(String),
+}
+
+/// Klic sluzby nastaveni pro vypis.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SettingRow {
+    pub key: String,
+    pub label: String,
+    /// Plati pro cely pocitac (zmenu potvrdi spravce).
+    pub system: bool,
+    pub writable: bool,
+    /// Druh pro cloveka (`bool`, `int 0..100`, `choice: cz, us`).
+    pub kind: String,
+    /// Moznosti volby (id, popis); prazdne u jinych druhu.
+    pub options: alloc::vec::Vec<(String, String)>,
+    /// Hodnota (`None` = sluzba ji nedala).
+    pub value: Option<SettingValue>,
+}
+
+/// Ukon sluzby a jeho cile (id, popis).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ActionRow {
+    pub id: String,
+    pub label: String,
+    pub targets: alloc::vec::Vec<(String, String)>,
+}
+
+/// Odpoved sluzby nastaveni.
+#[derive(Debug, Clone, PartialEq)]
+pub enum SettingsOut {
+    Keys(alloc::vec::Vec<SettingRow>),
+    Value(SettingValue),
+    Actions(alloc::vec::Vec<ActionRow>),
+    Done,
+}
+
 /// Pozadavek prikazu `audio` na zvukovou sluzbu (v systemu `audiod`).
 ///
 /// Prehravani jde po kouscich: `Open`, nekolik `Write` (kazdy ceka na
@@ -392,6 +448,12 @@ pub trait Host {
     }
     /// Aplikace relace (`app`): radek `identita\tco drzi`.
     fn app_list(&mut self, _session: u64) -> Result<String, abi::Error> {
+        Err(abi::Error::NotSupported)
+    }
+    /// Sluzba nastaveni (`settings`, `keyboard`): typovane klice a ukony
+    /// jako v aplikaci Nastaveni. `NOT_SUPPORTED` = hostitel sluzbu nema
+    /// (testy, konzole bez relace).
+    fn settings(&mut self, _req: SettingsReq) -> Result<SettingsOut, abi::Error> {
         Err(abi::Error::NotSupported)
     }
     /// Zmena v `/system` (`system`): ukon spravy `SYSTEM_FILE`, `op` =
