@@ -27,6 +27,7 @@ pub const TESTS: &[Test] = &[
     ("termd: relace, soubory, undo, odpojeni", session),
     ("termd: 70 soucasnych relaci (smycka pres port)", many_sessions),
     ("console: displej, fokus, psani a vystup", super::console::console),
+    ("shell: settings a keyboard pres sluzbu nastaveni", super::settings_shell::settings_commands),
 ];
 
 pub(super) struct Window {

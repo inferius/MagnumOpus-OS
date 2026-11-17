@@ -29,6 +29,7 @@ mod input;
 mod perm;
 mod service;
 mod streams;
+mod watch;
 
 use alloc::vec;
 use alloc::vec::Vec;
@@ -55,7 +56,7 @@ fn main(startup: Startup) -> i64 {
         device: None,
         rec: None,
         lost: None,
-        clients: vec![Client { chan: startup.bootstrap, open: true, privileged: true, id: 0, app: None, granted: None }],
+        clients: vec![Client { chan: startup.bootstrap, open: true, privileged: true, id: 0, app: None, granted: None, watching: None }],
         streams: Vec::new(),
         next_id: 1,
         master: 100,
@@ -69,6 +70,7 @@ fn main(startup: Startup) -> i64 {
         ask_seq: 0,
         app_volumes: Default::default(),
         input_pref: None,
+        watch_last: None,
     };
     svc.choose_default();
     if svc.device.is_none() {

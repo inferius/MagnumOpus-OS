@@ -292,3 +292,31 @@ fn overview_apps_and_new_requests_roundtrip() {
         assert!(!crate::session::app_allowed(&req));
     }
 }
+
+#[test]
+fn watch_state_event_roundtrip_and_framing() {
+    use crate::client::Request;
+    use crate::watch::{MAX_DEVICES, StateEvent, is_event};
+    assert_eq!(Request::decode(&Request::Watch.encode()), Ok(Request::Watch));
+    let e = StateEvent {
+        master: 40,
+        muted: true,
+        output: "HDA Intel".into(),
+        input: alloc::string::String::new(),
+        outputs: alloc::vec!["HDA Intel".into(), "USB sluchátka".into()],
+        inputs: alloc::vec!["HDA Intel".into()],
+    };
+    let m = e.encode();
+    assert!(is_event(&m), "udalost = cislo operace > 0");
+    assert_eq!(StateEvent::decode(&m), Ok(e));
+    // Odpoved (stav <= 0) neni udalost.
+    assert!(!is_event(&crate::encode_reply(Ok(Vec::new()))));
+    assert!(!is_event(&crate::encode_reply(Err(crate::Error::AccessDenied))));
+    // Dlouha jmena a moc zarizeni se pri kodovani orizne, ne rozbije.
+    let long = StateEvent { output: "é".repeat(40), outputs: (0..20).map(|i| alloc::format!("d{i}")).collect(), ..StateEvent::default() };
+    let d = StateEvent::decode(&long.encode()).unwrap();
+    assert!(d.output.len() <= 64 && d.outputs.len() == MAX_DEVICES);
+    let mut bad = StateEvent::default().encode();
+    bad[4] = 101;
+    assert!(StateEvent::decode(&bad).is_err(), "hlasitost nad 100");
+}

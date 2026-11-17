@@ -351,7 +351,7 @@ impl Supervisor {
             items.push((h, *m));
             what.push(Item::Settings);
         }
-        let wake = [deadline, self.next_due(), self.leases_due()]
+        let wake = [deadline, self.next_due(), self.leases_due(), crate::settings::next_wake()]
             .into_iter()
             .flatten()
             .min();

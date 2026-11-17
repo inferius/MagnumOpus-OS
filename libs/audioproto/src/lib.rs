@@ -24,6 +24,7 @@ pub mod client;
 pub mod device;
 pub mod ring;
 pub mod session;
+pub mod watch;
 
 #[cfg(feature = "client")]
 pub mod conn;

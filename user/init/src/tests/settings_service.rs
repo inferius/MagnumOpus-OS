@@ -19,14 +19,14 @@ use crate::settings::testkey;
 const UID: u64 = 1_000_322;
 const SESSION: u64 = 0x5e_7702;
 
-fn send(ch: &Channel, m: FromClient) -> TestResult {
+pub(super) fn send(ch: &Channel, m: FromClient) -> TestResult {
     let data = m.to_bytes().map_err(|e| fail("kodovani", e))?;
     ch.write(&data, Vec::new()).map_err(|e| fail("zapis", e))
 }
 
 /// Dalsi zprava klienta (sluzbu mezitim obsluhuje test); `None` = do
 /// `ms` nic neprislo.
-fn next(ch: &Channel, ms: u64) -> Result<Option<FromService>, String> {
+pub(super) fn next(ch: &Channel, ms: u64) -> Result<Option<FromService>, String> {
     let end = time::deadline_after(Duration::from_millis(ms));
     loop {
         crate::settings::poll();
@@ -42,7 +42,7 @@ fn next(ch: &Channel, ms: u64) -> Result<Option<FromService>, String> {
     }
 }
 
-fn expect(ch: &Channel, what: &str) -> Result<FromService, String> {
+pub(super) fn expect(ch: &Channel, what: &str) -> Result<FromService, String> {
     next(ch, 5000)?.ok_or_else(|| alloc::format!("{what}: zadna zprava"))
 }
 

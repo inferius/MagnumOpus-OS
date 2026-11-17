@@ -36,6 +36,8 @@ fn failure_code_roundtrip() {
         Failure::Settings(SettingsError::BadValue),
         Failure::Settings(SettingsError::ReadOnly),
         Failure::Settings(SettingsError::Refused),
+        Failure::Settings(SettingsError::UnknownAction),
+        Failure::Settings(SettingsError::InUse),
         Failure::System(Error::NoResources),
     ] {
         assert_eq!(Failure::from_code(f.code()), f);

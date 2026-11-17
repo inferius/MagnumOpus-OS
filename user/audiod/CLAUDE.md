@@ -12,6 +12,7 @@ Zvuková služba: mix streamů klientů, převod formátů a frekvencí, rozvod 
 - Hlasitost aplikace (`app_volumes`, klíč = identita z receptu) platí pro všechny její proudy včetně později otevřených (`Stream::app_volume` při `OPEN`), jen pro přehrávání; zvolený vstup `input_pref` (`input.rs`).
 - Nahrávání aplikace jen s `Capture::Ask` a po rozhodnutí služby účtů; bez kanálu `permissions` zamítnout. Odpověď na `OPEN` vstupu čeká (`pending`), klienti se drží podle stálého `Client::id` (indexy se při `reap` mění).
 - Limity relací (`MAX_IDENTITY_SESSIONS`) a streamů (`MAX_IDENTITY_STREAMS`) aplikací se počítají na identitu (`app_id`), ne na relaci (role `Audio`). `revoke\0<app_id>` od initu zavře všechny relace identity (odpověď = počet).
+- Odběr změn (`WATCH`, `src/watch.rs`, jen systémová relace): na začátku každého kola smyčky `notify_state` porovná stav (hlasitost, ztlumení, aktivní a zvolený vstup jménem, seznamy zařízení) s posledním poslaným a pošle `STATE` odběratelům; nový odběratel dostane stav hned. Událost má číslo operace > 0 (odpovědi stav <= 0). Odebírá init (služba nastavení), ukládání je v initu, ne tady.
 - Pořadí položek čekání ve smyčce: klienti, zařízení, záznam, pak kanál povolení (indexy výše jsou pevné).
 
 ## Testy

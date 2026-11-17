@@ -61,13 +61,32 @@ pub fn handle(client: &AudioClient, playing: &mut Option<Stream>, req: AudioReq)
             }
             Ok(Value::Nothing)
         }
-        AudioReq::Volume(Some(p)) => client.master_volume(p).map(|_| Value::Nothing).map_err(|e| sys(e, "hlasitost")),
+        // Zmeny hlasitosti a zarizeni jdou pres sluzbu nastaveni (klice
+        // `audio.*`, stejna cesta jako aplikace Nastaveni); cteni stavu
+        // primo z audiod. Relace bez sluzby nastaveni (bez kanalu napajeni:
+        // zachranny shell, testy termd) meni audiod primo; init zmenu
+        // uvidi v odberu stavu a ulozi ji stejne.
+        AudioReq::Volume(Some(p)) => via_settings("audio.volume", settingsproto::Value::Int { v: p as i64 }, || client.master_volume(p)).map_err(|e| sys(e, "hlasitost")),
         AudioReq::Volume(None) => client.status().map(|s| Value::Int(s.master as i64)).map_err(|e| sys(e, "stav zvuku")),
-        AudioReq::Mute(on) => client.mute(on).map(|_| Value::Nothing).map_err(|e| sys(e, "ztlumeni")),
+        AudioReq::Mute(on) => via_settings("audio.muted", settingsproto::Value::bool(on), || client.mute(on)).map_err(|e| sys(e, "ztlumeni")),
         AudioReq::Status => status(client),
         AudioReq::Devices => devices(client),
-        AudioReq::Select(i) => client.select(i).map(|_| Value::Nothing).map_err(|e| sys(e, "vyber zarizeni")),
+        AudioReq::Select(i) => {
+            // Shell vybira cislem z vypisu `audio devices`, sluzba jmenem.
+            let list = client.devices().map_err(|e| sys(e, "seznam zarizeni"))?;
+            let d = list.into_iter().find(|d| d.index == i).ok_or_else(|| sys(libos::Error::NotFound, "vyber zarizeni"))?;
+            via_settings("audio.output", settingsproto::Value::choice(&d.name), || client.select(i)).map_err(|e| sys(e, "vyber zarizeni"))
+        }
     }
+}
+
+/// Zmena pres sluzbu nastaveni; bez ni (`NOT_SUPPORTED`) primo `direct`.
+fn via_settings(key: &str, value: settingsproto::Value, direct: impl FnOnce() -> libos::Result<()>) -> libos::Result<Value> {
+    match crate::settings_set(key, value) {
+        Err(libos::Error::NotSupported) => direct(),
+        r => r.map(|_| ()),
+    }
+    .map(|_| Value::Nothing)
 }
 
 fn status(client: &AudioClient) -> Result<Value, ShError> {

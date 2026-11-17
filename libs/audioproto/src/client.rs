@@ -46,6 +46,8 @@ pub mod op {
     pub const OVERVIEW: u32 = 16;
     /// Zarizeni pro nahravani (jinak vstup aktivniho nebo prvni se vstupem).
     pub const SELECT_INPUT: u32 = 17;
+    /// Odber zmen stavu (jen systemova relace, `crate::watch`).
+    pub const WATCH: u32 = 18;
 }
 
 /// Nejmensi a nejvetsi pozadovana latence bufferu klienta (us).
@@ -82,6 +84,9 @@ pub enum Request {
     /// Nahravat ze zarizeni `index`; 255 = automaticky (vstup aktivniho
     /// zarizeni, jinak prvni se vstupem).
     SelectInput { index: u8 },
+    /// Odber zmen: po odpovedi chodi [`crate::watch::StateEvent`] na tento
+    /// kanal pri kazde zmene (a hned jedna se soucasnym stavem).
+    Watch,
 }
 
 impl Request {
@@ -128,6 +133,7 @@ impl Request {
                 w = Writer::op(op::SELECT_INPUT);
                 w.u8(*index);
             }
+            Request::Watch => w = Writer::op(op::WATCH),
         }
         w.finish()
     }
@@ -162,6 +168,7 @@ impl Request {
             }
             op::OVERVIEW => Request::Overview,
             op::SELECT_INPUT => Request::SelectInput { index: r.u8()? },
+            op::WATCH => Request::Watch,
             _ => return Err(Error::NotSupported),
         };
         Ok(req)

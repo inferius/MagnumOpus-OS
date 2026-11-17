@@ -30,6 +30,7 @@ pub const TESTS: &[Test] = &[
     ("dve zvukove karty: seznam, vyber, nahravani z druhe", devices),
     ("shell: audio tone, volume, status", shell_audio),
     ("aplikace podle identity: prehled, hlasitost aplikace, vyber vstupu", apps_by_identity),
+    ("sluzba nastaveni: klice zvuku, zmena z listy, ulozeni a obnova po prihlaseni", super::settings_audio::sound_keys),
 ];
 
 fn client() -> Result<AudioClient, String> {

@@ -12,7 +12,7 @@
 - **Relace a bezpečnost:** [`undo`](#undo), [`preview`](#preview), [`history`](#history), [`run`](#run), [`error`](#error), [`exit`](#exit)
 - **Nápověda:** [`help`](#help), [`explain`](#explain)
 - **Účet a oprávnění:** [`permissions`](#permissions), [`acl`](#acl), [`ssh-key`](#ssh-key), [`ssh-keygen`](#ssh-keygen), [`remote-access`](#remote-access)
-- **Systém:** [`audio`](#audio), [`theme`](#theme), [`sshd`](#sshd), [`system`](#system), [`update`](#update), [`loglevel`](#loglevel), [`report`](#report), [`install`](#install), [`shutdown`](#shutdown), [`reboot`](#reboot)
+- **Systém:** [`audio`](#audio), [`theme`](#theme), [`settings`](#settings), [`keyboard`](#keyboard), [`sshd`](#sshd), [`system`](#system), [`update`](#update), [`loglevel`](#loglevel), [`report`](#report), [`install`](#install), [`shutdown`](#shutdown), [`reboot`](#reboot)
 
 ## Soubory
 
@@ -1977,7 +1977,7 @@ audio tone 440 -d 500ms
 
 ### `theme`
 
-vzhled: light, dark, auto (podle slunce); contrast on|off, reduce-motion on|off; bez argumentu stav
+vzhled: light, dark, auto (podle slunce); contrast, reduce-motion, large-targets on|off; bez argumentu stav
 
 Přepne vzhled celého prostředí: světlý (`light`), tmavý (`dark`) nebo automaticky podle východu a západu slunce v časovém pásmu (`auto`). `contrast on` zapne vysoký kontrast (Přístupnost, přebije světlý i tmavý), `reduce-motion on` omezí pohyb (přechod bez animace), `large-targets on` zvětší nejmenší cíl kliknutí v oknech. Bez argumentu vypíše stav (`scheme`, `contrast`, `reduce_motion`, `large_targets`). Volba se uloží k účtu a platí hned i po dalším přihlášení. S `--system` mění volbu přihlašovací obrazovky pro všechny; to je úkon správy a potvrdí ho člověk s rolí správy v systémovém dialogu.
 
@@ -1985,7 +1985,7 @@ Přepne vzhled celého prostředí: světlý (`light`), tmavý (`dark`) nebo aut
 theme [what] [value] [-s]
 ```
 
-Plné jméno `system-theme` · vstup: nic · výstup: tabulka (scheme, contrast, reduce_motion)
+Plné jméno `system-theme` · vstup: nic · výstup: tabulka (scheme, contrast, reduce_motion, large_targets)
 
 | Argument | Typ | Výchozí | Popis |
 |---|---|---|---|
@@ -2016,6 +2016,85 @@ theme contrast on
 **Chyby:** `SH_ARGS`, `ACCESS_DENIED`, `CANCELED`, `NOT_SUPPORTED`
 
 **Souvisí:** [`audio`](#audio)
+
+
+### `settings`
+
+nastavení jako v aplikaci Nastavení: `settings list`, `get <klíč>`, `set <klíč> <hodnota>`, `actions`, `invoke <úkon> <cíl>`
+
+Všechno, co jde v aplikaci Nastavení, jde i z terminálu (i přes SSH a bez grafiky): stejná služba nastavení se stejnými oprávněními. `settings` nebo `settings list` vypíše klíče jako tabulku (`key`, `label`, `scope` user nebo system, `writable`, `kind`, `value`). `settings get <klíč>` vrátí hodnotu, `settings set <klíč> <hodnota>` ji změní a vrátí skutečně uloženou (pravdivostní hodnoty `on`/`off` nebo `true`/`false`, čísla, u volby id možnosti z `kind`). Klíč s `scope` system mění celý počítač a potvrdí ho člověk s rolí správy v systémovém dialogu. `settings actions` vypíše úkony služby a jejich platné cíle (např. `media.eject` a připojená média), `settings invoke <úkon> <cíl>` úkon provede.
+
+```shell
+settings [action] [key] [value]
+```
+
+Plné jméno `system-settings` · vstup: nic · výstup: tabulka (key, label, scope, writable, kind, value)
+
+| Argument | Typ | Výchozí | Popis |
+|---|---|---|---|
+| `[action]` | text | list | list, get, set, actions nebo invoke |
+| `[key]` | text |  | klíč (`audio.volume`) nebo úkon (`media.eject`) |
+| `[value]` | hodnota |  | nová hodnota (u `set`) nebo cíl úkonu (u `invoke`) |
+
+Volby uživatele.
+
+```shell
+settings list | where scope == "user"
+```
+
+Hlavní hlasitost 40 %.
+
+```shell
+settings set audio.volume 40
+```
+
+Odpojí médium.
+
+```shell
+settings invoke media.eject KINGSTON
+```
+
+**Potřebuje:** relace uživatele se službou nastavení (systémové klíče: potvrzení správce)
+
+**Chyby:** `SH_ARGS`, `NOT_FOUND`, `INVALID_ARGS`, `ACCESS_DENIED`, `NOT_SUPPORTED`
+
+**Souvisí:** [`keyboard`](#keyboard), [`theme`](#theme), [`audio`](#audio)
+
+
+### `keyboard`
+
+rozložení klávesnice: `keyboard layout` vypíše současné a dostupná, `keyboard layout cz` změní (celý počítač, potvrdí správce)
+
+`keyboard layout` vypíše současné rozložení klávesnice (`layout`) a dostupná (`available`: `layout`, `name`). `keyboard layout cz` nastaví hlavní rozložení pro celý počítač (zapíše se do `/system/config/system.toml` a platí hned); potvrdí ho člověk s rolí správy v systémovém dialogu. Další rozložení přepíná levý Alt + levý Shift. Zkratka pro `settings set keyboard.layout <rozložení>`.
+
+```shell
+keyboard [what] [layout]
+```
+
+Plné jméno `system-keyboard` · vstup: nic · výstup: tabulka (layout, available)
+
+| Argument | Typ | Výchozí | Popis |
+|---|---|---|---|
+| `[what]` | text |  | layout |
+| `[layout]` | text |  | rozložení (`cz`, `us`); bez něj výpis |
+
+Současné a dostupná rozložení.
+
+```shell
+keyboard layout
+```
+
+Anglické rozložení (potvrdí správce).
+
+```shell
+keyboard layout us
+```
+
+**Potřebuje:** relace uživatele se službou nastavení, potvrzení správce
+
+**Chyby:** `SH_ARGS`, `ACCESS_DENIED`, `NOT_SUPPORTED`
+
+**Souvisí:** [`settings`](#settings)
 
 
 ### `sshd`

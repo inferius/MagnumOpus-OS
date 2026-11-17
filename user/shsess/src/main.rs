@@ -39,6 +39,7 @@ mod ai;
 mod exec;
 mod fs;
 mod open;
+mod settings;
 
 libos::entry!(main);
 
@@ -84,7 +85,7 @@ fn settings_channel(s: &mut Option<Channel>) -> Result<&Channel, Error> {
 /// pozadavku: zamek drzi kanal po celou dobu volani (ulohy shellu na
 /// pozadi se nepredbehnou) a po chybe cteni se kanal zahodi, aby pozdni
 /// odpoved nepatrila dalsimu volani.
-fn settings_call(req: settingsproto::FromClient) -> Result<settingsproto::FromService, Error> {
+pub(crate) fn settings_call(req: settingsproto::FromClient) -> Result<settingsproto::FromService, Error> {
     use settingsproto::FromService;
     let mut s = SETTINGS.lock();
     let r = (|| -> Result<Result<FromService, settingsproto::Failure>, Error> {
@@ -113,7 +114,7 @@ fn settings_get(key: &str) -> Result<settingsproto::Value, Error> {
     }
 }
 
-fn settings_set(key: &str, value: settingsproto::Value) -> Result<settingsproto::Value, Error> {
+pub(crate) fn settings_set(key: &str, value: settingsproto::Value) -> Result<settingsproto::Value, Error> {
     match settings_call(settingsproto::FromClient::Set { key: String::from(key), value })? {
         settingsproto::FromService::Stored { value } => Ok(value),
         _ => Err(Error::Corrupted),
@@ -469,6 +470,10 @@ impl Env for SysEnv {
     /// systemova `appearance.system.*` s potvrzenim spravce). Zmena ve
     /// slovech `schema svetly|tmavy|auto`, `kontrast ano|ne`, `pohyb
     /// ano|ne`; vraci volbu slovy (`schema kontrast pohyb`).
+    fn settings(&mut self, req: shlang::host::SettingsReq) -> Result<shlang::host::SettingsOut, Error> {
+        settings::handle(req)
+    }
+
     fn appearance(&mut self, system: bool, change: &str) -> Result<String, Error> {
         use settingsproto::Value;
         let pre = if system { "appearance.system." } else { "appearance." };

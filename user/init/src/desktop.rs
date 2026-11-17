@@ -45,6 +45,8 @@ fn opened(startup: &Startup, sup: &mut Supervisor, session: u64) {
     println!("init: plocha relace {session} ({who})");
     // Volba vzhledu driv nez relace: jeden prechod z prihlasovaci obrazovky.
     crate::appearance::send_user(uid);
+    // Zvuk uzivatele (hlasitost, zarizeni) zpet do audiod.
+    crate::settings::session_opened(uid);
     // Kompozitor skryje prihlasovaci obrazovku.
     crate::gui::session_event(&format!("open {session} {uid} {who}"));
     crate::gui::session_notify(uid);

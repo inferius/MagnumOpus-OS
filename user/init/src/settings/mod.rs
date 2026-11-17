@@ -17,9 +17,11 @@
 //!   uzivatele (systemove klice vsichni), at zmenu udelal kdokoli (lista,
 //!   shell, jine okno).
 
+pub mod audio;
 mod elevate;
 mod keyboard;
 mod keys;
+mod storage;
 #[cfg(feature = "tests")]
 pub mod testkey;
 
@@ -88,12 +90,34 @@ pub fn connect(session: u64) -> Result<Channel> {
 pub fn connect_test(session: u64, uid: u64) -> Result<Channel> {
     let (mine, theirs) = Channel::create()?;
     add(session, uid, mine);
+    TEST_SESSIONS.lock().push(session);
     Ok(theirs)
+}
+
+/// (Testy) Relace z `connect_test` (plati jako mistni relace s plochou).
+#[cfg(feature = "tests")]
+static TEST_SESSIONS: spin::Mutex<Vec<u64>> = spin::Mutex::new(Vec::new());
+
+#[cfg(feature = "tests")]
+pub fn is_test_session(session: u64) -> bool {
+    TEST_SESSIONS.lock().contains(&session)
 }
 
 /// Konec relace: jeji kanaly pryc.
 pub fn close_session(session: u64) {
     CLIENTS.lock().retain(|c| c.session != session);
+    #[cfg(feature = "tests")]
+    TEST_SESSIONS.lock().retain(|s| *s != session);
+}
+
+/// Prihlaseni (plocha relace): ulozena volba zvuku uzivatele do audiod.
+pub fn session_opened(uid: u64) {
+    audio::session_opened(uid);
+}
+
+/// Termin, kdy ma supervisor sluzbu probudit (sloucene ukladani zvuku).
+pub fn next_wake() -> Option<u64> {
+    audio::next_wake()
 }
 
 /// Konec kanalu `DONE` pro vlakno (tx) nebo supervisor (rx).
@@ -118,6 +142,7 @@ pub fn wait_handles(items: &mut Vec<(Handle, Signals)>) {
     if let Some(rx) = done_end(true) {
         items.push((rx.into_handle(), Signals::READABLE));
     }
+    audio::wait_handles(items);
 }
 
 /// Druha strana kanalu skoncila?
@@ -149,6 +174,8 @@ struct Work {
 
 /// Pozadavky klientu (smycka supervisoru, v testech test).
 pub fn poll() {
+    // Stav zvuku (odber audiod) driv nez pozadavky: `get` vidi novy stav.
+    audio::poll();
     // Vlakna ukonu spravy, ktera skoncila: klient zase muze dal.
     if let Some(rx) = done_end(true) {
         while let Ok(m) = rx.try_read() {
@@ -207,6 +234,8 @@ fn handle(w: Work) {
         }
         FromClient::Get { key } => reply(&ch, keys::get(uid, &key), |value| FromService::Value { value }),
         FromClient::Watch {} => send(&ch, FromService::Watching {}),
+        FromClient::Actions {} => send(&ch, FromService::ActionList { actions: storage::actions() }),
+        FromClient::Invoke { action, target } => reply(&ch, storage::invoke(session, &action, &target), |_| FromService::Done {}),
         // Klient chyby neposila (sluzba nic nevola): bez odpovedi.
         FromClient::ErrorMessage { .. } => {}
         // Uzivatelsky (nebo neznamy) klic hned. `busy` a `finish` jen pro
@@ -243,6 +272,15 @@ fn finish(id: u64, ch: &Channel, r: core::result::Result<Value, Failure>) {
     reply(ch, r, |value| FromService::Stored { value });
     if let Some(tx) = done_end(false) {
         let _ = tx.write(&id.to_le_bytes(), Vec::new());
+    }
+}
+
+/// Klice, ukony nebo jejich moznosti se zmenily (zarizeni, medium):
+/// odberatele si je nactou znovu.
+pub fn keys_changed() {
+    let Ok(data) = (FromService::KeysChanged {}).to_bytes() else { return };
+    for c in CLIENTS.lock().iter().filter(|c| c.watching) {
+        let _ = c.mine.write(&data, Vec::new());
     }
 }
 

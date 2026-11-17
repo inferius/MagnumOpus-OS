@@ -65,8 +65,34 @@ fn vector_client_watch() {
 }
 
 #[test]
+fn vector_client_actions() {
+    let m: FromClient = FromClient::Actions {  };
+    let (data, hs) = m.clone().encode::<u32>(VERSION).unwrap();
+    assert_eq!(data.as_slice(), include_bytes!("../vectors/client_actions.bin").as_slice(), "drat se zmenil");
+    assert_eq!(hs.len(), 0);
+    assert_eq!(FromClient::decode(&data, hs, VERSION, &any).unwrap(), m);
+    // Kazdy zkraceny prefix: chyba, nikdy panika.
+    for cut in 0..data.len() {
+        let _ = FromClient::decode::<u32>(&data[..cut], Vec::new(), VERSION, &any);
+    }
+}
+
+#[test]
+fn vector_client_invoke() {
+    let m: FromClient = FromClient::Invoke { action: String::from("abc"), target: String::from("abc") };
+    let (data, hs) = m.clone().encode::<u32>(VERSION).unwrap();
+    assert_eq!(data.as_slice(), include_bytes!("../vectors/client_invoke.bin").as_slice(), "drat se zmenil");
+    assert_eq!(hs.len(), 0);
+    assert_eq!(FromClient::decode(&data, hs, VERSION, &any).unwrap(), m);
+    // Kazdy zkraceny prefix: chyba, nikdy panika.
+    for cut in 0..data.len() {
+        let _ = FromClient::decode::<u32>(&data[..cut], Vec::new(), VERSION, &any);
+    }
+}
+
+#[test]
 fn vector_client_error_message() {
-    let m: FromClient = FromClient::ErrorMessage { code: -6 };
+    let m: FromClient = FromClient::ErrorMessage { code: -8 };
     let (data, hs) = m.clone().encode::<u32>(VERSION).unwrap();
     assert_eq!(data.as_slice(), include_bytes!("../vectors/client_error_message.bin").as_slice(), "drat se zmenil");
     assert_eq!(hs.len(), 0);
@@ -98,6 +124,19 @@ fn vector_service_changed() {
     let m: FromService = FromService::Changed { key: String::from("abc"), value: Value::Bool { v: true } };
     let (data, hs) = m.clone().encode::<u32>(VERSION).unwrap();
     assert_eq!(data.as_slice(), include_bytes!("../vectors/service_changed.bin").as_slice(), "drat se zmenil");
+    assert_eq!(hs.len(), 0);
+    assert_eq!(FromService::decode(&data, hs, VERSION, &any).unwrap(), m);
+    // Kazdy zkraceny prefix: chyba, nikdy panika.
+    for cut in 0..data.len() {
+        let _ = FromService::decode::<u32>(&data[..cut], Vec::new(), VERSION, &any);
+    }
+}
+
+#[test]
+fn vector_service_keys_changed() {
+    let m: FromService = FromService::KeysChanged {  };
+    let (data, hs) = m.clone().encode::<u32>(VERSION).unwrap();
+    assert_eq!(data.as_slice(), include_bytes!("../vectors/service_keys_changed.bin").as_slice(), "drat se zmenil");
     assert_eq!(hs.len(), 0);
     assert_eq!(FromService::decode(&data, hs, VERSION, &any).unwrap(), m);
     // Kazdy zkraceny prefix: chyba, nikdy panika.
@@ -159,8 +198,34 @@ fn vector_service_watching() {
 }
 
 #[test]
+fn vector_service_action_list() {
+    let m: FromService = FromService::ActionList { actions: vec![ActionInfo { id: String::from("abc"), label: String::from("abc"), targets: vec![ChoiceOpt { id: String::from("abc"), label: String::from("abc") }, ChoiceOpt { id: String::from("abc"), label: String::from("abc") }] }, ActionInfo { id: String::from("abc"), label: String::from("abc"), targets: vec![ChoiceOpt { id: String::from("abc"), label: String::from("abc") }, ChoiceOpt { id: String::from("abc"), label: String::from("abc") }] }] };
+    let (data, hs) = m.clone().encode::<u32>(VERSION).unwrap();
+    assert_eq!(data.as_slice(), include_bytes!("../vectors/service_action_list.bin").as_slice(), "drat se zmenil");
+    assert_eq!(hs.len(), 0);
+    assert_eq!(FromService::decode(&data, hs, VERSION, &any).unwrap(), m);
+    // Kazdy zkraceny prefix: chyba, nikdy panika.
+    for cut in 0..data.len() {
+        let _ = FromService::decode::<u32>(&data[..cut], Vec::new(), VERSION, &any);
+    }
+}
+
+#[test]
+fn vector_service_done() {
+    let m: FromService = FromService::Done {  };
+    let (data, hs) = m.clone().encode::<u32>(VERSION).unwrap();
+    assert_eq!(data.as_slice(), include_bytes!("../vectors/service_done.bin").as_slice(), "drat se zmenil");
+    assert_eq!(hs.len(), 0);
+    assert_eq!(FromService::decode(&data, hs, VERSION, &any).unwrap(), m);
+    // Kazdy zkraceny prefix: chyba, nikdy panika.
+    for cut in 0..data.len() {
+        let _ = FromService::decode::<u32>(&data[..cut], Vec::new(), VERSION, &any);
+    }
+}
+
+#[test]
 fn vector_service_error_message() {
-    let m: FromService = FromService::ErrorMessage { code: -28 };
+    let m: FromService = FromService::ErrorMessage { code: -51 };
     let (data, hs) = m.clone().encode::<u32>(VERSION).unwrap();
     assert_eq!(data.as_slice(), include_bytes!("../vectors/service_error_message.bin").as_slice(), "drat se zmenil");
     assert_eq!(hs.len(), 0);

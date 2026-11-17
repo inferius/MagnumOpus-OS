@@ -30,6 +30,10 @@ protocol settingsproto {
         read_only = -1002;
         /// Správce úkon odmítl (nebo ho relace nesmí žádat).
         refused = -1003;
+        /// Služba úkon `invoke` nezná.
+        unknown_action = -1004;
+        /// Cíl úkonu se právě používá (médium s otevřenými soubory).
+        in_use = -1005;
     }
 
     /// Komu nastavení patří.
@@ -75,6 +79,13 @@ protocol settingsproto {
         kind: Kind;
     }
 
+    /// Úkon služby (ne nastavení: odpojit médium, ...). Tabulka úkonů je pevná ve službě, každý má vlastní kontrolu oprávnění; `targets` = platné argumenty právě teď (živý seznam), jiný argument služba odmítne (`bad_value`).
+    struct ActionInfo strict {
+        id: str(max MAX_KEY);
+        label: str(max MAX_LABEL);
+        targets: list<ChoiceOpt>(max MAX_CHOICES, count u16);
+    }
+
     /// Chybová odpověď: `SettingsError` nebo kód `abi::Error`.
     error_message @199 (code: i32);
 
@@ -93,6 +104,17 @@ protocol settingsproto {
     /// Odběr změn: po odpovědi chodí `changed` při každé změně, ať ji udělal kdokoli (lišta, shell, jiné okno).
     call watch @4 from client () -> watching @104 () error abi;
 
+    /// Úkony, které služba zná (tabulka je malá, jedna stránka).
+    call actions @5 from client ()
+        -> action_list @105 (actions: list<ActionInfo>(max MAX_PAGE, count u16)) error SettingsError;
+
+    /// Provede úkon `action` s argumentem `target` (id z `ActionInfo.targets`).
+    call invoke @6 from client (action: str(max MAX_KEY), target: str(max MAX_CHOICE))
+        -> done @106 () error SettingsError;
+
     /// Změna klíče (jen po `watch`).
     event changed @110 from service (key: str(max MAX_KEY), value: Value);
+
+    /// Klíče, úkony nebo jejich možnosti se změnily (připojené zařízení, médium); klient zavolá `list` a `actions` znovu (jen po `watch`).
+    event keys_changed @111 from service ();
 }

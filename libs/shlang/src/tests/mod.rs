@@ -6,6 +6,7 @@ mod async_tasks;
 mod bare;
 mod convert;
 mod appearance;
+mod settings;
 mod audio;
 mod doc;
 mod draft;

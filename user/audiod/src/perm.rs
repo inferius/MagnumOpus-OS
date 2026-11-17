@@ -54,7 +54,7 @@ impl Service {
         }
         let (ours, theirs) = Channel::create()?;
         let id = self.next_client_id();
-        self.clients.push(Client { chan: ours, open: true, privileged: false, id, app: r, granted: None });
+        self.clients.push(Client { chan: ours, open: true, privileged: false, id, app: r, granted: None, watching: None });
         Ok(alloc::vec![theirs.into_handle()])
     }
 

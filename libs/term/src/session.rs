@@ -142,6 +142,11 @@ pub trait Env {
     fn permissions(&mut self, _app: &str, _perm: &str) -> Result<String, abi::Error> {
         Err(abi::Error::NotSupported)
     }
+    /// Sluzba nastaveni (prikazy `settings`, `keyboard`,
+    /// `shlang::host::Host::settings`); vychozi = relace ji nema.
+    fn settings(&mut self, _req: shlang::host::SettingsReq) -> Result<shlang::host::SettingsOut, abi::Error> {
+        Err(abi::Error::NotSupported)
+    }
     /// Zmena v `/system` (prikaz `system`, `shlang::host::Host::system_file`);
     /// vychozi = relace ji nema.
     fn system_file(&mut self, _op: u8, _path: &str, _data: &[u8]) -> Result<(), abi::Error> {
@@ -605,6 +610,10 @@ impl Host for SessionHost<'_> {
 
     fn permissions(&mut self, app: &str, perm: &str) -> Result<String, abi::Error> {
         self.env.permissions(app, perm)
+    }
+
+    fn settings(&mut self, req: shlang::host::SettingsReq) -> Result<shlang::host::SettingsOut, abi::Error> {
+        self.env.settings(req)
     }
 
     fn system_file(&mut self, op: u8, path: &str, data: &[u8]) -> Result<(), abi::Error> {

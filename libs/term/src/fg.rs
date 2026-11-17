@@ -548,6 +548,10 @@ impl Host for LineHost {
         self.call(move |s| s.env.appearance(system, &c)).unwrap_or(Err(abi::Error::Canceled))
     }
 
+    fn settings(&mut self, req: shlang::host::SettingsReq) -> Result<shlang::host::SettingsOut, abi::Error> {
+        self.call(move |s| s.env.settings(req)).unwrap_or(Err(abi::Error::Canceled))
+    }
+
     fn permissions(&mut self, app: &str, perm: &str) -> Result<String, abi::Error> {
         let (a, p) = (String::from(app), String::from(perm));
         self.call(move |c| c.env.permissions(&a, &p)).unwrap_or(Err(abi::Error::Canceled))

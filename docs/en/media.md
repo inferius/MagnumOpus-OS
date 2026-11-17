@@ -188,7 +188,13 @@ changes.
 - **Eject** (Files, `FsClient::media_remove`): fsd sends `UNMOUNT`, the
   process writes the data and marks the volume clean, the medium
   disappears from `/media` **[verified in QEMU]**. A session with `/media`
-  mounted for writing or an administrator may call it.
+  mounted for writing or an administrator may call it. The Settings app
+  (Devices, Storage) calls the same operation through the `media.eject`
+  action of the [settings service](settings.md): init checks that the
+  channel's session is a local session and the target against the live
+  media list **[verified in QEMU]** (suite `vymenna media`). A "medium in
+  use" state does not exist today: ejecting goes ahead even with open files
+  (handles then return `NOT_FOUND`), the same in Files and in Settings.
 - **Pulling out without ejecting:** the `usb-storage` driver ends when the
   USB device channel closes (`blockproto::server::Disks::gone`), `volfs`
   ends with code 4 and fsd removes the medium; open handles return
