@@ -43,9 +43,9 @@ cargo xtask fuzz volfs-ntfs --repro target/fuzz/artifacts/volfs-ntfs/crash-...
 ## Cíle a výsledky
 
 Měření: WSL Ubuntu na hostiteli Windows, 10 minut na cíl, revize
-`REVHASH`.
+`83386dcb`.
 
-| Cíl | Co | Běhy za 10 min (`REVHASH`) | Nálezy |
+| Cíl | Co | Běhy za 10 min (`83386dcb`) | Nálezy |
 |---|---|---|---|
 | `volfs-fat` | FAT12/16/32 z flashky (fatfs pod volfs), čtení stromu i zápis | 38 901 | žádný |
 | `volfs-exfat` | exFAT (vlastní implementace), čtení i zápis | 113 221 | žádný |

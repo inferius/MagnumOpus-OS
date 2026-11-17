@@ -44,9 +44,9 @@ cargo xtask fuzz volfs-ntfs --repro target/fuzz/artifacts/volfs-ntfs/crash-...
 ## Targets and results
 
 Measured: WSL Ubuntu on a Windows host, 10 minutes per target, revision
-`REVHASH`.
+`83386dcb`.
 
-| Target | What | Runs in 10 min (`REVHASH`) | Findings |
+| Target | What | Runs in 10 min (`83386dcb`) | Findings |
 |---|---|---|---|
 | `volfs-fat` | FAT12/16/32 from a flash drive (fatfs under volfs), reading the tree and writing | 38,901 | none |
 | `volfs-exfat` | exFAT (own implementation), reading and writing | 113,221 | none |
