@@ -846,7 +846,15 @@ manifest), so that nobody asks again.
   account service: the request goes to init (the power channel of the
   shell session) and init asks the account service on behalf of the user
   of the terminal session (the `permissions-admin` channel). The shell thus
-  never sees other users' decisions. Revoking in Settings **[designed]**.
+  never sees other users' decisions. After revoking, init narrows the app's
+  live sessions immediately (recording closes,
+  [Hard revocation](revocation.md)). Revoking in Settings **[designed]**.
+- **Taking an app's access away:** the command `app revoke <app>
+  [net|gui|audio|all]` takes network, windows or sound away from the app
+  immediately; in your own session without a question, in another session
+  through the administration action `APP_REVOKE` (10, the dialog shows the
+  app name, the session's user and what is taken away)
+  **[verified in QEMU]**.
 
 ## AI agent and identity
 

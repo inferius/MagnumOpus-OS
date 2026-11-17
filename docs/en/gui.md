@@ -807,10 +807,12 @@ the **same identity**, the way the file session is inherited:
   only when its environment has a non-empty `MO_GUI` (like
   `WAYLAND_DISPLAY`). `env_remove("MO_GUI")` or an environment without it in
   `posix_spawn` = a child without GUI.
-- **Revocation:** `gui::revoke(id)` in init cancels all leases of the
-  identity at the compositor and the leases derived from them (to any
-  depth), and the compositor closes all connections of the identity with
-  the command `revoke <id>`. Recovery through the lease then fails (test: the
+- **Revocation:** hard revocation in init ([Hard revocation](revocation.md))
+  cancels the identity's leases at the compositor and the leases derived
+  from them (to any depth), and the compositor closes the identity's
+  connections in that session with the command `revoke <id> <session>`
+  (`ConnectInfo::session`; `*` = all apps of the session, only with a
+  session) **[verified in QEMU]**. Recovery through the lease then fails (test: the
   child loses its window after revocation and `reconnect` fails). The end of
   an account session kills the session job with all children.
 - **Limits per identity, not per connection** (`libs/comp`, `scene.rs`):

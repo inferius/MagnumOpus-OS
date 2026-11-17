@@ -540,6 +540,7 @@ fn manifest_actions_parse_and_check() {
 fn connect_and_capability_protocols_roundtrip() {
     let info = ConnectInfo {
         system: false,
+        session: 0,
         id: "org.magnumopus.demo".into(),
         name: "Ukázka".into(),
         perms: vec!["síť".into()],

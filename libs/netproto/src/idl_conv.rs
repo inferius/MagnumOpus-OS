@@ -117,6 +117,7 @@ impl From<&Restriction> for idl::Restriction {
             flags: r.flags,
             app: r.app.clone(),
             quota: (&r.quota).into(),
+            scope: r.scope,
         }
     }
 }

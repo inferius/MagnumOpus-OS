@@ -53,7 +53,7 @@ pub(super) struct W3 {
 static STATE: spin::Mutex<Option<W3>> = spin::Mutex::new(None);
 
 fn identity() -> ConnectInfo {
-    ConnectInfo { system: false, id: String::from(WINE_ID), name: String::from("Programy Windows"), perms: Vec::new(), actions: Vec::new() }
+    ConnectInfo { system: false, session: 0, id: String::from(WINE_ID), name: String::from("Programy Windows"), perms: Vec::new(), actions: Vec::new() }
 }
 
 /// Kompozitor pro testy W3 (jednou), vstup od `inputd`, supervisor testu
@@ -97,6 +97,7 @@ fn audio_recipe() -> audioproto::session::Recipe {
         app_name: String::from("Programy Windows"),
         uid: 0,
         capture: audioproto::session::Capture::No,
+        session: 0,
     }
 }
 
@@ -538,6 +539,40 @@ pub fn winecfg(s: &Startup) -> TestResult {
         println!("init: test wine: winecfg {:?}", win.rect);
         settle(&w.inspect)?;
         finish(s, w, run, "configuration")
+    })
+}
+
+/// Tvrde odvolani u bezici aplikace Wine (produkcni cesta `crate::revoke`,
+/// docs/cs/odvolani.md): okna, sit a zvuk identity Wine; okno zmizi,
+/// obnova spojeni uz neprojde a program skonci nebo dostane chybu.
+pub fn revoke(s: &Startup) -> TestResult {
+    with(s, |w| {
+        let exe = format!("{TESTS_APP}/wintest.exe");
+        let mut run = launch(s, w, &[&exe, "gdi"])?;
+        wait_window(s, w, &mut run, "wintest gdi")?;
+        let r = crate::revoke::run_in(&mut w.sup, Some(&w.gui), WINE_ID, 0, powerproto::revoke::ALL, "test wine").map_err(|e| fail("odvolani", e))?;
+        check!(r.windows >= 1 && r.leases >= 1, format!("odvolano: {r:?}"));
+        let end = time::deadline_after(Duration::from_secs(30));
+        while !wine_windows(w, "wintest gdi")?.is_empty() {
+            if time::now() > end {
+                let _ = run.process.kill();
+                return Err(format!("okno Wine po odvolani zustalo; {}", run.text()));
+            }
+            run.drain();
+            w.sup.step(s, Some(time::deadline_after(Duration::from_millis(20))));
+        }
+        // Program bez spojeni s kompozitorem: skonci sam, nebo ho ukonci
+        // eskalace (v testu bez ni: ukonci ho test a zapise, co videl).
+        let ended = run.process.wait_exit(Some(time::deadline_after(Duration::from_secs(10)))).is_ok();
+        run.drain();
+        println!("init: test wine: odvolani zavrelo okno; program {}; {}", if ended { "skoncil sam" } else { "bezel dal" }, run.text());
+        finish(s, w, run, "wintest gdi")?;
+        // Server prefixu (bez okna) prezil s odvolanou siti identity Wine
+        // (v systemu by ho eskalace `all` ukoncila s jobem aplikace): pryc,
+        // dalsi programy Wine si spusti novy.
+        let ended = super::wine::end_server(s)?;
+        println!("init: test wine: po odvolani server Wine ukoncen ({ended})");
+        Ok(())
     })
 }
 

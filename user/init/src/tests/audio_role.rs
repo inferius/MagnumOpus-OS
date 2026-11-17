@@ -57,7 +57,7 @@ impl Drop for Probe {
 
 fn recipe() -> Recipe {
     // Nahravani manifest nechce: potomek ho nedostane ani pres roli.
-    Recipe { app_id: String::from(PROBE_ID), app_name: String::from("Test roli Gui a Audio"), uid: 0, capture: Capture::No }
+    Recipe { app_id: String::from(PROBE_ID), app_name: String::from("Test roli Gui a Audio"), uid: 0, capture: Capture::No, session: 0 }
 }
 
 /// Spusti `gui-probe <mode>` pres launchd s roli Audio (relace a listek od
@@ -131,8 +131,9 @@ pub fn revoke_reaches_children(s: &Startup) -> TestResult {
         p.drain();
         sup.step(s, Some(time::deadline_after(Duration::from_millis(20))));
     }
-    let (leases, closed) = crate::audio::revoke(&mut sup, PROBE_ID).map_err(|e| fail("odvolani", e))?;
-    check!(leases >= 2 && closed >= 1, format!("odvolano listku {leases}, relaci {closed}"));
+    // Produkcni cesta tvrdeho odvolani (`crate::revoke`), jen zvuk.
+    let r = crate::revoke::run_in(&mut sup, None, PROBE_ID, 0, powerproto::revoke::AUDIO, "test").map_err(|e| fail("odvolani", e))?;
+    check!(r.leases >= 2 && r.audio >= 1, format!("odvolano listku {}, relaci {}", r.leases, r.audio));
     let code = wait(s, &mut sup, &mut p)?;
     check!(code == 0 && String::from_utf8_lossy(&p.stdout).contains("zvuk prestal"), format!("dite po odvolani: kod {code}; {}", p.text()));
     Ok(())

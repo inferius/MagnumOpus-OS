@@ -281,10 +281,11 @@ Reserved by the coordinator; written against `COUNT` after merging
 
 ## Plan
 
-0. **Now, without the kernel:** production revocation paths for windows,
-   audio, network and leases (today only behind `feature = "tests"`) with
-   tests in the production path; the audiod ring handle with only the
-   rights it needs. A separate commit.
+0. **Without the kernel** **[verified in QEMU]**: production revocation
+   paths for windows, audio, network and leases with tests in the
+   production path; the audiod ring handle with only the rights it needs
+   (ring `BASIC | READ | WRITE | MAP`, event `BASIC | SIGNAL`). Described
+   in [Step 0](#step-0-the-revocation-service-in-init).
 1. Kernel: `Revoker`, `VMO_ALIAS`, `REVOKER_REVOKE`, `REVOKED`, self-tests
    and measurements on both architectures.
 2. fsd: a revoker per session, file windows only through an alias, session
@@ -296,3 +297,56 @@ Reserved by the coordinator; written against `COUNT` after merging
 
 Found while designing: audiod gives the client a ring handle with full
 rights (`duplicate(None)`); fixed in step 0.
+
+## Step 0: the revocation service in init
+
+**[verified in QEMU]** (no kernel change). One service
+`user/init/src/revoke.rs` takes network, windows and sound away from an app
+in a user session. All callers go through it:
+
+| Caller | Path | Permission |
+|---|---|---|
+| the command `app revoke <app> [net\|gui\|audio\|all] [--session N]` | `powerproto` `APP_REVOKE` (19), the list `app` = `APP_LIST` (20) | own session without a question, another session the administration action `APP_REVOKE` (10) |
+| Settings (GUI thread, batch D3) | the settings service in init calls `revoke::run` and `revoke::apps` directly | own session only |
+| logout, end of a remote session | `revoke::session_ended` | system |
+| `permissions revoke` (microphone) | `revoke::permission_revoked` | the session's user |
+
+- **Session in the identity:** revocation applies to one user session only.
+  The session is carried by the network (`Restriction::scope`), the window
+  (`ConnectInfo::session`) and audio (`Recipe::session`); `*` = all apps of
+  the session, only with a session.
+- **Protected:** system services from initfs (`revoke::PROTECTED`: init,
+  fsd, compd, netd, audiod, accountd, launchd, ...) cannot be revoked
+  (`ACCESS_DENIED`).
+- **Leases** are held by the supervisor, so its round performs the request
+  (a queue, woken through a channel); threads only enqueue it.
+- **Escalation:** with `all` the app is ended after **5 s** (the job of a
+  program from the shell: launchd returns it to init with the `RETURN_JOB`
+  flag; desktop apps: the app job). On logout everything is revoked at once
+  and the session job ends after **1 s** (the person is leaving, the apps
+  have no windows any more; a short period so that nothing keeps running
+  long after logout).
+- **Windows programs (Wine):** all programs of one prefix share the
+  identity `org.winehq.wine` and the prefix server (`wineserver`, a
+  process without a window). After `all` the windows disappear at once,
+  the window program (driver `winemo.drv`) ends by itself once the
+  compositor refuses to restore its connection, and after 5 s the whole
+  app job ends including the prefix server. After revoking only the
+  network (`net`) the prefix server keeps running with the revoked
+  network: all programs of the prefix are without network until they end
+  and the server starts again (Winsock reports `WSAECONNRESET`)
+  **[verified in QEMU]**.
+- **Audit:** every revocation (also a refused one) goes to the log: who, to
+  whom, what, how many leases, windows, audio sessions and network
+  channels.
+
+Tests (production path, not `feature = "tests"`): `ucty: tvrde odvolani
+aplikace (app revoke)` (list, protected service, another session, a running
+program ended after the period), `ucty: tvrde odvolani v cizi relaci
+(ELEVATE APP_REVOKE)` (an administrator revokes an app in Bob's session:
+the dialog shows the app, the user and what is taken away; cancelling
+changes nothing, confirming revokes only in Bob's session), `sit: odvolani
+v jedne relaci uzivatele`, `role Gui: odvolani identity zavre okna i potomkum` (suite `gui`),
+`sdl: role Audio - odvolani zvuku zastavi potomka` and `sdl: zvuk - ...
+odvolani` (microphone), `wine: tvrde odvolani bezici aplikace` (the `wine` suite only
+with the Wine disk, `--wine`; not run yet).

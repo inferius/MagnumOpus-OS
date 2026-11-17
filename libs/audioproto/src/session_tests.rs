@@ -7,7 +7,7 @@ use crate::session::{Capture, CaptureStep, MAX_NAME, Recipe, app_allowed, captur
 use crate::{Direction, Format, Sample};
 
 fn recipe() -> Recipe {
-    Recipe { app_id: "org.libsdl.testaudio".into(), app_name: "SDL testaudio".into(), uid: 1001, capture: Capture::Ask }
+    Recipe { app_id: "org.libsdl.testaudio".into(), app_name: "SDL testaudio".into(), uid: 1001, capture: Capture::Ask, session: 3 }
 }
 
 #[test]
@@ -20,7 +20,9 @@ fn recipe_roundtrip_and_system() {
         assert!(Recipe::decode(&enc[..n]).is_err(), "zkraceni {n}");
     }
     let mut bad = enc.clone();
-    *bad.last_mut().unwrap() = 7;
+    // Rezim nahravani je pred relaci (u64 na konci).
+    let at = bad.len() - 9;
+    bad[at] = 7;
     assert!(Recipe::decode(&bad).is_err(), "neznamy rezim nahravani");
     let mut long = recipe();
     long.app_id = String::from_utf8(alloc::vec![b'a'; MAX_NAME + 1]).unwrap();

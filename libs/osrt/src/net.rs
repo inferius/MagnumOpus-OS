@@ -56,6 +56,7 @@ pub fn wanted(env: &[Vec<u8>]) -> bool {
 pub fn child_channel() -> Result<Channel> {
     let net = session()?.lock().clone();
     let r = Restriction {
+        scope: 0,
         rights: rights::ALL,
         policy: Policy::unrestricted(),
         app: alloc::string::String::new(),

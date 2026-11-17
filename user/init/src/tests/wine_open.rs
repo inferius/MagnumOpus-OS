@@ -37,6 +37,7 @@ pub fn open_exe(s: &Startup) -> TestResult {
             fs: fs()?.connect().map_err(|e| fail("relace FS", e))?,
             uid: 0,
             home: Some(String::from("/home/wine")),
+            session: 0,
         };
         let p = appdisk::launch_with(&mut w.sup, &app, Some(args), Some(cwd), ctx).map_err(|e| fail("spusteni Wine z registru", e))?;
         let end = time::deadline_after(Duration::from_secs(240));

@@ -42,6 +42,11 @@ pub mod action {
     /// je init (`user/init/src/settings/`); ktere klice smi touto cestou,
     /// je pevne ve sluzbe, grant plati jen pro presne tento klic a hodnotu.
     pub const SYSTEM_SETTING: u32 = 9;
+    /// Tvrde odvolani aplikace v cizi relaci nebo systemove aplikace
+    /// (parametry [`super::AppRevoke`]). Sluzba ukonu je init (prikaz
+    /// `app revoke`, Nastaveni; `docs/cs/odvolani.md`). Ve vlastni relaci
+    /// uzivatel odvolava bez ukonu spravy.
+    pub const APP_REVOKE: u32 = 10;
     pub const LAST: u32 = 15;
 }
 
@@ -214,6 +219,54 @@ impl SystemSetting {
             return Err(Error::InvalidArgs);
         }
         Ok(Self { key, value, text })
+    }
+}
+
+/// Parametry ukonu [`action::APP_REVOKE`]: co se odebira komu. Dialog
+/// ukaze jmeno aplikace, uzivatele relace a co se odebira.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AppRevoke {
+    /// Identita z manifestu.
+    pub app: String,
+    /// Jmeno aplikace pro cloveka.
+    pub app_name: String,
+    /// Relace (0 = ve vsech relacich).
+    pub session: u64,
+    /// Jmeno uzivatele relace (prazdne = vsichni).
+    pub owner: String,
+    /// Bity `1` sit, `2` okna, `4` zvuk.
+    pub what: u8,
+}
+
+impl AppRevoke {
+    pub fn encode(&self) -> Vec<u8> {
+        let mut w = Writer::new();
+        w.str(&self.app).str(&self.app_name).u64(self.session).str(&self.owner).u8(self.what);
+        w.finish()
+    }
+
+    pub fn decode(b: &[u8]) -> Result<Self> {
+        let mut r = Reader::new(b);
+        let a = Self { app: r.str()?, app_name: r.str()?, session: r.u64()?, owner: r.str()?, what: r.u8()? };
+        if !r.is_empty() || a.app.is_empty() || a.what == 0 || a.what & !7 != 0 {
+            return Err(Error::InvalidArgs);
+        }
+        Ok(a)
+    }
+
+    /// Co se odebira, cesky (dialog, hlaseni).
+    pub fn what_text(&self) -> String {
+        let mut v = Vec::new();
+        if self.what & 1 != 0 {
+            v.push("síť");
+        }
+        if self.what & 2 != 0 {
+            v.push("okna");
+        }
+        if self.what & 4 != 0 {
+            v.push("zvuk");
+        }
+        v.join(", ")
     }
 }
 

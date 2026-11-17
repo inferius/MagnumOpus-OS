@@ -269,7 +269,7 @@ fn shell_audio(s: &Startup) -> TestResult {
 fn apps_by_identity(_: &Startup) -> TestResult {
     use audioproto::session::{Capture, Recipe};
     let sys = client()?;
-    let recipe = |id: &str, name: &str| Recipe { app_id: id.into(), app_name: name.into(), uid: 1000, capture: Capture::No };
+    let recipe = |id: &str, name: &str| Recipe { app_id: id.into(), app_name: name.into(), uid: 1000, capture: Capture::No, session: 0 };
     let wine = recipe("org.test.wine", "Wine");
     let mut apps = vec::Vec::new();
     for r in [&wine, &wine, &recipe("org.test.player", "Přehrávač")] {

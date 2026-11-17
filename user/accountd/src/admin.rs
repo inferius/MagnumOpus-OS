@@ -15,7 +15,7 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use accountproto::elevate::{ADMIN_MODE_SECS, FileOp, GRANT_TTL_SECS, Params, SystemFile, SystemSetting, SystemUpdate, TOKEN_LEN, action, decode_check};
+use accountproto::elevate::{ADMIN_MODE_SECS, AppRevoke, FileOp, GRANT_TTL_SECS, Params, SystemFile, SystemSetting, SystemUpdate, TOKEN_LEN, action, decode_check};
 use accountproto::{Method, Secret, ToInit};
 use accounts::Outcome;
 use guiproto::control::{DialogKind, DialogReply, DialogRequest};
@@ -109,6 +109,14 @@ impl Service {
                     None => String::from("Vypnout vzdálený přístup SSH (připojené relace skončí)"),
                 }
             }
+            _ if act == action::APP_REVOKE => match AppRevoke::decode(params) {
+                Ok(a) => {
+                    let whom = if a.owner.is_empty() { String::from("ve všech relacích") } else { format!("v relaci uživatele {}", a.owner) };
+                    let end = if a.what == 7 { " Pokud aplikace do 5 s neskončí, ukončí ji systém." } else { "" };
+                    format!("Odebrat aplikaci {} ({}) {whom}: {}.{end}", a.app_name, a.app, a.what_text())
+                }
+                Err(_) => format!("Odebrat aplikaci (neplatné parametry, {} B)", params.len()),
+            },
             _ if act == action::SYSTEM_SETTING => match SystemSetting::decode(params) {
                 Ok(s) => format!("Změnit nastavení pro celý počítač: {}", s.text),
                 Err(_) => format!("Změnit systémové nastavení (neplatné parametry, {} B)", params.len()),

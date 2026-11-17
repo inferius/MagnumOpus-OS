@@ -205,7 +205,7 @@ fn reply_ping() {
 
 #[test]
 fn request_restrict() {
-    let m: FromClient = FromClient::Restrict { restriction: Restriction { rights: 97007, policy: Policy { connect: Some(vec![Rule { protos: 102, target: Target::Any {  }, ports: PortRange { lo: 105, hi: 106 } }, Rule { protos: 108, target: Target::Any {  }, ports: PortRange { lo: 111, hi: 112 } }]), bind: Some(vec![PortRange { lo: 116, hi: 117 }, PortRange { lo: 119, hi: 120 }]), bind_scope: BindScope::Any }, flags: 122, app: String::from("abc"), quota: Quota { sockets: 125007, bytes: 1082331758597, ops: 127007 } } };
+    let m: FromClient = FromClient::Restrict { restriction: Restriction { rights: 97007, policy: Policy { connect: Some(vec![Rule { protos: 102, target: Target::Any {  }, ports: PortRange { lo: 105, hi: 106 } }, Rule { protos: 108, target: Target::Any {  }, ports: PortRange { lo: 111, hi: 112 } }]), bind: Some(vec![PortRange { lo: 116, hi: 117 }, PortRange { lo: 119, hi: 120 }]), bind_scope: BindScope::Any }, flags: 122, app: String::from("abc"), quota: Quota { sockets: 125007, bytes: 1082331758597, ops: 127007 }, scope: 1099511627781 } };
     let (data, hs) = m.clone().encode::<u32>(7, D, VERSION).unwrap();
     assert_eq!(data.as_slice(), include_bytes!("../vectors/req_restrict.bin").as_slice(), "drat se zmenil");
     assert_eq!(hs.len(), 0);
@@ -219,7 +219,7 @@ fn request_restrict() {
 
 #[test]
 fn reply_restrict() {
-    let m: RestrictReply<u32> = RestrictReply { session: 228u32 };
+    let m: RestrictReply<u32> = RestrictReply { session: 229u32 };
     let (data, hs) = m.clone().encode(7, VERSION).unwrap();
     assert_eq!(data.as_slice(), include_bytes!("../vectors/reply_restrict.bin").as_slice(), "drat se zmenil");
     assert_eq!(hs.len(), 1);
@@ -232,7 +232,7 @@ fn reply_restrict() {
 
 #[test]
 fn request_set_dns() {
-    let m: FromClient = FromClient::SetDns { servers: vec![SocketAddr { ip: Ip::V4 { octets: [140, 141, 142, 143] }, port: 133 }, SocketAddr { ip: Ip::V4 { octets: [152, 153, 154, 155] }, port: 137 }] };
+    let m: FromClient = FromClient::SetDns { servers: vec![SocketAddr { ip: Ip::V4 { octets: [143, 144, 145, 146] }, port: 134 }, SocketAddr { ip: Ip::V4 { octets: [155, 156, 157, 158] }, port: 138 }] };
     let (data, hs) = m.clone().encode::<u32>(7, D, VERSION).unwrap();
     assert_eq!(data.as_slice(), include_bytes!("../vectors/req_set_dns.bin").as_slice(), "drat se zmenil");
     assert_eq!(hs.len(), 0);
@@ -259,7 +259,7 @@ fn reply_set_dns() {
 
 #[test]
 fn request_audit() {
-    let m: FromClient = FromClient::Audit { from: 1185410973701, max: 139 };
+    let m: FromClient = FromClient::Audit { from: 1194000908293, max: 140 };
     let (data, hs) = m.clone().encode::<u32>(7, D, VERSION).unwrap();
     assert_eq!(data.as_slice(), include_bytes!("../vectors/req_audit.bin").as_slice(), "drat se zmenil");
     assert_eq!(hs.len(), 0);
@@ -273,7 +273,7 @@ fn request_audit() {
 
 #[test]
 fn reply_audit() {
-    let m: AuditReply = AuditReply { next: 1202590842885, records: vec![AuditRecord { seq: 1228360646661, time: 1236950581253, kind: 145, app: String::from("abc"), proto: 147, remote: Some(SocketAddr { ip: Ip::V4 { octets: [197, 198, 199, 200] }, port: 152 }), local_port: 153, detail: String::from("abc") }, AuditRecord { seq: 1340029796357, time: 1348619730949, kind: 158, app: String::from("abc"), proto: 160, remote: Some(SocketAddr { ip: Ip::V4 { octets: [236, 237, 238, 239] }, port: 165 }), local_port: 166, detail: String::from("abc") }] };
+    let m: AuditReply = AuditReply { next: 1211180777477, records: vec![AuditRecord { seq: 1236950581253, time: 1245540515845, kind: 146, app: String::from("abc"), proto: 148, remote: Some(SocketAddr { ip: Ip::V4 { octets: [200, 201, 202, 203] }, port: 153 }), local_port: 154, detail: String::from("abc") }, AuditRecord { seq: 1348619730949, time: 1357209665541, kind: 159, app: String::from("abc"), proto: 161, remote: Some(SocketAddr { ip: Ip::V4 { octets: [239, 240, 241, 242] }, port: 166 }), local_port: 167, detail: String::from("abc") }] };
     let (data, hs) = m.clone().encode::<u32>(7, VERSION).unwrap();
     assert_eq!(data.as_slice(), include_bytes!("../vectors/reply_audit.bin").as_slice(), "drat se zmenil");
     assert_eq!(hs.len(), 0);
@@ -300,7 +300,7 @@ fn request_stats() {
 
 #[test]
 fn reply_stats() {
-    let m: StatsReply = StatsReply { profile: String::from("abc"), apps: vec![AppStats { app: String::from("abc"), sent: 1477468749829, received: 1486058684421, sockets: 1494648619013 }, AppStats { app: String::from("abc"), sent: 1520418422789, received: 1529008357381, sockets: 1537598291973 }] };
+    let m: StatsReply = StatsReply { profile: String::from("abc"), apps: vec![AppStats { app: String::from("abc"), sent: 1486058684421, received: 1494648619013, sockets: 1503238553605 }, AppStats { app: String::from("abc"), sent: 1529008357381, received: 1537598291973, sockets: 1546188226565 }] };
     let (data, hs) = m.clone().encode::<u32>(7, VERSION).unwrap();
     assert_eq!(data.as_slice(), include_bytes!("../vectors/reply_stats.bin").as_slice(), "drat se zmenil");
     assert_eq!(hs.len(), 0);
@@ -313,7 +313,7 @@ fn reply_stats() {
 
 #[test]
 fn request_tcp_bind() {
-    let m: FromClient = FromClient::TcpBind { local: SocketAddr { ip: Ip::V4 { octets: [34, 35, 36, 37] }, port: 183 } };
+    let m: FromClient = FromClient::TcpBind { local: SocketAddr { ip: Ip::V4 { octets: [37, 38, 39, 40] }, port: 184 } };
     let (data, hs) = m.clone().encode::<u32>(7, D, VERSION).unwrap();
     assert_eq!(data.as_slice(), include_bytes!("../vectors/req_tcp_bind.bin").as_slice(), "drat se zmenil");
     assert_eq!(hs.len(), 0);
@@ -327,7 +327,7 @@ fn request_tcp_bind() {
 
 #[test]
 fn reply_tcp_bind() {
-    let m: TcpBindReply<u32> = TcpBindReply { local: SocketAddr { ip: Ip::V4 { octets: [46, 47, 48, 49] }, port: 187 }, bound: 288u32 };
+    let m: TcpBindReply<u32> = TcpBindReply { local: SocketAddr { ip: Ip::V4 { octets: [49, 50, 51, 52] }, port: 188 }, bound: 289u32 };
     let (data, hs) = m.clone().encode(7, VERSION).unwrap();
     assert_eq!(data.as_slice(), include_bytes!("../vectors/reply_tcp_bind.bin").as_slice(), "drat se zmenil");
     assert_eq!(hs.len(), 1);
@@ -340,7 +340,7 @@ fn reply_tcp_bind() {
 
 #[test]
 fn request_tcp_connect_start() {
-    let m: FromClient = FromClient::TcpConnectStart { target: SocketAddr { ip: Ip::V4 { octets: [61, 62, 63, 64] }, port: 192 }, buffers: Buffers { rx: 194007, tx: 195007 } };
+    let m: FromClient = FromClient::TcpConnectStart { target: SocketAddr { ip: Ip::V4 { octets: [64, 65, 66, 67] }, port: 193 }, buffers: Buffers { rx: 195007, tx: 196007 } };
     let (data, hs) = m.clone().encode::<u32>(7, D, VERSION).unwrap();
     assert_eq!(data.as_slice(), include_bytes!("../vectors/req_tcp_connect_start.bin").as_slice(), "drat se zmenil");
     assert_eq!(hs.len(), 0);
@@ -354,7 +354,7 @@ fn request_tcp_connect_start() {
 
 #[test]
 fn reply_tcp_connect_start() {
-    let m: TcpConnectStartReply<u32> = TcpConnectStartReply { local: SocketAddr { ip: Ip::V4 { octets: [82, 83, 84, 85] }, port: 199 }, bound: 300u32 };
+    let m: TcpConnectStartReply<u32> = TcpConnectStartReply { local: SocketAddr { ip: Ip::V4 { octets: [85, 86, 87, 88] }, port: 200 }, bound: 301u32 };
     let (data, hs) = m.clone().encode(7, VERSION).unwrap();
     assert_eq!(data.as_slice(), include_bytes!("../vectors/reply_tcp_connect_start.bin").as_slice(), "drat se zmenil");
     assert_eq!(hs.len(), 1);
@@ -367,7 +367,7 @@ fn reply_tcp_connect_start() {
 
 #[test]
 fn request_send() {
-    let m: FromClient = FromClient::Send { data: vec![201, 202] };
+    let m: FromClient = FromClient::Send { data: vec![202, 203] };
     let (data, hs) = m.clone().encode::<u32>(7, D, VERSION).unwrap();
     assert_eq!(data.as_slice(), include_bytes!("../vectors/req_send.bin").as_slice(), "drat se zmenil");
     assert_eq!(hs.len(), 0);
@@ -381,7 +381,7 @@ fn request_send() {
 
 #[test]
 fn reply_send() {
-    let m: SendReply = SendReply { accepted: 202007 };
+    let m: SendReply = SendReply { accepted: 203007 };
     let (data, hs) = m.clone().encode::<u32>(7, VERSION).unwrap();
     assert_eq!(data.as_slice(), include_bytes!("../vectors/reply_send.bin").as_slice(), "drat se zmenil");
     assert_eq!(hs.len(), 0);
@@ -394,7 +394,7 @@ fn reply_send() {
 
 #[test]
 fn request_recv() {
-    let m: FromClient = FromClient::Recv { max: 203007, flags: 204 };
+    let m: FromClient = FromClient::Recv { max: 204007, flags: 205 };
     let (data, hs) = m.clone().encode::<u32>(7, D, VERSION).unwrap();
     assert_eq!(data.as_slice(), include_bytes!("../vectors/req_recv.bin").as_slice(), "drat se zmenil");
     assert_eq!(hs.len(), 0);
@@ -408,7 +408,7 @@ fn request_recv() {
 
 #[test]
 fn reply_recv() {
-    let m: RecvReply = RecvReply { data: vec![205, 206] };
+    let m: RecvReply = RecvReply { data: vec![206, 207] };
     let (data, hs) = m.clone().encode::<u32>(7, VERSION).unwrap();
     assert_eq!(data.as_slice(), include_bytes!("../vectors/reply_recv.bin").as_slice(), "drat se zmenil");
     assert_eq!(hs.len(), 0);
@@ -462,7 +462,7 @@ fn request_addrs() {
 
 #[test]
 fn reply_addrs() {
-    let m: AddrsReply = AddrsReply { local: SocketAddr { ip: Ip::V4 { octets: [112, 113, 114, 115] }, port: 209 }, remote: SocketAddr { ip: Ip::V4 { octets: [124, 125, 126, 127] }, port: 213 } };
+    let m: AddrsReply = AddrsReply { local: SocketAddr { ip: Ip::V4 { octets: [115, 116, 117, 118] }, port: 210 }, remote: SocketAddr { ip: Ip::V4 { octets: [127, 128, 129, 130] }, port: 214 } };
     let (data, hs) = m.clone().encode::<u32>(7, VERSION).unwrap();
     assert_eq!(data.as_slice(), include_bytes!("../vectors/reply_addrs.bin").as_slice(), "drat se zmenil");
     assert_eq!(hs.len(), 0);
@@ -489,7 +489,7 @@ fn request_accept() {
 
 #[test]
 fn reply_accept() {
-    let m: AcceptReply<u32> = AcceptReply { remote: SocketAddr { ip: Ip::V4 { octets: [136, 137, 138, 139] }, port: 217 }, local: SocketAddr { ip: Ip::V4 { octets: [148, 149, 150, 151] }, port: 221 }, stream: 322u32 };
+    let m: AcceptReply<u32> = AcceptReply { remote: SocketAddr { ip: Ip::V4 { octets: [139, 140, 141, 142] }, port: 218 }, local: SocketAddr { ip: Ip::V4 { octets: [151, 152, 153, 154] }, port: 222 }, stream: 323u32 };
     let (data, hs) = m.clone().encode(7, VERSION).unwrap();
     assert_eq!(data.as_slice(), include_bytes!("../vectors/reply_accept.bin").as_slice(), "drat se zmenil");
     assert_eq!(hs.len(), 1);
@@ -516,7 +516,7 @@ fn request_local_addr() {
 
 #[test]
 fn reply_local_addr() {
-    let m: LocalAddrReply = LocalAddrReply { local: SocketAddr { ip: Ip::V4 { octets: [163, 164, 165, 166] }, port: 226 } };
+    let m: LocalAddrReply = LocalAddrReply { local: SocketAddr { ip: Ip::V4 { octets: [166, 167, 168, 169] }, port: 227 } };
     let (data, hs) = m.clone().encode::<u32>(7, VERSION).unwrap();
     assert_eq!(data.as_slice(), include_bytes!("../vectors/reply_local_addr.bin").as_slice(), "drat se zmenil");
     assert_eq!(hs.len(), 0);
@@ -529,7 +529,7 @@ fn reply_local_addr() {
 
 #[test]
 fn request_listen() {
-    let m: FromClient = FromClient::Listen { backlog: 227, buffers: Buffers { rx: 229007, tx: 230007 } };
+    let m: FromClient = FromClient::Listen { backlog: 228, buffers: Buffers { rx: 230007, tx: 231007 } };
     let (data, hs) = m.clone().encode::<u32>(7, D, VERSION).unwrap();
     assert_eq!(data.as_slice(), include_bytes!("../vectors/req_listen.bin").as_slice(), "drat se zmenil");
     assert_eq!(hs.len(), 0);
@@ -543,7 +543,7 @@ fn request_listen() {
 
 #[test]
 fn reply_listen() {
-    let m: ListenReply = ListenReply { local: SocketAddr { ip: Ip::V4 { octets: [187, 188, 189, 190] }, port: 234 } };
+    let m: ListenReply = ListenReply { local: SocketAddr { ip: Ip::V4 { octets: [190, 191, 192, 193] }, port: 235 } };
     let (data, hs) = m.clone().encode::<u32>(7, VERSION).unwrap();
     assert_eq!(data.as_slice(), include_bytes!("../vectors/reply_listen.bin").as_slice(), "drat se zmenil");
     assert_eq!(hs.len(), 0);
@@ -556,7 +556,7 @@ fn reply_listen() {
 
 #[test]
 fn request_connect() {
-    let m: FromClient = FromClient::Connect { target: SocketAddr { ip: Ip::V4 { octets: [199, 200, 201, 202] }, port: 238 }, buffers: Buffers { rx: 240007, tx: 241007 } };
+    let m: FromClient = FromClient::Connect { target: SocketAddr { ip: Ip::V4 { octets: [202, 203, 204, 205] }, port: 239 }, buffers: Buffers { rx: 241007, tx: 242007 } };
     let (data, hs) = m.clone().encode::<u32>(7, D, VERSION).unwrap();
     assert_eq!(data.as_slice(), include_bytes!("../vectors/req_connect.bin").as_slice(), "drat se zmenil");
     assert_eq!(hs.len(), 0);
@@ -570,7 +570,7 @@ fn request_connect() {
 
 #[test]
 fn reply_connect() {
-    let m: ConnectReply = ConnectReply { local: SocketAddr { ip: Ip::V4 { octets: [220, 221, 222, 223] }, port: 245 } };
+    let m: ConnectReply = ConnectReply { local: SocketAddr { ip: Ip::V4 { octets: [223, 224, 225, 226] }, port: 246 } };
     let (data, hs) = m.clone().encode::<u32>(7, VERSION).unwrap();
     assert_eq!(data.as_slice(), include_bytes!("../vectors/reply_connect.bin").as_slice(), "drat se zmenil");
     assert_eq!(hs.len(), 0);
@@ -583,7 +583,7 @@ fn reply_connect() {
 
 #[test]
 fn request_connect_start() {
-    let m: FromClient = FromClient::ConnectStart { target: SocketAddr { ip: Ip::V4 { octets: [232, 233, 234, 235] }, port: 249 }, buffers: Buffers { rx: 251007, tx: 252007 } };
+    let m: FromClient = FromClient::ConnectStart { target: SocketAddr { ip: Ip::V4 { octets: [235, 236, 237, 238] }, port: 250 }, buffers: Buffers { rx: 252007, tx: 253007 } };
     let (data, hs) = m.clone().encode::<u32>(7, D, VERSION).unwrap();
     assert_eq!(data.as_slice(), include_bytes!("../vectors/req_connect_start.bin").as_slice(), "drat se zmenil");
     assert_eq!(hs.len(), 0);
@@ -597,7 +597,7 @@ fn request_connect_start() {
 
 #[test]
 fn reply_connect_start() {
-    let m: ConnectStartReply = ConnectStartReply { local: SocketAddr { ip: Ip::V4 { octets: [253, 254, 255, 0] }, port: 256 } };
+    let m: ConnectStartReply = ConnectStartReply { local: SocketAddr { ip: Ip::V4 { octets: [0, 1, 2, 3] }, port: 257 } };
     let (data, hs) = m.clone().encode::<u32>(7, VERSION).unwrap();
     assert_eq!(data.as_slice(), include_bytes!("../vectors/reply_connect_start.bin").as_slice(), "drat se zmenil");
     assert_eq!(hs.len(), 0);
@@ -610,7 +610,7 @@ fn reply_connect_start() {
 
 #[test]
 fn request_send_to() {
-    let m: FromClient = FromClient::SendTo { target: SocketAddr { ip: Ip::V4 { octets: [9, 10, 11, 12] }, port: 260 }, data: vec![5, 6] };
+    let m: FromClient = FromClient::SendTo { target: SocketAddr { ip: Ip::V4 { octets: [12, 13, 14, 15] }, port: 261 }, data: vec![6, 7] };
     let (data, hs) = m.clone().encode::<u32>(7, D, VERSION).unwrap();
     assert_eq!(data.as_slice(), include_bytes!("../vectors/req_send_to.bin").as_slice(), "drat se zmenil");
     assert_eq!(hs.len(), 0);
@@ -637,7 +637,7 @@ fn reply_send_to() {
 
 #[test]
 fn request_recv_from() {
-    let m: FromClient = FromClient::RecvFrom { max: 262007 };
+    let m: FromClient = FromClient::RecvFrom { max: 263007 };
     let (data, hs) = m.clone().encode::<u32>(7, D, VERSION).unwrap();
     assert_eq!(data.as_slice(), include_bytes!("../vectors/req_recv_from.bin").as_slice(), "drat se zmenil");
     assert_eq!(hs.len(), 0);
@@ -651,7 +651,7 @@ fn request_recv_from() {
 
 #[test]
 fn reply_recv_from() {
-    let m: RecvFromReply = RecvFromReply { from: SocketAddr { ip: Ip::V4 { octets: [27, 28, 29, 30] }, port: 266 }, data: vec![11, 12] };
+    let m: RecvFromReply = RecvFromReply { from: SocketAddr { ip: Ip::V4 { octets: [30, 31, 32, 33] }, port: 267 }, data: vec![12, 13] };
     let (data, hs) = m.clone().encode::<u32>(7, VERSION).unwrap();
     assert_eq!(data.as_slice(), include_bytes!("../vectors/reply_recv_from.bin").as_slice(), "drat se zmenil");
     assert_eq!(hs.len(), 0);
@@ -678,7 +678,7 @@ fn request_readiness() {
 
 #[test]
 fn reply_readiness() {
-    let m: ReadinessReply<u32> = ReadinessReply { event: 368u32 };
+    let m: ReadinessReply<u32> = ReadinessReply { event: 369u32 };
     let (data, hs) = m.clone().encode(7, VERSION).unwrap();
     assert_eq!(data.as_slice(), include_bytes!("../vectors/reply_readiness.bin").as_slice(), "drat se zmenil");
     assert_eq!(hs.len(), 1);
@@ -705,7 +705,7 @@ fn request_dup() {
 
 #[test]
 fn reply_dup() {
-    let m: DupReply<u32> = DupReply { channel: 369u32 };
+    let m: DupReply<u32> = DupReply { channel: 370u32 };
     let (data, hs) = m.clone().encode(7, VERSION).unwrap();
     assert_eq!(data.as_slice(), include_bytes!("../vectors/reply_dup.bin").as_slice(), "drat se zmenil");
     assert_eq!(hs.len(), 1);
@@ -759,7 +759,7 @@ fn request_sock_error() {
 
 #[test]
 fn reply_sock_error() {
-    let m: SockErrorReply = SockErrorReply { code: -271 };
+    let m: SockErrorReply = SockErrorReply { code: -272 };
     let (data, hs) = m.clone().encode::<u32>(7, VERSION).unwrap();
     assert_eq!(data.as_slice(), include_bytes!("../vectors/reply_sock_error.bin").as_slice(), "drat se zmenil");
     assert_eq!(hs.len(), 0);

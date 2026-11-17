@@ -143,8 +143,9 @@ pub fn revoke_reaches_children(s: &Startup) -> TestResult {
             p.drain();
             sup.step(s, Some(time::deadline_after(Duration::from_millis(20))));
         }
-        let (leases, closed) = gui::revoke(&st.gui, &mut sup, PROBE_ID).map_err(|e| fail("odvolani", e))?;
-        check!(leases >= 2 && closed >= 1, format!("odvolano listku {leases}, spojeni {closed}"));
+        // Produkcni cesta tvrdeho odvolani (`crate::revoke`), jen okna.
+        let r = crate::revoke::run_in(&mut sup, Some(&st.gui), PROBE_ID, 0, powerproto::revoke::GUI, "test").map_err(|e| fail("odvolani", e))?;
+        check!(r.leases >= 2 && r.windows >= 1, format!("odvolano listku {}, spojeni {}", r.leases, r.windows));
         let code = wait(s, &mut sup, &mut p)?;
         check!(code == 0, format!("dite po odvolani: kod {code}; {}", p.text()));
         let st2 = st.gui.status().map_err(|e| fail("status", e))?;

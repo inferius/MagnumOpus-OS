@@ -150,6 +150,7 @@ fn run(s: &Startup, fs: &FsClient) -> TestResult {
             fs: fs.connect().map_err(|e| fail("relace FS", e))?,
             uid: 0,
             home: None,
+            session: 0,
         };
         // Jako dvojklik na soubor `.sonda`: asociace [[run]] aplikace z disku.
         let (app, args, cwd, _) = crate::open::run_target("/dokumenty/mereni.sonda").ok_or("pro .sonda neni asociace [[run]]")?;

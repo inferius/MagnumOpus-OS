@@ -75,8 +75,13 @@ pub fn close(session: u64) -> bool {
     let s = l.remove(i);
     drop(l);
     crate::exec::close_session(s.id);
-    if let Err(e) = s.job.kill(libos::abi::process::EXIT_KILLED) {
-        println!("init: job vzdalene relace {}: {e}", s.id);
+    // Jako odhlaseni: odvolani hned, job po lhute.
+    match s.job.duplicate(None) {
+        Ok(j) => crate::revoke::session_ended(s.id, j),
+        Err(e) => {
+            println!("init: job vzdalene relace {}: {e}", s.id);
+            let _ = s.job.kill(libos::abi::process::EXIT_KILLED);
+        }
     }
     to_bar();
     let secs = libos::time::now().saturating_sub(s.started) / 1_000_000_000;

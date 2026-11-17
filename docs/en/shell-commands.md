@@ -11,7 +11,7 @@
 - **Tasks:** [`tasks`](#tasks), [`jobs`](#jobs), [`fg`](#fg), [`wait`](#wait), [`kill`](#kill), [`cancel`](#cancel)
 - **Session and safety:** [`undo`](#undo), [`preview`](#preview), [`history`](#history), [`run`](#run), [`error`](#error), [`exit`](#exit)
 - **Help:** [`help`](#help), [`explain`](#explain)
-- **Account and permissions:** [`permissions`](#permissions), [`acl`](#acl), [`ssh-key`](#ssh-key), [`ssh-keygen`](#ssh-keygen), [`remote-access`](#remote-access)
+- **Account and permissions:** [`permissions`](#permissions), [`app`](#app), [`acl`](#acl), [`ssh-key`](#ssh-key), [`ssh-keygen`](#ssh-keygen), [`remote-access`](#remote-access)
 - **System:** [`audio`](#audio), [`theme`](#theme), [`sshd`](#sshd), [`system`](#system), [`update`](#update), [`loglevel`](#loglevel), [`report`](#report), [`install`](#install), [`shutdown`](#shutdown), [`reboot`](#reboot)
 
 ## Files
@@ -1810,6 +1810,44 @@ permissions revoke org.libsdl.testaudio
 **Errors:** `SH_ARGS`, `NOT_FOUND`, `ACCESS_DENIED`, `NOT_SUPPORTED`
 
 **Related:** [`audio`](#audio)
+
+
+### `app`
+
+apps in the session: list without arguments, `app revoke <app> [net|gui|audio|all]` takes access away immediately
+
+Without arguments lists the apps running in the session (`app`, `holds`: `okna` = an app with windows, `program` = a program from the shell). `app revoke <app>` takes access away from the app immediately: `net` closes its sockets, `gui` its windows, `audio` its sound, `all` (default) everything and if it does not end within 5 s, the system ends it. In your own session without a question, another session (`--session N`) is confirmed by an administrator. System services cannot be revoked.
+
+```shell
+app [action] [app] [what] [--session hodnota]
+```
+
+Full name `system-app` · input: nothing · output: table (app, holds)
+
+| Argument | Type | Default | Description |
+|---|---|---|---|
+| `[action]` | text |  | revoke, without it the list |
+| `[app]` | text |  | the app identity from the list |
+| `[what]` | text | all | net, gui, audio or all |
+| `--session` | number |  | relace (výchozí vlastní; cizí potvrdí správce) |
+
+Apps in the session.
+
+```shell
+app
+```
+
+The player goes silent immediately.
+
+```shell
+app revoke org.example.player audio
+```
+
+**Needs:** a signed-in session (another session: an administrator's confirmation)
+
+**Errors:** `SH_ARGS`, `ACCESS_DENIED`, `NOT_FOUND`, `CANCELED`, `NOT_SUPPORTED`
+
+**Related:** [`permissions`](#permissions)
 
 
 ### `acl`

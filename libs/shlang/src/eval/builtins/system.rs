@@ -14,6 +14,7 @@ use crate::value::Value;
 pub(super) fn call(host: &mut dyn Host, name: &str, a: Args) -> R<Value> {
     match name {
         "theme" => theme(host, &a),
+        "app" => app(host, &a),
         _ => permissions(host, &a),
     }
 }
@@ -111,4 +112,50 @@ fn permissions(host: &mut dyn Host, a: &Args) -> R<Value> {
         })
         .collect();
     Ok(Value::List(rows))
+}
+
+const APP_USAGE: &str = "app: bez argumentu seznam aplikací relace, nebo `app revoke <aplikace> [net|gui|audio|all]` (--session N)";
+
+/// Slovo prikazu -> bity odvolani (`powerproto::revoke`: 1 sit, 2 okna,
+/// 4 zvuk).
+fn revoke_bits(w: &str) -> Option<u8> {
+    match w {
+        "net" => Some(1),
+        "gui" => Some(2),
+        "audio" => Some(4),
+        "all" => Some(7),
+        _ => None,
+    }
+}
+
+/// `app`: aplikace v relaci a tvrde odvolani (docs/cs/odvolani.md).
+fn app(host: &mut dyn Host, a: &Args) -> R<Value> {
+    let session = match a.named("session") {
+        None => 0,
+        Some(Value::Int(n)) if *n > 0 => *n as u64,
+        Some(_) => return Err(a.err(code::ARGS, "app: --session čeká číslo relace")),
+    };
+    let fail = |e: abi::Error, what: &str| Flow::Err(ShError::sys(e, String::from(what)).at(a.span));
+    match word(a, 0, "app")?.as_deref() {
+        None | Some("list") => {
+            let text = host.app_list(session).map_err(|e| fail(e, "seznam aplikací"))?;
+            let rows = text
+                .lines()
+                .filter_map(|l| {
+                    let mut f = l.split('\t');
+                    let (app, holds) = (f.next()?, f.next()?);
+                    Some(Value::record(&[("app", Value::str(app)), ("holds", Value::str(holds))]))
+                })
+                .collect();
+            Ok(Value::List(rows))
+        }
+        Some("revoke") => {
+            let app = word(a, 1, "app")?.ok_or_else(|| a.err(code::ARGS, "app revoke: chybí aplikace (identita ze seznamu `app`)"))?;
+            let what = word(a, 2, "app")?.unwrap_or_else(|| String::from("all"));
+            let bits = revoke_bits(&what).ok_or_else(|| a.err(code::ARGS, alloc::format!("app revoke: neznámé '{what}' (net, gui, audio, all)")))?;
+            let text = host.app_revoke(&app, bits, session).map_err(|e| fail(e, "odebrání aplikace"))?;
+            Ok(Value::Str(text))
+        }
+        Some(_) => Err(a.err(code::ARGS, APP_USAGE)),
+    }
 }

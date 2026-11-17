@@ -384,6 +384,16 @@ pub trait Host {
     fn permissions(&mut self, _app: &str, _perm: &str) -> Result<String, abi::Error> {
         Err(abi::Error::NotSupported)
     }
+    /// Tvrde odvolani aplikace (`app revoke`): `what` bity 1 sit, 2 okna,
+    /// 4 zvuk; `session` 0 = vlastni relace (cizi potvrdi spravce). Text =
+    /// co se zavrelo. `NOT_SUPPORTED` = hostitel sluzbu nema.
+    fn app_revoke(&mut self, _app: &str, _what: u8, _session: u64) -> Result<String, abi::Error> {
+        Err(abi::Error::NotSupported)
+    }
+    /// Aplikace relace (`app`): radek `identita\tco drzi`.
+    fn app_list(&mut self, _session: u64) -> Result<String, abi::Error> {
+        Err(abi::Error::NotSupported)
+    }
     /// Zmena v `/system` (`system`): ukon spravy `SYSTEM_FILE`, `op` =
     /// 1 zapis, 2 smazani, 3 slozka (`accountproto::elevate::FileOp`).
     /// Ceka na potvrzeni v systemovem dialogu. `NOT_SUPPORTED` = hostitel

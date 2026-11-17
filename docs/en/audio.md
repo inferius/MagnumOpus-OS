@@ -333,10 +333,15 @@ session with the **same identity**, like the window session
   recording, the bar shows the microphone (indicator above).
 - **Opt-out:** the runtime sets `MO_AUDIO=1` at start; a child without
   `MO_AUDIO` in its environment gets no session.
-- **Revocation:** `audio::revoke(id)` in init cancels the identity's leases
-  at `audiod` and the leases derived from them, and `audiod` (message
-  `revoke` on the control channel) closes all sessions of the identity:
-  streams go silent at once, recovery through a lease is refused.
+- **Revocation:** hard revocation in init ([Hard revocation](revocation.md))
+  cancels the identity's leases at `audiod` and the leases derived from
+  them, and `audiod` (`revoke\0<identity>\0<session>` on the control
+  channel, the session from the recipe) closes the identity's sessions in
+  that session: streams go silent at once, recovery through the lease is
+  refused. A revoked microphone permission (`permissions revoke`) sends
+  `capture-off\0<identity>\0<uid>`: audiod forgets the decision and
+  closes recording immediately, not at the end of the session
+  **[verified in QEMU]**.
 - **Limits per identity:** sessions (`MAX_IDENTITY_SESSIONS` 64) and
   streams (`MAX_IDENTITY_STREAMS` 32) are summed over all sessions of the
   same identity (`user/audiod/src/perm.rs`), processes cannot bypass them.

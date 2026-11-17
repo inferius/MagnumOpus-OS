@@ -145,14 +145,14 @@ pub fn launcher_lines() -> String {
 }
 
 /// Recept relace okna (odznak duvery: jmeno z manifestu, nikdy "Systém").
-pub fn recipe(a: &DiskApp) -> Result<ConnectInfo> {
+pub fn recipe(a: &DiskApp, session: u64) -> Result<ConnectInfo> {
     let m = Manifest::parse(&a.manifest).map_err(|_| Error::Corrupted)?;
     let actions = guiproto::action::parse_manifest(&a.manifest).map_err(|_| Error::InvalidArgs)?;
     let mut perms = Vec::new();
     if m.network.is_some() {
         perms.push(String::from("síť"));
     }
-    Ok(ConnectInfo { system: false, id: m.id, name: m.name, perms, actions })
+    Ok(ConnectInfo { system: false, id: m.id, name: m.name, perms, actions, session })
 }
 
 /// Spusti aplikaci z disku v relaci `session`: `args` = argumenty (`None`
@@ -163,6 +163,7 @@ pub fn launch(sup: &mut Supervisor, id: &str, args: Option<Vec<String>>, cwd: Op
         fs: crate::session::connect(session)?,
         uid: crate::session::uid(session).unwrap_or(0),
         home: crate::session::user_name(session).map(|u| alloc::format!("/home/{u}")),
+        session,
     };
     let p = launch_with(sup, id, args, cwd, ctx)?;
     println!("init: {id} spustena z disku v relaci {session}");
@@ -176,15 +177,17 @@ pub struct Ctx {
     pub fs: FsClient,
     pub uid: u64,
     pub home: Option<String>,
+    /// Relace v identite (odvolani `crate::revoke`; 0 = bez relace).
+    pub session: u64,
 }
 
 /// Jako [`launch`], ale s vlastnim kontextem (testy: job a FS initu).
 pub fn launch_with(sup: &mut Supervisor, id: &str, args: Option<Vec<String>>, cwd: Option<String>, ctx: Ctx) -> Result<Process> {
     let a = find(id).ok_or(Error::NotFound)?;
     let m = Manifest::parse(&a.manifest).map_err(|_| Error::Corrupted)?;
-    let Ctx { job, fs: fsc, uid, home } = ctx;
+    let Ctx { job, fs: fsc, uid, home, session } = ctx;
     let cwd = cwd.or(home.clone()).unwrap_or_else(|| String::from("/"));
-    let (win, lease) = sup.session(crate::gui::NAME, recipe(&a)?.encode())?;
+    let (win, lease) = sup.session(crate::gui::NAME, recipe(&a, session)?.encode())?;
     let mut roles = vec![Role::Job, Role::Fs, Role::Gui, Role::GuiLease];
     let mut handles = vec![job.duplicate(None)?.into_handle(), fsc.into_channel().into_handle(), win.into_handle(), lease.into_handle()];
     let audio = audioproto::session::Recipe {
@@ -192,6 +195,7 @@ pub fn launch_with(sup: &mut Supervisor, id: &str, args: Option<Vec<String>>, cw
         app_name: m.name.clone(),
         uid,
         capture: if m.audio_capture { audioproto::session::Capture::Ask } else { audioproto::session::Capture::No },
+        session,
     };
     if let Ok((s, l)) = crate::audio::app_session(sup, &audio) {
         roles.extend([Role::Audio, Role::AudioLease]);
@@ -200,7 +204,7 @@ pub fn launch_with(sup: &mut Supervisor, id: &str, args: Option<Vec<String>>, cw
     // Sit podle manifestu s identitou aplikace (launchd ji zuzi znovu tymz
     // manifestem, nic nepribude); bez `[network]` zadna.
     if let Some(n) = crate::system::NET.get()
-        && let Ok(Some(net)) = crate::apps::net_session(&n.root, &m)
+        && let Ok(Some(net)) = crate::apps::net_session(&n.root, &m, session)
         && let Ok(ch) = net.into_channel()
     {
         roles.push(Role::Net);

@@ -121,6 +121,8 @@ protocol netproto {
         flags: u8;
         app: str(max MAX_APP_ID);
         quota: Quota;
+        /// Relace uživatele (0 = zdědit / bez relace).
+        scope: u64;
     }
 
     /// Záznam auditu firewallu.

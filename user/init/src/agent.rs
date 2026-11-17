@@ -104,7 +104,7 @@ pub fn start(startup: &Startup, devices: &Devices, with_net: bool) -> Result<()>
     if with_net && let Some(n) = crate::system::NET.get() {
         let initfs = libos::initfs::Initfs::open(startup)?;
         let m = crate::apps::manifest(&initfs, "agentd")?.ok_or(Error::NotFound)?;
-        if let Some(net) = crate::apps::net_session(&n.root, &m)? {
+        if let Some(net) = crate::apps::net_session(&n.root, &m, 0)? {
             handles.push(StartHandle::user(net.into_channel()?.into_handle()));
             cfg.push_str(" net");
             if let Ok(c) = crate::certs::session(devices) {

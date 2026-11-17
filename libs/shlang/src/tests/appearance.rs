@@ -11,6 +11,7 @@ struct LookHost {
     fs: MemFs,
     calls: Vec<(bool, String)>,
     perms: Vec<(String, String)>,
+    revoked: Vec<(String, u8, u64)>,
     emitted: Vec<Value>,
 }
 
@@ -45,10 +46,17 @@ impl Host for LookHost {
         self.perms.push((app.into(), perm.into()));
         if app.is_empty() { Ok("org.example.rec\tmicrophone\tallow\norg.example.b\tmicrophone\tdeny\n".into()) } else { Ok("odvoláno".into()) }
     }
+    fn app_revoke(&mut self, app: &str, what: u8, session: u64) -> Result<String, abi::Error> {
+        self.revoked.push((app.into(), what, session));
+        Ok("odebráno".into())
+    }
+    fn app_list(&mut self, _session: u64) -> Result<String, abi::Error> {
+        Ok("org.example.player\tokna\nping\tprogram\n".into())
+    }
 }
 
 fn run(line: &str) -> (LookHost, Result<(), String>) {
-    let mut h = LookHost { fs: MemFs::new(), calls: Vec::new(), perms: Vec::new(), emitted: Vec::new() };
+    let mut h = LookHost { fs: MemFs::new(), calls: Vec::new(), perms: Vec::new(), revoked: Vec::new(), emitted: Vec::new() };
     h.fs.mkdir("/home").unwrap();
     let mut it = Interp::new(Box::new(Builtins), "/home");
     let r = it.run_line(&mut h, line).result.map(|_| ()).map_err(|e| e.code.clone());
@@ -110,4 +118,30 @@ fn permissions_vypis_je_tabulka_a_odvolani() {
     }
     let (_, r) = run("povoleni");
     assert_eq!(r.err().as_deref(), Some("SH_UNKNOWN"));
+}
+
+#[test]
+fn app_seznam_a_odvolani() {
+    let (h, r) = run("app");
+    assert_eq!(r, Ok(()));
+    let Some(Value::List(rows)) = h.emitted.last() else { panic!("tabulka: {:?}", h.emitted) };
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].field("app"), Some(Value::str("org.example.player")));
+    assert_eq!(rows[0].field("holds"), Some(Value::str("okna")));
+    // Vychozi `all`, slova net/gui/audio, cizi relace prepinacem.
+    for (line, want) in [
+        ("app revoke org.x", (String::from("org.x"), 7, 0)),
+        ("app revoke org.x net", (String::from("org.x"), 1, 0)),
+        ("app revoke org.x gui", (String::from("org.x"), 2, 0)),
+        ("app revoke org.x audio --session 4", (String::from("org.x"), 4, 4)),
+    ] {
+        let (h, r) = run(line);
+        assert_eq!(r, Ok(()), "{line}");
+        assert_eq!(h.revoked, vec![want], "{line}");
+    }
+    for line in ["app revoke", "app revoke org.x mic", "app zrus org.x", "app revoke org.x --session 0"] {
+        let (h, r) = run(line);
+        assert_eq!(r.err().as_deref(), Some("SH_ARGS"), "{line}");
+        assert!(h.revoked.is_empty(), "{line}");
+    }
 }

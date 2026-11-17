@@ -27,6 +27,7 @@ fn window(c: &mut Comp, id: &str, mode: Mode, now: u64) -> ClientId {
     let cl = c.add_client(
         ConnectInfo {
             system: false,
+            session: 0,
             id: id.into(),
             name: id.into(),
             perms: Vec::new(),

@@ -359,9 +359,18 @@ impl Comp {
     }
 
     /// Klienti identity `app` (odvolani GUI aplikaci: sluzba jejich kanaly
-    /// zavre a zavola [`Comp::remove_client`]).
-    pub fn clients_of(&self, app: &str) -> Vec<ClientId> {
-        self.clients.iter().filter(|(_, c)| c.info.id == app).map(|(k, _)| *k).collect()
+    /// zavre a zavola [`Comp::remove_client`]); `session` 0 = ve vsech
+    /// relacich, jinak jen v teto relaci uzivatele. `app` `*` = vsechny
+    /// aplikace relace (odhlaseni; jen s relaci, bez ni nic).
+    pub fn clients_of(&self, app: &str, session: u64) -> Vec<ClientId> {
+        if app == "*" && session == 0 {
+            return Vec::new();
+        }
+        self.clients
+            .iter()
+            .filter(|(_, c)| (app == "*" || c.info.id == app) && (session == 0 || c.info.session == session))
+            .map(|(k, _)| *k)
+            .collect()
     }
 
     /// Novy klient (identitu dava init).

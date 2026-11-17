@@ -97,6 +97,7 @@ fn restrict_matches() {
         app: String::from("org.example.app"),
         flags: 1,
         quota: Quota { sockets: 16, bytes: 1 << 30, ops: 32 },
+        scope: 7,
     };
     let mut w = Writer::new();
     r.put(&mut w);

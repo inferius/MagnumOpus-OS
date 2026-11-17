@@ -41,6 +41,9 @@ pub const TESTS: &[Test] = &[
     ("wine: Winsock naslouchani - loopback ano, sit EACCES (W4b)", super::wine_net::winsock_listen),
     ("wine: PuTTY raw - pozdrav, psani z QEMU, ozvena (W4b)", super::wine_net::putty_raw),
     ("wine: PuTTY telnet - pozdrav, psani z QEMU, ozvena (W4b)", super::wine_net::putty_telnet),
+    // Az za sitovymi testy: odvolani zavre sit identity Wine i serveru
+    // prefixu (wineserver bez okna); test server po sobe ukonci.
+    ("wine: tvrde odvolani bezici aplikace (okna, sit, zvuk)", super::wine_gui::revoke),
     // Posledni: zabije kompozitor testu (dalsi testy by bezely nad novou instanci).
     ("wine: okna Wine po padu kompozitoru (W4)", super::wine_w4::recover_after_compd_crash),
     ("uklid: server Wine, kompozitor sady, pracovni soubory", uklid),
@@ -252,7 +255,7 @@ fn uklid(s: &Startup) -> TestResult {
 /// Ukonci server prefixu: `wineboot -k` ukonci procesy prefixu (server je
 /// konci pres ridici fd, zaplata 0007), `wineserver -w` pocka na konec
 /// serveru (pri konci ulozi registr). Vrati popis pro hlaseni chyb.
-fn end_server(s: &Startup) -> Result<String, String> {
+pub(super) fn end_server(s: &Startup) -> Result<String, String> {
     let loader = format!("{APP}/lib/wine/x86_64-unix/wine");
     let boot = launch_path(s, &loader, &["wineboot", "-k"], WINE_ENV, Duration::from_secs(120))?;
     let wait = launch_path(s, &format!("{APP}/bin/wineserver"), &["-w"], WINE_ENV, Duration::from_secs(120))?;

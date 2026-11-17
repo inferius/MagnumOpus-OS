@@ -592,9 +592,13 @@ cesta jako `CONNECT` (pravidla cíle, dotaz uživateli, navazování).
   (`Auth::set_identity`, registr `Stack::idents` v netd; kvóta z první
   relace identity). Procesy se zděděnou sítí ho tak neobejdou. Zúžení bez
   nové identity (`RESTRICT` s prázdnou identitou) rozpočet zdědí.
-- **Odvolání:** init pošle netd na řídicím kanálu `revoke\0<identita>`
-  (`system::revoke_net`); netd zavře všechny relace a sockety identity
-  včetně kanálů předaných jiným procesům a odpoví `revoked <počet>`.
+- **Odvolání:** init ([Tvrdé odvolání](odvolani.md)) pošle netd na řídicím
+  kanálu `revoke\0<identita>\0<relace>`; netd zavře relace a sockety
+  identity v té relaci uživatele včetně kanálů předaných jiným procesům
+  a odpoví `revoked <počet>`. Relaci nese `Restriction::scope` (nastaví ji
+  init u programů ze shellu a stahování, zúžení ji zdědí a nezmění),
+  sockety ji dědí od relace, ze které vznikly; `*` = všechny aplikace
+  relace (jen s relací) **[ověřeno v QEMU]**.
 - **Role Net (síť pro potomky):** runtime procesu s relací sítě nastaví
   `MO_NET=1`; potomek s neprázdným `MO_NET` v prostředí dostane vlastní
   relaci zúženou bez nové identity (`RESTRICT` s prázdnou identitou:
@@ -835,6 +839,7 @@ Hlavička požadavku `op u32, id u32, termín u64`, odpovědi `id u32, stav i32`
 | `flags` | `u8` |  |
 | `app` | `str(max 128)` |  |
 | `quota` | `Quota` |  |
+| `scope` | `u64` | Relace uživatele (0 = zdědit / bez relace). |
 
 **`AuditRecord`** (struktura, strict) Záznam auditu firewallu.
 

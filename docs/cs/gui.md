@@ -765,9 +765,11 @@ v QEMU sada `sdl` s fyzickým vstupem přes QMP)
   jen tehdy, když jeho prostředí `MO_GUI` neprázdné má (obdoba
   `WAYLAND_DISPLAY`). `env_remove("MO_GUI")` nebo prostředí bez ní v
   `posix_spawn` = potomek bez GUI.
-- **Odvolání:** `gui::revoke(id)` v initu zruší všechny lístky identity
-  u kompozitoru i lístky z nich odvozené (do libovolné hloubky) a kompozitor
-  příkazem `revoke <id>` zavře všechna spojení identity. Obnova přes lístek
+- **Odvolání:** tvrdé odvolání v initu ([Tvrdé odvolání](odvolani.md))
+  zruší lístky identity u kompozitoru i lístky z nich odvozené (do
+  libovolné hloubky) a kompozitor příkazem `revoke <id> <relace>` zavře
+  spojení identity v té relaci (`ConnectInfo::session`; `*` = všechny
+  aplikace relace, jen s relací) **[ověřeno v QEMU]**. Obnova přes lístek
   pak vrátí chybu (test: dítě po odvolání ztratí okno a `reconnect` selže).
   Konec relace účtu ukončí job relace se všemi potomky.
 - **Limity na identitu, ne na spojení** (`libs/comp`, `scene.rs`): okna

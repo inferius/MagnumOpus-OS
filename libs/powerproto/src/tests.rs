@@ -19,6 +19,9 @@ fn shell_pozadavky_tam_a_zpet() {
         Request::Settings,
         Request::Permissions { app: String::from("org.example.rec"), perm: String::from("microphone") },
         Request::Accounts,
+        Request::AppRevoke { app: String::from("org.example.app"), what: crate::revoke::ALL, session: 0 },
+        Request::AppRevoke { app: String::from("org.example.app"), what: crate::revoke::NET, session: 7 },
+        Request::AppList { session: 0 },
         Request::Ssh { op: String::from("key-add"), arg: String::from("ssh-ed25519 AAAA x"), password: String::from("heslo") },
     ] {
         assert_eq!(Request::decode(&q.encode()), Ok(q.clone()));
@@ -96,4 +99,16 @@ fn procenta_a_stupne() {
     assert_eq!(Battery { full: Some(0), remaining: Some(1), ..Default::default() }.percent(), None);
     assert_eq!(celsius_text(2982), "25.0 C");
     assert_eq!(celsius_text(2722), "-1.0 C");
+}
+
+#[test]
+fn odvolani_aplikace_kontroluje_vstup() {
+    for bad in [
+        Request::AppRevoke { app: String::new(), what: crate::revoke::NET, session: 0 },
+        Request::AppRevoke { app: String::from("*"), what: crate::revoke::ALL, session: 3 },
+        Request::AppRevoke { app: String::from("a"), what: 0, session: 0 },
+        Request::AppRevoke { app: String::from("a"), what: 8, session: 0 },
+    ] {
+        assert_eq!(Request::decode(&bad.encode()), Err(Error::InvalidArgs), "{bad:?}");
+    }
 }
