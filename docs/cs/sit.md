@@ -549,6 +549,27 @@ z `bind`, ne až z `listen`.
   `BAD_STATE`, port drží do zavření (jako socket po neúspěšném `connect`
   v Linuxu). Souběžný `LISTEN`/`CONNECT` během navazování = `BAD_STATE`.
 - **UDP** port přiděluje už při `UDP_BIND` (byl tak vždy).
+
+### Neblokující připojení
+
+**[ověřeno v QEMU]** (x86_64 i aarch64, sady `sit soubeh`, `firewall`;
+verze protokolu 2). `TCP_CONNECT_START` (op 13, relace) vrátí kanál
+socketu **hned** a připojuje se na pozadí; `CONNECT_START` (op 34) totéž
+na navázaném socketu. Uvnitř netd je to navázaný socket (`Kind::Bound`)
+s vnitřním dotazem objektu číslo 0 (klient číslo 0 nikdy nepošle): stejná
+cesta jako `CONNECT` (pravidla cíle, dotaz uživateli, navazování).
+
+- Navázáno: socket se na místě převede na spojení (`KIND` = 1),
+  `READINESS` WRITABLE.
+- Chyba: `READINESS` WRITABLE a ERROR, `SOCK_ERROR` (op 53) ji vrátí
+  a vynuluje (C `SO_ERROR`; 0 = žádná).
+- Během navazování `SEND`/`RECV`/`SHUTDOWN` = `SHOULD_WAIT` (C `EAGAIN`).
+- Zavření socketu během navazování uvolní socket, port i dotaz
+  uživateli (dotaz zmizí i z dialogu, [Firewall](firewall.md#protokol)).
+- Blokující `TCP_CONNECT` zůstává (fetch, web, TLS); i ten čeká jen ve
+  svém dotazu, jiné dotazy relace běží dál.
+- Verzi služby vrací `INFO` v posledním poli (`netproto::VERSION`, starší
+  netd pole nemá = 1).
 - `osrt` (`sock.rs`, stav `Bound`) dělá `bind` TCP takhle; dědění
   a `SCM_RIGHTS` předají navázaný socket jako `DUP` (druh 4). Jiný proces
   se stejným socketem ho mohl mezitím převést (wineserver navazuje
@@ -627,6 +648,7 @@ Kanál mezi `fwd` a agentem uživatele má vlastní formát odpovědi
 | relace | `AUDIT` (10) | od u64, nejvíc u16 → další u64, počet u16, záznamy |
 | relace | `STATS` (11) | → profil, počet u16, provoz aplikací |
 | relace | `TCP_BIND` (12) | místní adresa → místní adresa + kanál navázaného socketu (viz [Navázaný socket TCP](#navázaný-socket-tcp)) |
+| relace | `TCP_CONNECT_START` (13) | cíl, Buffers → místní adresa + kanál socketu hned (viz [Neblokující připojení](#neblokující-připojení)) |
 | spojení | `SEND` (20) | data → přijato u32 |
 | spojení | `RECV` (21) | nejvýš u32 [příznaky u8: `RECV_PEEK` = 1, data zůstanou ve frontě, C `MSG_PEEK`] → data (prázdná = konec proudu) |
 | spojení | `SHUTDOWN` (22) | → () (FIN, čtení pokračuje) |
@@ -635,15 +657,18 @@ Kanál mezi `fwd` a agentem uživatele má vlastní formát odpovědi
 | naslouchání, UDP, navázaný | `LOCAL_ADDR` (31) | → místní adresa (podle aktuální adresy rozhraní) |
 | navázaný | `LISTEN` (32) | fronta u16, Buffers → místní adresa (kanál je dál naslouchání) |
 | navázaný | `CONNECT` (33) | cíl, Buffers → místní adresa (kanál je dál spojení) |
+| navázaný | `CONNECT_START` (34) | cíl, Buffers → místní adresa hned; spojení na pozadí |
 | UDP | `SEND_TO` (40) | cíl, data → () (na místo ve frontě nejvýš 5 s) |
 | každý socket | `READINESS` (50) | → () + event připravenosti v handlech (viz [Připravenost socketů](#připravenost-socketů)) |
 | každý socket | `DUP` (51) | → () + nový kanál ke stejnému socketu v handlech (viz [Předání socketu](#předání-socketu-limity-identity-a-odvolání)) |
 | každý kanál | `KIND` (52) | → druh u8 (0 relace, 1 spojení, 2 naslouchání, 3 UDP, 4 navázaný) |
+| každý socket | `SOCK_ERROR` (53) | → chyba i32 neblokujícího připojení (0 = žádná), přečtení ji vynuluje |
 | UDP | `RECV_FROM` (41) | nejvýš u32 → odesílatel, data |
 
 **Info:** MAC (6 B), MTU u16, příznaky u8 (bit 0 linka, bit 1 nastaveno),
 má adresu u8 [adresa, prefix u8], má bránu u8 [brána], počet DNS u8
-[adresy], práva relace u32.
+[adresy], práva relace u32, neověřené DNS/NTP jako záloha u8, verze
+protokolu u32 (od verze 2).
 
 **Buffers:** příjem u32, odesílání u32 (0 = výchozí 64 KiB, jinak
 4 KiB až 16 MiB).

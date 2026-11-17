@@ -256,6 +256,11 @@ impl Fwd {
                         self.on_ask(ask);
                     }
                 }
+                Ok(op::ASK_WITHDRAW) => {
+                    if let Ok(id) = r.u32() {
+                        self.on_withdraw(id);
+                    }
+                }
                 Ok(op::NETWORK) => {
                     if let Ok(gw) = r.ip() {
                         let mac = r.take(6).unwrap_or(&[0; 6]).to_vec();
@@ -264,6 +269,18 @@ impl Fwd {
                 }
                 _ => {}
             }
+        }
+    }
+
+    /// Dotaz uz neplati (netd ho zrusil): pryc i od agenta, odpoved se
+    /// neposila.
+    fn on_withdraw(&mut self, id: u32) {
+        if self.questions.remove(&id).is_some()
+            && let Some(agent) = &self.agent
+        {
+            let mut w = Writer::op(op::QUESTION_WITHDRAW);
+            w.u32(id);
+            let _ = agent.write(&w.finish(), Vec::new());
         }
     }
 

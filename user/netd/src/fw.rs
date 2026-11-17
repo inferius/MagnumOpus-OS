@@ -233,6 +233,12 @@ impl Firewall {
     /// Dotaz zrusen (klient zavrel kanal): pozdni odpoved zahodit.
     pub fn forget_answer(&mut self, id: u32) {
         self.answers.remove(&id);
+        // fwd stahne dotaz i od agenta (zadny osireny dialog).
+        if let Some(ch) = &self.ch {
+            let mut w = netproto::Writer::op(netproto::fw::op::ASK_WITHDRAW);
+            w.u32(id);
+            let _ = ch.write(&w.finish(), alloc::vec::Vec::new());
+        }
         self.cancelled.push(id);
         if self.cancelled.len() > 1024 {
             self.cancelled.remove(0);

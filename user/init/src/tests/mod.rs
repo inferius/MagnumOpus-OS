@@ -58,6 +58,7 @@ pub mod net;
 mod net_bind;
 mod net_lo;
 mod net_ready;
+mod net_start;
 mod net_v2;
 mod nic;
 pub mod power;
@@ -133,6 +134,7 @@ const SUITES: &[(&str, Where)] = &[
     ("cstd dyn", Where::Systest),
     ("cpp", Where::Systest),
     ("sit soubeh", Where::Init(net_v2::TESTS)),
+    ("sit soubeh", Where::Init(net_start::TESTS)),
     ("sit pripravenost", Where::Init(net_ready::TESTS)),
     ("sit loopback", Where::Init(net_lo::TESTS)),
     ("TLS a HTTP", Where::Init(web::TESTS)),

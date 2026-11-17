@@ -94,6 +94,13 @@ fn call(
 }
 
 /// Dotaz bez cekani na sit.
+/// `SOCK_ERROR`: chyba neblokujiciho pripojeni (0 = zadna).
+fn sock_error_of(m: &Arc<Mux>) -> Result<Option<Error>> {
+    let b = call_now(m, op::SOCK_ERROR, Writer::new())?;
+    let code = Reader::new(&b).u32()? as i32;
+    Ok(if code == 0 { None } else { Some(Error::from_code(i64::from(code)).unwrap_or(Error::IoError)) })
+}
+
 fn call_now(m: &Arc<Mux>, code: u32, body: Writer) -> Result<Vec<u8>> {
     call(m, code, body, Deadline::NONE, Wait::Immediate, None).map(|(b, _)| b)
 }
@@ -322,6 +329,17 @@ impl Net {
         let mut w = Writer::new();
         w.socket_addr(addr);
         let (_, ch) = one_channel(call(&self.mux, op::TCP_BIND, w, Deadline::NONE, Wait::Immediate, None)?)?;
+        Ok(TcpBound { mux: Mux::new(ch) })
+    }
+
+    /// Neblokujici spojeni (`TCP_CONNECT_START`, verze 2): socket hned,
+    /// pripojuje se na pozadi. Hotovo: [`TcpBound::current`] = spojeni
+    /// (`READINESS` WRITABLE); chyba: [`TcpBound::sock_error`].
+    pub fn tcp_connect_start(&self, addr: SocketAddr, buffers: Buffers) -> Result<TcpBound> {
+        let mut w = Writer::new();
+        w.socket_addr(addr);
+        buffers.put(&mut w);
+        let (_, ch) = one_channel(call(&self.mux, op::TCP_CONNECT_START, w, Deadline::NONE, Wait::Immediate, None)?)?;
         Ok(TcpBound { mux: Mux::new(ch) })
     }
 
@@ -702,6 +720,25 @@ impl TcpBound {
         buffers.put(&mut w);
         call_now(&self.mux, op::LISTEN, w)?;
         Ok(TcpListener { mux: self.mux.clone() })
+    }
+
+    /// Neblokujici spojeni z portu navazani (`CONNECT_START`, verze 2).
+    pub fn connect_start(&self, addr: SocketAddr, buffers: Buffers) -> Result<()> {
+        let mut w = Writer::new();
+        w.socket_addr(addr);
+        buffers.put(&mut w);
+        call_now(&self.mux, op::CONNECT_START, w).map(|_| ())
+    }
+
+    /// Chyba neblokujiciho pripojeni (`SOCK_ERROR`, C `SO_ERROR`): `None` =
+    /// zadna; precteni ji vynuluje.
+    pub fn sock_error(&self) -> Result<Option<Error>> {
+        sock_error_of(&self.mux)
+    }
+
+    /// Event pripravenosti (WRITABLE = spojeno, ERROR = pripojeni selhalo).
+    pub fn readiness_start(&self) -> Result<Readiness> {
+        readiness_of(&self.mux)
     }
 
     /// Spojeni z portu navazani (termin a zruseni jako
