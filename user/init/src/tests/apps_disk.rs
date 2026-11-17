@@ -109,9 +109,14 @@ fn lookup(program: &str) -> Result<Source, String> {
 
 pub fn registry_and_launch(s: &Startup) -> TestResult {
     let fs = fs()?;
-    prepare(s, fs)?;
-    let r = run(s, fs);
+    // `/apps` zalozene testem po sobe smazat (stav po sade, `state.rs`).
+    let had_apps = fs.stat("/apps").is_ok();
+    let r = prepare(s, fs).and_then(|()| run(s, fs));
     cleanup(fs);
+    if !had_apps {
+        let _ = fs.remove("/apps");
+        let _ = appdisk::refresh();
+    }
     r
 }
 

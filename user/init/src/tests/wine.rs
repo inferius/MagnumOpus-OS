@@ -43,6 +43,7 @@ pub const TESTS: &[Test] = &[
     ("wine: PuTTY telnet - pozdrav, psani z QEMU, ozvena (W4b)", super::wine_net::putty_telnet),
     // Posledni: zabije kompozitor testu (dalsi testy by bezely nad novou instanci).
     ("wine: okna Wine po padu kompozitoru (W4)", super::wine_w4::recover_after_compd_crash),
+    ("uklid: server Wine, kompozitor sady, pracovni soubory", uklid),
 ];
 
 /// Testovaci programy Windows na disku (`xtask/src/datadisk.rs`).
@@ -236,6 +237,16 @@ fn wine_sections(s: &Startup) -> TestResult {
         format!("kod {} (42 = ok, 100 + bity viz user/wintest); stdout: {}; stderr: {}", run.code, run.stdout.trim(), run.stderr.trim())
     );
     Ok(())
+}
+
+/// Konec sady (stav po sade, `state.rs`): procesy Wine a server prefixu,
+/// kompozitor sady a soubory, ktere programy Windows ulozily do `/`
+/// (pracovni adresar), a adresar serveru v `/tmp`.
+fn uklid(s: &Startup) -> TestResult {
+    let ended = end_server(s);
+    super::wine_gui::stop();
+    super::restore::remove_paths(&["/t.txt", "/u.txt", "/ton.wav", "/tmp/.wine-0"])?;
+    ended.map(|_| ())
 }
 
 /// Ukonci server prefixu: `wineboot -k` ukonci procesy prefixu (server je
