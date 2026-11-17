@@ -28,6 +28,7 @@ mod docs;
 mod docs_books;
 mod docs_check;
 mod highlight;
+mod idl;
 mod image;
 mod mediadisks;
 mod usbports;
@@ -76,6 +77,7 @@ prikazy:
   run      image + spusti QEMU (x86_64: q35 + OVMF, aarch64: virt + edk2)
   test     testy knihoven na hostiteli, kontrola prekladu jadra pro ostatni
            architektury, pak jadro a userspace v QEMU bez okna
+  idl      generator protokolu z libs/*/*.idl (--check: jen kontrola)
   ci       plna sada nad cistou revizi (worktree, vlastni target, zamek,
            souhrn); --help pro prepinace
   check    jen kontrola prekladu jadra
@@ -299,6 +301,11 @@ fn run_cli() -> Result<()> {
         eprint!("{USAGE}");
         return Err("chybi prikaz".into());
     };
+    // `idl [--check]`: generator protokolu (`idl/mod.rs`).
+    if command == "idl" {
+        let check = args.any(|a| a == "--check");
+        return idl::command(check);
+    }
     // `ci` ma vlastni prepinace (`ci/mod.rs`).
     if command == "ci" {
         return ci::command(args.map(|a| a.to_string_lossy().into_owned()).collect());
@@ -541,6 +548,8 @@ fn run_cli() -> Result<()> {
                     phase("check", t);
                     let t = std::time::Instant::now();
                     build_docs()?;
+                    // Generovany kod protokolu odpovida `.idl` (docs/cs/idl.md).
+                    idl::command(true)?;
                     phase("docs", t);
                 }
             } else if opts.test_only.is_empty() {

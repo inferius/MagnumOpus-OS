@@ -143,6 +143,11 @@ impl<'a> Reader<'a> {
         r
     }
 
+    /// Kolik bajtu zbyva (kontrola poctu pred alokaci, generovany kod IDL).
+    pub fn left(&self) -> usize {
+        self.b.len().saturating_sub(self.pos)
+    }
+
     /// Zbyva jeste neco?
     pub fn is_empty(&self) -> bool {
         self.pos >= self.b.len()

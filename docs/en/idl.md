@@ -1,6 +1,6 @@
 # IDL: protocol description language
 
-**[designed]** One source of truth for protocols between processes: an
+**[implemented]** generator for `framing legacy tagged` **[verified in QEMU]** (testctl, x86_64 and aarch64); other framings **[designed]**. One source of truth for protocols between processes: an
 `.idl` file describes methods, messages, types, limits, handles and
 evolution rules; a generator in xtask produces Rust code, a documentation
 page, round-trip tests, golden vectors and a fuzz target. The detailed
@@ -13,8 +13,8 @@ release time).
 | What | Where |
 |---|---|
 | source | `libs/<proto>/<proto>.idl` |
-| generated code | `libs/<proto>/src/gen.rs` (committed, never edited by hand) |
-| generated page | `docs/cs/protokoly/<proto>.md` |
+| generated code | `libs/<proto>/src/idl.rs` (committed, never edited by hand) |
+| generated docs section | in the protocol's owner page between `<!-- idl:<proto> -->` markers |
 | golden vectors | `libs/<proto>/vectors/*.bin` |
 | fuzz target | `fuzz/<proto>/` (cargo-fuzz in WSL) |
 | command | `cargo xtask idl`, `cargo xtask idl --check` (part of `cargo xtask test`) |
@@ -60,4 +60,5 @@ and the generator rejects it at build time).
 
 ## Key files
 
-- `xtask/src/idl/` - parser, checks, generator **[designed]**
+- `xtask/src/idl/` - lexer, parser, checks, generator **[implemented]**
+- `libs/testctl/testctl.idl` - the first protocol **[verified in QEMU]**

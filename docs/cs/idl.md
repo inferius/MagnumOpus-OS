@@ -1,6 +1,8 @@
 # IDL: jazyk popisu protokolů
 
-**[navrženo]** Jeden zdroj pravdy pro protokoly mezi procesy: soubor
+**[implementováno]** generátor pro `framing legacy tagged`
+**[ověřeno v QEMU]** (testctl, x86_64 i aarch64); ostatní rámování
+**[navrženo]**. Jeden zdroj pravdy pro protokoly mezi procesy: soubor
 `.idl` popíše metody, zprávy, typy, limity, handly a pravidla evoluce;
 generátor v xtasku z něj udělá kód v Rustu, stránku dokumentace, testy
 round-trip, zlaté vektory a fuzz cíl. Dnes je 21 crate `*proto` (asi
@@ -16,8 +18,8 @@ s kódem.
 <rect class="acc" x="10" y="80" width="150" height="60" rx="6"/><text class="t b" x="85" y="105" text-anchor="middle">proto.idl</text><text class="m" x="85" y="124" text-anchor="middle">komentáře česky</text>
 <rect class="box" x="220" y="80" width="170" height="60" rx="6"/><text class="t b" x="305" y="105" text-anchor="middle">cargo xtask idl</text><text class="m" x="305" y="124" text-anchor="middle">parser, kontroly</text>
 <path class="ln" d="M160 110 L218 110" marker-end="url(#idl1)"/>
-<rect class="ok" x="460" y="10" width="290" height="44" rx="6"/><text class="t" x="605" y="37" text-anchor="middle">src/gen.rs (no_std, jen wire)</text>
-<rect class="ok" x="460" y="64" width="290" height="44" rx="6"/><text class="t" x="605" y="91" text-anchor="middle">docs/cs/protokoly/proto.md</text>
+<rect class="ok" x="460" y="10" width="290" height="44" rx="6"/><text class="t" x="605" y="37" text-anchor="middle">src/idl.rs (no_std, jen wire)</text>
+<rect class="ok" x="460" y="64" width="290" height="44" rx="6"/><text class="t" x="605" y="91" text-anchor="middle">oddíl ve vlastnické stránce docs</text>
 <rect class="ok" x="460" y="118" width="290" height="44" rx="6"/><text class="t" x="605" y="145" text-anchor="middle">testy round-trip + zlaté vektory</text>
 <rect class="ok" x="460" y="172" width="290" height="44" rx="6"/><text class="t" x="605" y="199" text-anchor="middle">fuzz cíl (cargo-fuzz, WSL)</text>
 <path class="ln" d="M390 100 L458 32" marker-end="url(#idl1)"/>
@@ -31,8 +33,8 @@ s kódem.
 | Co | Kde |
 |---|---|
 | zdroj | `libs/<proto>/<proto>.idl` (komentáře česky) |
-| generovaný kód | `libs/<proto>/src/gen.rs` (commituje se, ručně se nemění) |
-| generovaná stránka | `docs/cs/protokoly/<proto>.md` (tabulky zpráv a polí; vlastnická stránka protokolu na ni odkazuje) |
+| generovaný kód | `libs/<proto>/src/idl.rs` (commituje se, ručně se nemění; komentáře v ASCII bez diakritiky) a host testy `libs/<proto>/src/idl_tests.rs` |
+| generovaný oddíl docs | ve vlastnické stránce protokolu (`docs/cs/*.md`) mezi značkami `<!-- idl:<proto> -->` a `<!-- /idl:<proto> -->`: tabulky zpráv, polí a typů (samostatná stránka by potřebovala anglickou dvojici) |
 | zlaté vektory | `libs/<proto>/vectors/*.bin` (bajty zpráv, host test je ověří) |
 | fuzz cíl | `fuzz/<proto>/` (cargo-fuzz ve WSL, dekódování všech zpráv) |
 | příkaz | `cargo xtask idl` (vygeneruje), `cargo xtask idl --check` (v `cargo xtask test`: gen.rs, stránka a vektory odpovídají `.idl`, jinak chyba) |
@@ -41,7 +43,7 @@ s kódem.
   s řádkem a sloupcem (`testctl.idl:12:17: chybí limit u str`).
 - Generovaný kód je `no_std` + `alloc` (jako dnešní `*proto`), jediná
   běhová závislost je `libs/wire`.
-- Angličtina: generovaná stránka má strukturu připravenou na překlad
+- Angličtina: generovaný oddíl má strukturu připravenou na překlad
   (popisy v samostatných polích); anglické stránky se budou generovat při
   vydání.
 
@@ -75,9 +77,10 @@ protocol testctl {
 |---|---|---|
 | `u8 u16 u32 u64 i32 i64` | pevná šířka | |
 | `bool` | `u8` 0/1 | jiná hodnota = chyba dekódování |
-| `str(max N)` | `u32` délka + UTF-8 | **limit povinný**, N v bajtech; neplatné UTF-8 = chyba |
+| `str(max N)` | `u16` délka + UTF-8 (jako dnešní `wire::str`) | **limit povinný**, N v bajtech, nejvýš 65 535; neplatné UTF-8 = chyba |
 | `bytes(max N)` | `u32` délka + bajty | limit povinný |
-| `list<T>(max N)` | `u32` počet + prvky | limit povinný; alokace až po kontrole počtu proti limitu a zbytku zprávy |
+| `bytes(rest)` | zbytek zprávy (bez délky) | jen poslední pole; dnešní `wire::bytes` na konci zprávy |
+| `list<T>(max N)` | `u32` počet + prvky; `list<T>(max N, count u16)` = `u16` počet | limit povinný; alokace až po kontrole počtu proti limitu a zbytku zprávy |
 | `opt<T>` | `u8` 0/1 + hodnota | |
 | `struct S { ... }` | pole za sebou | `strict` / `flexible` (viz Evoluce) |
 | `enum E : u8 { a = 1; b = 2; }` | celé číslo | `strict` / `flexible` |
@@ -375,6 +378,13 @@ generátor ověřuje jen počet handlů.
 
 ## Klíčové soubory
 
-- `xtask/src/idl/` - parser, kontroly, generátor **[navrženo]**
-- `libs/<proto>/<proto>.idl`, `libs/<proto>/src/gen.rs` **[navrženo]**
-- `docs/cs/protokoly/` - generované stránky **[navrženo]**
+- `xtask/src/idl/` - `lex.rs`, `parse.rs` (bez závislostí, chyby
+  s řádkem a sloupcem), `check.rs` (pravidla a největší zpráva),
+  `gen_rust.rs` (kód `legacy tagged`), `gen_extra.rs` (oddíl docs,
+  zlaté vektory a testy, fuzz cíl), `tests.rs` **[implementováno]**
+- `libs/testctl/testctl.idl` - první protokol; `src/idl.rs`,
+  `src/idl_tests.rs`, `vectors/`, `fuzz/testctl/` vygenerované
+  **[ověřeno v QEMU]**
+- Generování `legacy status`, `legacy signed`, `v1`, atribut `sized`
+  **[navrženo]**: jazyk je zná, generátor je zatím odmítne s hláškou
+  (přijdou s prvním protokolem, který je potřebuje).
