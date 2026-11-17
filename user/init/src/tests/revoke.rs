@@ -161,3 +161,76 @@ fn pump(power: Channel, session: u64, stop: &AtomicBool) {
         time::sleep(Duration::from_millis(20));
     }
 }
+
+/// Spravce (Alice) odvola aplikaci v relaci jineho uzivatele (Bob): ukon
+/// spravy `APP_REVOKE` (10). Dialog ukaze aplikaci, uzivatele relace a co
+/// se odebira; zruseni nic nezmeni, potvrzeni odvola jen v Bobove relaci
+/// (stejna aplikace v Alicine relaci zustane).
+pub fn other_session(_: &Startup) -> TestResult {
+    use netproto::{Buffers, Policy, Restriction, rights};
+    const APP: &str = "org.magnumopus.test-cizi";
+    let alice = sign_in(alice_uid()?)?;
+    let bob_uid = super::accounts::login()?
+        .list()
+        .map_err(|e| fail("list", e))?
+        .iter()
+        .find(|a| a.name == "bob")
+        .map(|a| a.uid)
+        .ok_or_else(|| String::from("ucet bob neni (vytvari ho test zvyseni prav)"))?;
+    let r = super::accounts::login()?
+        .auth(bob_uid, accountproto::Method::Password, accountproto::Secret::from("Bobovo heslo"))
+        .map_err(|e| fail("prihlaseni boba", e))?;
+    let bob = accountproto::client::session_of(r).map_err(|e| fail("relace boba", e))?;
+    let res = (|| -> TestResult {
+        let (ours, theirs) = Channel::create().map_err(|e| fail("kanal", e))?;
+        crate::accounts::give_dialog(theirs).map_err(|e| fail("dialog pro accountd", e))?;
+        // Stejna aplikace v obou relacich (sit s relaci v identite).
+        let app_net = |scope: u64| -> Result<netproto::Net, String> {
+            let root = super::net::net()?;
+            let s = root
+                .restrict_with(&Restriction { rights: rights::ALL, policy: Policy::unrestricted(), scope, ..Restriction::default() })
+                .map_err(|e| fail("relace uzivatele", e))?;
+            s.restrict_with(&Restriction { rights: rights::ALL, policy: Policy::unrestricted(), app: String::from(APP), ..Restriction::default() })
+                .map_err(|e| fail("aplikace", e))
+        };
+        let (in_alice, in_bob) = (app_net(alice)?, app_net(bob)?);
+        let alive = |n: &netproto::Net| n.udp_bind_addr(core::net::SocketAddr::new(core::net::IpAddr::V4(core::net::Ipv4Addr::LOCALHOST), 0), Buffers::DEFAULT).is_ok();
+        // Zadost, dialog (choice: 0 povolit s heslem, 1 zrusit), vysledek
+        // po kole supervisoru.
+        let ask = |choice: u32, pw: &str| -> Result<(String, Result<String, Error>), String> {
+            let ch = crate::revoke::from_shell(Some(alice), APP, powerproto::revoke::NET, bob).map_err(|r| format!("zadost: {r:?}"))?;
+            let text = super::accounts::answer_dialog(&ours, choice, pw)?;
+            let end = time::deadline_after(Duration::from_secs(20));
+            loop {
+                crate::revoke::run_pending(&mut crate::supervisor::SUPERVISOR.lock());
+                if let Ok(m) = ch.read(Some(time::deadline_after(Duration::from_millis(50)))) {
+                    let r = match powerproto::Reply::decode(&m.data) {
+                        Ok(powerproto::Reply::Text(t)) => Ok(t),
+                        Ok(powerproto::Reply::Failed(e)) => Err(e),
+                        _ => Err(Error::Corrupted),
+                    };
+                    return Ok((text, r));
+                }
+                if time::now() > end {
+                    return Err(String::from("vysledek odvolani neprisel"));
+                }
+            }
+        };
+        let (text, r) = ask(1, "")?;
+        check!(text.contains(APP) && text.contains("bob") && text.contains("síť"), format!("text dialogu: {text}"));
+        check!(r == Err(Error::Canceled), format!("zrusene: {r:?}"));
+        check!(alive(&in_bob) && alive(&in_alice), "zruseni nic nezmenilo");
+        let (_, r) = ask(0, super::accounts::PW)?;
+        check!(r.as_ref().is_ok_and(|t| t.contains(APP)), format!("potvrzene: {r:?}"));
+        check!(!alive(&in_bob), "Bobova relace aplikace po odvolani");
+        check!(alive(&in_alice), "Alicina relace aplikace odvolani nezasahlo");
+        drop(ours);
+        Ok(())
+    })();
+    for s in [bob, alice] {
+        if let Some(ch) = crate::session::take_self(s) {
+            let _ = SelfService(ch).logout();
+        }
+    }
+    res
+}

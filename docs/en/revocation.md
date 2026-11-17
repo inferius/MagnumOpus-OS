@@ -332,8 +332,11 @@ in a user session. All callers go through it:
 
 Tests (production path, not `feature = "tests"`): `ucty: tvrde odvolani
 aplikace (app revoke)` (list, protected service, another session, a running
-program ended after the period), `sit: odvolani v jedne relaci
-uzivatele`, `role Gui: odvolani identity zavre okna i potomkum` (suite `gui`),
+program ended after the period), `ucty: tvrde odvolani v cizi relaci
+(ELEVATE APP_REVOKE)` (an administrator revokes an app in Bob's session:
+the dialog shows the app, the user and what is taken away; cancelling
+changes nothing, confirming revokes only in Bob's session), `sit: odvolani
+v jedne relaci uzivatele`, `role Gui: odvolani identity zavre okna i potomkum` (suite `gui`),
 `sdl: role Audio - odvolani zvuku zastavi potomka` and `sdl: zvuk - ...
 odvolani` (microphone), `wine: tvrde odvolani bezici aplikace` (the `wine` suite only
 with the Wine disk, `--wine`; not run yet).

@@ -30,13 +30,14 @@ pub const TESTS: &[(&str, fn(&Startup) -> TestResult)] = &[
     ("udalosti a job relace", session_events),
     ("zvyseni prav dialogem", elevate),
     ("systemove soubory pres ELEVATE", system_files),
+    ("tvrde odvolani v cizi relaci (ELEVATE APP_REVOKE)", super::revoke::other_session),
     ("spatne heslo a zpomaleni", wrong_password),
-    ("uklid: soukromy /tmp uzivatele testu", uklid),
+    ("uklid: soukroma /tmp uzivatelu testu", uklid),
 ];
 
-const PW: &str = "Kocka leze dirou";
+pub(super) const PW: &str = "Kocka leze dirou";
 
-fn login() -> Result<Login, String> {
+pub(super) fn login() -> Result<Login, String> {
     crate::accounts::channel("login").map(Login).map_err(|e| fail("kanal login", e))
 }
 
@@ -257,7 +258,7 @@ fn elevate_reply(me: &SelfService) -> Result<alloc::vec::Vec<u8>, Error> {
 }
 
 /// Test hraje kompozitor: precte frazi a dialog, odpovi volbou a heslem.
-fn answer_dialog(dialog: &libos::Channel, choice: u32, secret: &str) -> Result<alloc::string::String, String> {
+pub(super) fn answer_dialog(dialog: &libos::Channel, choice: u32, secret: &str) -> Result<alloc::string::String, String> {
     use guiproto::control::{DialogKind, DialogReply, DialogRequest};
     let deadline = Some(libos::time::deadline_after(core::time::Duration::from_secs(20)));
     loop {
@@ -420,5 +421,7 @@ fn wrong_password(_: &Startup) -> TestResult {
 /// Posledni test sady: soukromy `/tmp/<uid>` z prihlaseni testu
 /// (`session::create_tmp`); dalsi prihlaseni ho zalozi znovu.
 fn uklid(_: &Startup) -> TestResult {
-    super::restore::remove_paths(&["/tmp/1000"])
+    // Soukroma /tmp uzivatelu, kteri se v sade prihlasili (alice; bob
+    // v testu odvolani v cizi relaci).
+    super::restore::remove_paths(&["/tmp/1000", "/tmp/1001"])
 }

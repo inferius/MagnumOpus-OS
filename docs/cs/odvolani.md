@@ -317,7 +317,7 @@ přes ni:
 
 Testy (produkční cesta, ne `feature = "tests"`): `ucty: tvrde odvolani
 aplikace (app revoke)` (seznam, chráněná služba, cizí relace, běžící
-program ukončený po lhůtě), `sit: odvolani v jedne relaci uzivatele`,
+program ukončený po lhůtě), `ucty: tvrde odvolani v cizi relaci (ELEVATE APP_REVOKE)` (správkyně odvolá aplikaci v Bobově relaci: dialog ukáže aplikaci, uživatele a co se odebírá; zrušení nic nezmění, potvrzení odvolá jen v Bobově relaci), `sit: odvolani v jedne relaci uzivatele`,
 `role Gui: odvolani identity zavre okna i potomkum` (sada `gui`), `sdl: role Audio - odvolani zvuku zastavi potomka` a `sdl: zvuk - ... odvolani` (mikrofon),
 `wine: tvrde odvolani bezici aplikace` (sada `wine` jen s diskem Wine,
 `--wine`; zatím nespuštěno).
