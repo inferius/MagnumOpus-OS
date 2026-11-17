@@ -71,7 +71,7 @@ fn sound<B: Backend>(s: &Settings<B>, v: &mut Vec<Node<Msg>>) {
     let mut ctl: Vec<Node<Msg>> = Vec::new();
     if s.info(MUTED).is_some() {
         let (icon, tip) = if muted { ("volume-off", "Zrušit ztlumení") } else { ("volume", "Ztlumit") };
-        ctl.push(button("").icon(icon).tooltip(tip).on_click(Msg::Set(String::from(MUTED), Value::bool(!muted))).key("ztlumit"));
+        ctl.push(button("").icon(icon).ghost().tooltip(tip).on_click(Msg::Set(String::from(MUTED), Value::bool(!muted))).key("ztlumit"));
     }
     // Posuvnik se pri cekani na odpoved nezakazuje (tah posila zmeny
     // prubezne; sluzba vraci ulozenou hodnotu).

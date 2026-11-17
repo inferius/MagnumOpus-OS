@@ -301,9 +301,10 @@ fn row_sizes<M>(ch: &[Node<M>], avail: u32, t: &Look, grow: bool, gap: u32) -> V
             }
         }
     }
-    // Vyska pri konecne sirce (jen zalamovane stitky na ni zavisi).
+    // Vyska pri konecne sirce (zalamovane stitky a radky volby s popisem
+    // na ni zavisi).
     for (k, c) in ch.iter().enumerate() {
-        if changed[k] && wraps(c) {
+        if changed[k] && (wraps(c) || c.row.as_ref().is_some_and(|r| r.setting)) {
             sizes[k].1 = measure(c, t, sizes[k].0).1;
         }
     }
