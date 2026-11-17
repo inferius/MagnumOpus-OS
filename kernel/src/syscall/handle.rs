@@ -19,6 +19,14 @@ pub fn close(a: Args) -> Result<u64> {
     Ok(0)
 }
 
+/// `HANDLE_INFO(handle) -> (prava << 32) | druh`: jen vlastni handle
+/// volajiciho, zadne id objektu ani pocty odkazu.
+pub fn info(a: Args) -> Result<u64> {
+    let h = arg_handle(a[0])?;
+    let (kind, rights) = current_process().handles().info(h)?;
+    Ok(u64::from(rights.0) << 32 | kind as u64)
+}
+
 /// `HANDLE_DUPLICATE(handle, rights) -> handle`. `rights` = u32::MAX zachova
 /// prava puvodniho handlu, jinak musi byt jejich podmnozinou.
 pub fn duplicate(a: Args) -> Result<u64> {

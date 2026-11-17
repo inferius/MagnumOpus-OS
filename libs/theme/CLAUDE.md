@@ -14,6 +14,6 @@ Motiv vzhledu: tokeny design systému jako data. **Jediný zdroj pravdy je `desi
 
 ## Pasti
 
-- Volba vzhledu `Pref` (`pref.rs`) je uložený formát (`/system/config/vzhled`): nové klíče jen s výchozí hodnotou, neznámý klíč je chyba čtení.
+- Volba vzhledu `Pref` (`pref.rs`) je uložený formát (`/system/config/vzhled`): nové klíče jen s výchozí hodnotou, neznámý klíč je chyba čtení. Řádkový tvar `to_words` (zpráva `appearance` kompozitoru, parametry `APPEARANCE_SYSTEM`) má 4 slova (`schema kontrast omezit_pohyb vetsi_cile`); `from_words` přijme i 3 (starší odesílatel).
 - `tokens.css` a `tokens.js` jsou generované; needituj je ručně.
 - Uživatelské motivy (parse za běhu) mají stejné schéma jako vestavěný; přidání povinného tokenu je lámající změna pro ně.

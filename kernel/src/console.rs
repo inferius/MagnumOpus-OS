@@ -68,6 +68,10 @@ pub fn leave_splash() {
 /// Zapise text na seriovou linku a pripadne i do framebufferu.
 /// Pred `init` se text tise zahodi (zustane jen v bufferu logu).
 pub fn write(text: &str, to_framebuffer: bool) {
+    // Fatalni chybu vypisuje jiny CPU: nemichat do jeho vypisu.
+    if crate::fatal::silenced() {
+        return;
+    }
     if let Some(console) = CONSOLE.lock().as_mut() {
         let _ = console.serial.write_str(text);
         if to_framebuffer && console.claimed.is_none() && let Some(fb) = console.fb.as_mut() {
@@ -113,10 +117,25 @@ pub fn process_finished(pid: u64) -> bool {
     true
 }
 
+/// Jak dlouho panic_print ceka na zamek konzole (radek jineho CPU).
+const PANIC_LOCK_WAIT_NS: u64 = 20_000_000;
+const PANIC_LOCK_TRIES: u32 = 50_000_000;
+
 /// Vystup z panic handleru: nesmi cekat na zamek (panika mohla nastat
 /// uvnitr `_print`), proto pri obsazenem zamku pise primo na seriovou linku.
 pub fn panic_print(args: fmt::Arguments) {
-    match CONSOLE.try_lock() {
+    // Jiny CPU muze byt uprostred radku (dopise ho, novy uz nezacne -
+    // `fatal::silenced`): chvili pockat na zamek, pak teprve obejit.
+    // Pocet pokusu i cas: hodiny pri ranem startu jeste nemusi bezet.
+    let until = arch::now_ns() + PANIC_LOCK_WAIT_NS;
+    let mut guard = CONSOLE.try_lock();
+    let mut tries = 0u32;
+    while guard.is_none() && tries < PANIC_LOCK_TRIES && arch::now_ns() < until {
+        core::hint::spin_loop();
+        tries += 1;
+        guard = CONSOLE.try_lock();
+    }
+    match guard {
         Some(mut guard) if guard.is_some() => {
             let console = guard.as_mut().unwrap();
             let _ = console.serial.write_fmt(args);

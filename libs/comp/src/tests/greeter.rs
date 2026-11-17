@@ -341,7 +341,7 @@ fn zamek_citelny_ve_vsech_rezimech() {
     for (scheme, contrast, name) in [(Scheme::Light, false, "svetly"), (Scheme::Dark, false, "tmavy"), (Scheme::Dark, true, "kontrast")] {
         let mut t = login();
         // Volba vzhledu systemu i uzivatele, bez prechodu (Omezit pohyb).
-        let p = Pref { scheme, contrast, reduce_motion: true };
+        let p = Pref { scheme, contrast, reduce_motion: true, large_targets: false };
         t.c.set_appearance_system(p, t.now);
         t.c.set_appearance_user(1000, p, t.now);
         t.c.set_clock(Some(("14:05".into(), "so 7. 11.".into())));

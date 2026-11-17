@@ -59,6 +59,66 @@ struct MainLink<'a> {
 static POWER: spin::Mutex<Option<Channel>> = spin::Mutex::new(None);
 /// Kanal k instalatoru (`install`), ziskany od initu pri prvnim pouziti.
 static INSTALLER: spin::Mutex<Option<Channel>> = spin::Mutex::new(None);
+/// Kanal sluzby nastaveni (`theme`, ...), ziskany od initu pri prvnim
+/// pouziti (stejna sluzba jako aplikace Nastaveni).
+static SETTINGS: spin::Mutex<Option<Channel>> = spin::Mutex::new(None);
+/// Kanal sluzby nastaveni (od initu pres kanal napajeni); `s` je zamceny
+/// [`SETTINGS`].
+fn settings_channel(s: &mut Option<Channel>) -> Result<&Channel, Error> {
+    if s.is_none() {
+        let guard = POWER.lock();
+        let chan = guard.as_ref().ok_or(Error::NotSupported)?;
+        chan.write(&powerproto::Request::Settings.encode(), Vec::new())?;
+        let mut m = chan.read(Some(time::deadline_after(Duration::from_secs(10))))?;
+        match powerproto::Reply::decode(&m.data)? {
+            powerproto::Reply::Ok => *s = Some(Channel::from_handle(m.handles.pop().ok_or(Error::Corrupted)?)),
+            powerproto::Reply::Failed(e) => return Err(e),
+            _ => return Err(Error::Corrupted),
+        }
+    }
+    s.as_ref().ok_or(Error::NotSupported)
+}
+
+/// Pozadavek na sluzbu nastaveni a jeho odpoved (systemova zmena ceka na
+/// potvrzeni spravce v dialogu, nejdele 2 minuty). Odpovedi chodi v poradi
+/// pozadavku: zamek drzi kanal po celou dobu volani (ulohy shellu na
+/// pozadi se nepredbehnou) a po chybe cteni se kanal zahodi, aby pozdni
+/// odpoved nepatrila dalsimu volani.
+fn settings_call(req: settingsproto::FromClient) -> Result<settingsproto::FromService, Error> {
+    use settingsproto::FromService;
+    let mut s = SETTINGS.lock();
+    let r = (|| -> Result<Result<FromService, settingsproto::Failure>, Error> {
+        let ch = settings_channel(&mut s)?;
+        ch.write(&req.to_bytes()?, Vec::new())?;
+        let end = time::deadline_after(Duration::from_secs(120));
+        loop {
+            let m = ch.read(Some(end))?;
+            match FromService::from_bytes(&m.data)? {
+                // Shell zmeny neodebira; udalost by sem prisla jen omylem.
+                FromService::Changed { .. } => continue,
+                FromService::ErrorMessage { code } => return Ok(Err(settingsproto::Failure::from_code(code))),
+                r => return Ok(Ok(r)),
+            }
+        }
+    })();
+    // Chyba prenosu (ne odpoved sluzby): kanal pryc.
+    let r = r.inspect_err(|_| *s = None)?;
+    r.map_err(Error::from)
+}
+
+fn settings_get(key: &str) -> Result<settingsproto::Value, Error> {
+    match settings_call(settingsproto::FromClient::Get { key: String::from(key) })? {
+        settingsproto::FromService::Value { value } => Ok(value),
+        _ => Err(Error::Corrupted),
+    }
+}
+
+fn settings_set(key: &str, value: settingsproto::Value) -> Result<settingsproto::Value, Error> {
+    match settings_call(settingsproto::FromClient::Set { key: String::from(key), value })? {
+        settingsproto::FromService::Stored { value } => Ok(value),
+        _ => Err(Error::Corrupted),
+    }
+}
 
 /// Relace zvukove sluzby (zprava `SessMsg::Audio` od termd: kanal a listek);
 /// `SysEnv` si ji vezme pri prvnim prikazu `audio`.
@@ -438,25 +498,50 @@ impl Env for SysEnv {
         }
     }
 
-    /// `theme`: volba vzhledu pres init. Systemova zmena ceka na
-    /// potvrzeni spravce v dialogu: init odpovi kanalem, vysledek prijde
-    /// na nej (nejdele 2 minuty).
+    /// `theme`: volba vzhledu pres sluzbu nastaveni (klice `appearance.*`,
+    /// systemova `appearance.system.*` s potvrzenim spravce). Zmena ve
+    /// slovech `schema svetly|tmavy|auto`, `kontrast ano|ne`, `pohyb
+    /// ano|ne`; vraci volbu slovy (`schema kontrast pohyb`).
     fn appearance(&mut self, system: bool, change: &str) -> Result<String, Error> {
-        let guard = POWER.lock();
-        let chan = guard.as_ref().ok_or(Error::NotSupported)?;
-        let req = powerproto::Request::Appearance { system, change: String::from(change) };
-        chan.write(&req.encode(), Vec::new())?;
-        let mut m = chan.read(Some(time::deadline_after(Duration::from_secs(10))))?;
-        if let Ok(powerproto::Reply::Ok) = powerproto::Reply::decode(&m.data) {
-            let h = m.handles.pop().ok_or(Error::Corrupted)?;
-            drop(guard);
-            m = Channel::from_handle(h).read(Some(time::deadline_after(Duration::from_secs(120))))?;
+        use settingsproto::Value;
+        let pre = if system { "appearance.system." } else { "appearance." };
+        let mut w = change.split_whitespace();
+        match (w.next(), w.next()) {
+            (None, _) => {}
+            (Some("schema"), Some(v)) => {
+                let id = match v {
+                    "svetly" => "light",
+                    "tmavy" => "dark",
+                    "auto" => "auto",
+                    _ => return Err(Error::InvalidArgs),
+                };
+                settings_set(&alloc::format!("{pre}scheme"), Value::choice(id))?;
+            }
+            (Some(k @ ("kontrast" | "pohyb" | "cile")), Some(v)) => {
+                let on = match v {
+                    "ano" => true,
+                    "ne" => false,
+                    _ => return Err(Error::InvalidArgs),
+                };
+                let key = match k {
+                    "kontrast" => "contrast",
+                    "pohyb" => "reduce_motion",
+                    _ => "large_targets",
+                };
+                settings_set(&alloc::format!("{pre}{key}"), Value::bool(on))?;
+            }
+            _ => return Err(Error::InvalidArgs),
         }
-        match powerproto::Reply::decode(&m.data)? {
-            powerproto::Reply::Text(t) => Ok(t),
-            powerproto::Reply::Failed(e) => Err(e),
-            _ => Err(Error::Corrupted),
-        }
+        let scheme = match settings_get(&alloc::format!("{pre}scheme"))? {
+            Value::Choice { v } if v == "light" => "svetly",
+            Value::Choice { v } if v == "dark" => "tmavy",
+            _ => "auto",
+        };
+        let yes = |v: Value| if v == Value::bool(true) { "ano" } else { "ne" };
+        let contrast = yes(settings_get(&alloc::format!("{pre}contrast"))?);
+        let motion = yes(settings_get(&alloc::format!("{pre}reduce_motion"))?);
+        let targets = yes(settings_get(&alloc::format!("{pre}large_targets"))?);
+        Ok(alloc::format!("{scheme} {contrast} {motion} {targets}"))
     }
 
     /// `system`: zmena v /system pres init (ukon spravy). Init odpovi

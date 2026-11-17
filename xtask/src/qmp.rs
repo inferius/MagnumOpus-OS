@@ -148,6 +148,8 @@ const STARTS: &[&str] = &[
     media::FSD_PLUG,
     gui::DIALOG,
     gui::SECURE,
+    gui::ORIGIN_ESC,
+    gui::ORIGIN_ENTER,
     gui::TERM_DRAG,
     gui::CLICK,
     gui::SNAPSHOT,
@@ -443,6 +445,13 @@ fn gui_steps(s: &mut Vec<Step>) {
     s.push(Step::WaitFor(gui::SECURE_ENTER));
     s.push(Step::Send(vec![key("ret", true)]));
     s.push(Step::Send(vec![key("ret", false)]));
+    // Dialog puvodu stazeneho souboru (`apps_disk.rs`): Esc, pak Enter.
+    s.push(Step::WaitFor(gui::ORIGIN_ESC));
+    s.push(Step::Send(vec![key("esc", true)]));
+    s.push(Step::Send(vec![key("esc", false)]));
+    s.push(Step::WaitFor(gui::ORIGIN_ENTER));
+    s.push(Step::Send(vec![key("ret", true)]));
+    s.push(Step::Send(vec![key("ret", false)]));
     // Terminal (test `select_copy_paste`): tah mysi vybere radek, pak
     // Ctrl+C a Ctrl+V (mys a klavesnice si nedrzi poradi: klavesy az po
     // druhe znacce, kdy test vidi vyber).
@@ -522,6 +531,9 @@ mod gui {
     pub const DIALOG: &str = "init: test gui: dialog ceka na klavesy z QEMU";
     pub const SECURE: &str = "init: test gui: cekam na zkratku z QEMU";
     pub const SECURE_ENTER: &str = "init: test gui: bezpecna obrazovka ceka na Enter";
+    /// `user/init/src/tests/apps_disk.rs`: dialog puvodu stazeneho souboru.
+    pub const ORIGIN_ESC: &str = "init: test aplikace z disku: dialog puvodu ceka na Esc";
+    pub const ORIGIN_ENTER: &str = "init: test aplikace z disku: dialog puvodu ceka na Enter";
     pub const CLICK: &str = "init: test gui: klik mysi na ";
     /// `user/init/src/tests/gui_term.rs`.
     pub const TERM_DRAG: &str = "init: test gui: terminal tah mysi ";

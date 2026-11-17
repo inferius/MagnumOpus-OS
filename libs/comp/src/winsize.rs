@@ -60,7 +60,8 @@ impl Comp {
 
     /// Rozsireni kontextu okna `gid`: pocitac s mysi a klavesnici (tablet
     /// a TV dodaji sluzby zarizeni, az budou), dlazdice podle stavu okna,
-    /// nejmensi cil z tokenu `size.hit_min_fine`, u okna s vlastnim
+    /// nejmensi cil z tokenu `size.hit_min_fine` (volba Vetsi cile kliknuti
+    /// `size.hit_min_touch`), u okna s vlastnim
     /// titulkem plocha odznaku duvery (souradnice obsahu okna).
     fn context_ext(&self, gid: u32) -> guiproto::context::ContextExt {
         use guiproto::context::{ContextExt, Tile};
@@ -78,7 +79,9 @@ impl Comp {
             },
             _ => Rect::default(),
         };
-        ContextExt { tile, min_hit: self.style.theme.size.hit_min_fine as u16, title_badge, ..Default::default() }
+        let size = &self.style.theme.size;
+        let min_hit = if self.appearance.large_targets { size.hit_min_touch } else { size.hit_min_fine };
+        ContextExt { tile, min_hit: min_hit as u16, title_badge, ..Default::default() }
     }
 
     /// Okno zmenilo stav (maximalizace, cela obrazovka): novy kontext

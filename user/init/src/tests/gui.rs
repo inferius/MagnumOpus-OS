@@ -38,6 +38,8 @@ pub const TESTS: &[Test] = &[
     ("compd: okno terminalu s vlastnim titulkem", terminal_window),
     ("compd: terminal: tah mysi, Ctrl+C a Ctrl+V pres schranku, nabidka doplnovani (QMP)", super::gui_term::select_copy_paste),
     ("compd: spravce uloh a ikona uloh v panelu", task_manager),
+    ("compd: Nastaveni: motiv pres sluzbu nastaveni, ucinek a zmena odjinud", super::gui_settings::settings_app),
+    ("sluzba nastaveni: cekajici systemovy set drzi jen sveho klienta", super::settings_service::blocking_set_holds_only_its_client),
     ("compd: diagnosticky snimek po Print Screen (QMP)", super::gui_snapshot::diag_snapshot),
     ("compd: paleta prikazu z klavesnice: okno a akce aplikace (QMP)", super::gui_palette::palette_keys),
     ("compd: vzhled podle navrhu, snimky obrazovky (QMP)", look_shots),
@@ -49,6 +51,7 @@ pub const TESTS: &[Test] = &[
     ("compd: skladani na GPU (Venus) dava stejne pixely jako CPU", super::gui_gpu::gpu_backend),
     ("role Gui: dite s MO_GUI okno otevre, bez ni ne", super::gui_role::inherit_and_opt_out),
     ("role Gui: odvolani identity zavre okna i potomkum", super::gui_role::revoke_reaches_children),
+    ("aplikace z disku: registr (jen system), launchd, spusteni s oknem", super::apps_disk::registry_and_launch),
     // Posledni: kompozitor sady se ukonci.
     ("compd: pad kompozitoru uprostred prace, okno se vrati", super::gui_recovery::crash_mid_work),
     ("uklid: pracovni soubory sady", uklid),

@@ -75,7 +75,11 @@ fn reply(stack: &mut Stack, o: &Obj, id: u32, mut result: Result<Writer>, new: O
             match Channel::create() {
                 Ok((client, server)) => {
                     handles.push(client.into_handle());
-                    created.push(Obj::new(server, kind));
+                    let mut no = Obj::new(server, kind);
+                    let mut more = Vec::new();
+                    kick(stack, &mut no, &mut more);
+                    created.push(no);
+                    created.extend(more);
                 }
                 Err(e) => {
                     obj::close(stack, kind, Vec::new());
@@ -86,6 +90,16 @@ fn reply(stack: &mut Stack, o: &Obj, id: u32, mut result: Result<Writer>, new: O
     }
     // Klient, ktery mezitim kanal zavrel, se uklidi po paketu "zavreno".
     let _ = o.ch.write(&msg::reply(id, result), handles);
+}
+
+/// Vnitrni dotaz objektu (cislo 0, klient ho nikdy neposle): neblokujici
+/// pripojeni. Spusti ho, kdyz je naplanovane.
+fn kick(stack: &mut Stack, o: &mut Obj, created: &mut Vec<Obj>) {
+    let step = obj::start_connect(stack, &mut o.kind.borrow_mut());
+    if let Some(step) = step {
+        let m = Meta { id: 0, dir: Dir::Free, ticket: None };
+        settle(stack, o, m, step, created);
+    }
 }
 
 /// Cislo, smer a misto v limitu relace jednoho dotazu.
@@ -108,6 +122,17 @@ fn settle(stack: &mut Stack, o: &mut Obj, m: Meta, step: Step, created: &mut Vec
             });
             false
         }
+        // Vnitrni dotaz (neblokujici pripojeni): zadna odpoved, chyba do
+        // `conn_error`; uspech uz objekt prevedl na spojeni (`convert`).
+        Step::Done(r, new) if m.id == 0 => {
+            if let Err(e) = r {
+                o.conn_error = Some(e);
+            }
+            if let Some(k) = new {
+                obj::close(stack, k, Vec::new());
+            }
+            true
+        }
         Step::Done(r, new) => {
             reply(stack, o, m.id, r, new, created);
             true
@@ -121,7 +146,10 @@ fn start(stack: &mut Stack, o: &mut Obj, h: Header, data: &[u8], m: Meta, create
         Ok((_, mut r)) => obj::request(stack, &mut o.kind.borrow_mut(), h.op, h.deadline, &mut r),
         Err(e) => Step::err(e),
     };
-    settle(stack, o, m, step, created)
+    let done = settle(stack, o, m, step, created);
+    // `CONNECT_START` na existujicim socketu: pripojeni na pozadi.
+    kick(stack, o, created);
+    done
 }
 
 /// Spusti dalsi dotazy ve fronte smeru `dir`, dokud nektery nezustane
@@ -238,6 +266,17 @@ pub fn on_message(stack: &mut Stack, o: &mut Obj, data: Vec<u8>, created: &mut V
     }
     if h.op == op::DUP {
         dup(o, h.id, created);
+        return;
+    }
+    // Vyhrazena operace `VERSION` (framing v1, vygenerovany `netproto::idl`).
+    if h.op == netproto::idl::op::VERSION {
+        let _ = o.ch.write(&netproto::idl::VersionReply::CURRENT.encode(h.id), Vec::new());
+        return;
+    }
+    if h.op == op::SOCK_ERROR {
+        let mut w = Writer::new();
+        w.u32(o.conn_error.take().map_or(0, |e| e.code()) as u32);
+        let _ = o.ch.write(&msg::reply(h.id, Ok(w)), Vec::new());
         return;
     }
     if h.op == op::KIND {

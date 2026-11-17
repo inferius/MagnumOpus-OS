@@ -184,3 +184,32 @@ fn cascade_keeps_wide_window_on_screen() {
     let r = t.rect_of(b);
     assert!(r.x >= border && r.x + r.w as i32 + border <= W as i32, "okno {r:?} po WINDOW_SIZE mimo obrazovku {W}");
 }
+
+/// Volba Vetsi cile kliknuti (Pristupnost): okna dostanou novy kontext
+/// s nejmensim cilem `size.hit_min_touch`; vypnuti vrati `hit_min_fine`.
+/// Platna je volba uzivatele relace na obrazovce.
+#[test]
+fn large_targets_change_min_hit_in_context() {
+    let mut t = T::new();
+    let a = t.client("a");
+    t.out();
+    t.window(a, Mode::Standard, RED);
+    t.out();
+    let min_hit = |out: &[Out]| {
+        client_msgs(out, a).into_iter().rev().find_map(|m| match m {
+            ServerMsg::WindowContext { ext, .. } => Some(ext.min_hit as u32),
+            _ => None,
+        })
+    };
+    let size = t.c.style.theme.size.clone();
+    t.c.session_opened(1, 1000, "alice", t.now);
+    t.out();
+    let on = theme::Pref { large_targets: true, ..theme::Pref::default() };
+    t.c.set_appearance_user(1000, on, t.now);
+    assert_eq!(min_hit(&t.out()), Some(size.hit_min_touch));
+    // Jina volba bez zmeny cilu: zadny novy kontext.
+    t.c.set_appearance_user(1000, theme::Pref { contrast: true, ..on }, t.now);
+    assert_eq!(min_hit(&t.out()), None);
+    t.c.set_appearance_user(1000, theme::Pref::default(), t.now);
+    assert_eq!(min_hit(&t.out()), Some(size.hit_min_fine));
+}

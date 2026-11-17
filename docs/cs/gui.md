@@ -1270,7 +1270,7 @@ Init mluví s `compd` po bootstrap kanálu textovými příkazy (jako s
 | `dialog` | - | `ok` + kanál systémových dialogů |
 | `actions <volající> [automat]` | - | `ok` + kanál volání akcí; `automat` = kanál agenta, každé volání se potvrzuje dialogem (příznak ve zprávě volající neobejde) |
 | `inspect` | - | `ok` + kanál inspekce |
-| `status` | - | `ok clients=1 windows=2 frames=.. presented=.. dialogs=0 secure=0` |
+| `status` | - | `ok clients=1 windows=2 frames=.. presented=.. dialogs=0 secure=0 splash=0 fade_mid=..` (`fade_mid` = snímky s mezibarvou přechodu režimu) |
 | `tasks <běží> <agent>` | - | `ok` (ikona úloh v panelu) |
 | `theme light\|dark\|contrast` | - | `ok` (režim barev z tokenů, hned) |
 | `appearance system <volba>`, `appearance user <uid> <volba>` | - | `ok`; volba `schema kontrast omezit_pohyb`, např. `auto ne ne` (plynulý přechod, podle denní doby) |

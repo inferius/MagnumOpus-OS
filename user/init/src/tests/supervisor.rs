@@ -17,6 +17,7 @@ use crate::{check, check_eq};
 
 pub const TESTS: &[Test] = &[
     ("pad sluzby casu: restart a odpoved", restart_time),
+    ("pasmo ze system.toml: lista, TZ a restart sluzby casu", zone_from_config),
     ("opakovane pady: supervisor to vzda", give_up),
     ("restart bez potvrzeni: supervisor sluzbu ukonci", silent_restart),
 ];
@@ -65,6 +66,61 @@ fn time_answers() -> TestResult {
         .map_err(|e| fail("odpoved nove sluzby", e))?;
     check!(reply.data.starts_with(b"ok"), "nova sluzba casu neodpovida ok");
     Ok(())
+}
+
+/// Stav sluzby casu (`status`): hledane `pasmo=<jmeno>`.
+fn time_zone_reply() -> Result<String, String> {
+    let g = crate::system::TIME.lock();
+    let t = g.as_ref().ok_or("sluzba casu nebezi")?;
+    t.channel.write(b"status", Vec::new()).map_err(|e| fail("status", e))?;
+    let m = t.channel.read(Some(time::deadline_after(Duration::from_secs(5)))).map_err(|e| fail("odpoved status", e))?;
+    Ok(String::from_utf8_lossy(&m.data).into_owned())
+}
+
+/// Pasmo z instalace (`/system/config/system.toml`) jine nez vychozi:
+/// sluzba casu, hodiny v liste a `TZ` aplikaci ho maji vsechny, i po
+/// restartu sluzby casu (drive ji init poslal pevne vychozi pasmo).
+fn zone_from_config(s: &Startup) -> TestResult {
+    use installplan::config;
+    const ZONE: &str = "America/New_York";
+    let d = super::devices().ok_or("zarizeni")?;
+    let fs = d.fs.as_ref().ok_or("sluzba fsd nebezi")?;
+    let old = fs.stat(config::PATH).ok().and_then(|st| fs.read(config::PATH, 0, st.size as usize).ok());
+    let before = crate::system::time_settings();
+    let r = (|| -> TestResult {
+        let _ = fs.create("/system/config", fsproto::kind::DIR);
+        let cfg = config::Settings { zone: String::from(ZONE), ..Default::default() };
+        let _ = fs.remove(config::PATH);
+        fs.create(config::PATH, fsproto::kind::FILE).map_err(|e| fail("system.toml", e))?;
+        fs.write(config::PATH, 0, cfg.to_toml().as_bytes()).map_err(|e| fail("zapis system.toml", e))?;
+        crate::install::apply_settings(d);
+        // Hodiny v liste (`DISPLAY <pasmo>`) a `TZ` aplikaci berou `zone_name`.
+        check_eq!(crate::system::zone_name(), ZONE, "pasmo pro listu a TZ");
+        let st = time_zone_reply()?;
+        if !st.contains(&alloc::format!("pasmo={ZONE}")) {
+            return Err(alloc::format!("sluzba casu ma pasmo z konfigurace: odpoved {st:?}"));
+        }
+        // Restart sluzby casu: dostane pasmo z konfigurace, ne vychozi.
+        kill_time()?;
+        step_until(s, |h| *h == Happened::Restarted("timed"))?;
+        let st = time_zone_reply()?;
+        if !st.contains(&alloc::format!("pasmo={ZONE}")) {
+            return Err(alloc::format!("po restartu sluzby casu pasmo z konfigurace: odpoved {st:?}"));
+        }
+        Ok(())
+    })();
+    // Zpet: soubor, pamet initu i sluzba casu (stav po sade beze zmeny).
+    let _ = fs.remove(config::PATH);
+    if let Some(data) = old {
+        let _ = fs.create(config::PATH, fsproto::kind::FILE);
+        let _ = fs.write(config::PATH, 0, &data);
+    }
+    crate::system::set_time_settings(before.clone());
+    if let Some(t) = crate::system::TIME.lock().as_ref() {
+        let _ = t.channel.write(alloc::format!("settings {before}").as_bytes(), Vec::new());
+        let _ = t.channel.read(Some(time::deadline_after(Duration::from_secs(5))));
+    }
+    r
 }
 
 fn restart_time(s: &Startup) -> TestResult {

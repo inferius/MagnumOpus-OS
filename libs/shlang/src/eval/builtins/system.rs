@@ -36,7 +36,7 @@ fn on_off(v: &str) -> Option<&'static str> {
     }
 }
 
-const THEME_USAGE: &str = "theme: light, dark, auto, nebo contrast|reduce-motion on|off";
+const THEME_USAGE: &str = "theme: light, dark, auto, nebo contrast|reduce-motion|large-targets on|off";
 
 fn theme(host: &mut dyn Host, a: &Args) -> R<Value> {
     let change = match (word(a, 0, "theme")?.as_deref(), word(a, 1, "theme")?.as_deref()) {
@@ -44,9 +44,14 @@ fn theme(host: &mut dyn Host, a: &Args) -> R<Value> {
         (Some("light"), None) => String::from("schema svetly"),
         (Some("dark"), None) => String::from("schema tmavy"),
         (Some("auto"), None) => String::from("schema auto"),
-        (Some(k @ ("contrast" | "reduce-motion")), Some(v)) => {
+        (Some(k @ ("contrast" | "reduce-motion" | "large-targets")), Some(v)) => {
             let v = on_off(v).ok_or_else(|| a.err(code::ARGS, alloc::format!("theme {k}: on nebo off")))?;
-            alloc::format!("{} {v}", if k == "contrast" { "kontrast" } else { "pohyb" })
+            let key = match k {
+                "contrast" => "kontrast",
+                "reduce-motion" => "pohyb",
+                _ => "cile",
+            };
+            alloc::format!("{key} {v}")
         }
         _ => return Err(a.err(code::ARGS, THEME_USAGE)),
     };
@@ -66,7 +71,8 @@ fn theme(host: &mut dyn Host, a: &Args) -> R<Value> {
             };
             let contrast = flag(it.next());
             let motion = flag(it.next());
-            Ok(Value::record(&[("scheme", scheme), ("contrast", contrast), ("reduce_motion", motion)]))
+            let targets = flag(it.next());
+            Ok(Value::record(&[("scheme", scheme), ("contrast", contrast), ("reduce_motion", motion), ("large_targets", targets)]))
         }
         Err(abi::Error::InvalidArgs) => Err(a.err(code::ARGS, THEME_USAGE)),
         Err(e) => Err(Flow::Err(ShError::sys(e, "změna vzhledu se nepovedla").at(a.span))),

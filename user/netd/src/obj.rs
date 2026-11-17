@@ -47,6 +47,9 @@ pub struct Obj {
     pub read_armed: bool,
     /// Je na portu registrace "klient kanal zavrel"?
     pub close_armed: bool,
+    /// Chyba neblokujiciho pripojeni (`SOCK_ERROR` ji vrati a vynuluje;
+    /// `READINESS` ERROR).
+    pub conn_error: Option<Error>,
     /// Relace uzivatele, ze ktere objekt vznikl (`Restriction::scope`,
     /// 0 = bez relace): odvolani aplikace v jedne relaci.
     pub scope: u64,
@@ -68,6 +71,7 @@ impl Obj {
             ready: None,
             read_armed: false,
             close_armed: false,
+            conn_error: None,
             scope: 0,
         }
     }
@@ -391,6 +395,16 @@ pub fn request(stack: &mut Stack, kind: &mut Kind, code: u32, until: u64, r: &mu
         Err(e) => Step::err(e),
     };
     convert(kind, step)
+}
+
+/// Naplanovane neblokujici pripojeni navazaneho socketu
+/// (`TCP_CONNECT_START`, `CONNECT_START`): prvni krok vnitrniho dotazu
+/// (`ops` ho vede s cislem 0, ktere klient nikdy neposle).
+pub fn start_connect(stack: &mut Stack, kind: &mut Kind) -> Option<Step> {
+    let Kind::Bound(b) = kind else { return None };
+    let req = b.start.take()?;
+    let step = crate::bound::connect_now(stack, b, req).unwrap_or_else(Step::err);
+    Some(convert(kind, step))
 }
 
 /// Navazany socket po `LISTEN`/`CONNECT`: novy stav na miste (vidi ho

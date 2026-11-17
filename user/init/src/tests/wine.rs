@@ -35,6 +35,7 @@ pub const TESTS: &[Test] = &[
     ("wine: ton pres WAV, mmdevapi -> audiod (W4)", super::wine_w4::tone_via_audiod),
     ("wine: PuTTY - dialog konfigurace (W4)", super::wine_w4::putty_config),
     // W4b (wine_net.rs).
+    ("wine: otevreni .exe - Wine z registru aplikaci, asociace [[run]] (bod 3)", super::wine_open::open_exe),
     ("wine: Winsock TCP pres loopback (W4b)", super::wine_net::winsock_loopback),
     ("wine: Winsock TCP k echo serveru hostitele (W4b)", super::wine_net::winsock_host),
     ("wine: Winsock naslouchani - loopback ano, sit EACCES (W4b)", super::wine_net::winsock_listen),
@@ -45,6 +46,7 @@ pub const TESTS: &[Test] = &[
     ("wine: tvrde odvolani bezici aplikace (okna, sit, zvuk)", super::wine_gui::revoke),
     // Posledni: zabije kompozitor testu (dalsi testy by bezely nad novou instanci).
     ("wine: okna Wine po padu kompozitoru (W4)", super::wine_w4::recover_after_compd_crash),
+    ("uklid: server Wine, kompozitor sady, pracovni soubory", uklid),
 ];
 
 /// Testovaci programy Windows na disku (`xtask/src/datadisk.rs`).
@@ -238,6 +240,16 @@ fn wine_sections(s: &Startup) -> TestResult {
         format!("kod {} (42 = ok, 100 + bity viz user/wintest); stdout: {}; stderr: {}", run.code, run.stdout.trim(), run.stderr.trim())
     );
     Ok(())
+}
+
+/// Konec sady (stav po sade, `state.rs`): procesy Wine a server prefixu,
+/// kompozitor sady a soubory, ktere programy Windows ulozily do `/`
+/// (pracovni adresar), a adresar serveru v `/tmp`.
+fn uklid(s: &Startup) -> TestResult {
+    let ended = end_server(s);
+    super::wine_gui::stop();
+    super::restore::remove_paths(&["/t.txt", "/u.txt", "/ton.wav", "/tmp/.wine-0"])?;
+    ended.map(|_| ())
 }
 
 /// Ukonci server prefixu: `wineboot -k` ukonci procesy prefixu (server je

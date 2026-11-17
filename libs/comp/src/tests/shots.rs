@@ -148,7 +148,7 @@ fn shot_launcher_sections_and_empty() {
     for (scheme, mname) in [(theme::Scheme::Light, "svetly"), (theme::Scheme::Dark, "tmavy")] {
         let mut t = T::new();
         // Volba vzhledu systemu i uzivatele bez prechodu (relace ji meni).
-        let p = theme::Pref { scheme, contrast: false, reduce_motion: true };
+        let p = theme::Pref { scheme, contrast: false, reduce_motion: true, ..Default::default() };
         t.c.set_appearance_system(p, t.now);
         t.c.set_appearance_user(1000, p, t.now);
         t.c.set_launchable(alloc::vec![

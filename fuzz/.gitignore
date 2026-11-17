@@ -1,0 +1,6 @@
+# Vystupy cargo-fuzz (korpus, nalezy, zamek): nesledovat.
+*/corpus/
+*/artifacts/
+*/coverage/
+*/target/
+*/Cargo.lock

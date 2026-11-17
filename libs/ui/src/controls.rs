@@ -85,6 +85,7 @@ impl<M: Clone> Ui<M> {
         let (sx, sy) = self.to_space(i, x, y);
         match self.elems[i].kind {
             ElemKind::Tabs { .. } => self.part_rects(i).iter().position(|p| p.contains(sx, sy)).map(|k| k as u32),
+            ElemKind::Cards { .. } => self.card_rects(i).iter().position(|p| p.contains(sx, sy)).map(|k| k as u32),
             ElemKind::Table(_) => self.table_part(i, sx, sy),
             _ => None,
         }
@@ -148,6 +149,9 @@ impl<M: Clone> Ui<M> {
 
     fn pick(&self, i: usize, k: usize, r: &mut Response<M>) {
         match &self.elems[i].kind {
+            ElemKind::Cards { selected, on_select: Some(f), cards } if k < cards.len() && k != *selected => {
+                r.msgs.push(f(k));
+            }
             ElemKind::Segmented { selected, on_select: Some(f), options } | ElemKind::Tabs { selected, on_select: Some(f), labels: options, .. }
                 if k < options.len() && k != *selected =>
             {
@@ -179,6 +183,11 @@ impl<M: Clone> Ui<M> {
             ElemKind::Radio { checked, on_click, .. } => {
                 if !*checked && let Some(m) = on_click {
                     r.msgs.push(m.clone());
+                }
+            }
+            ElemKind::Cards { .. } => {
+                if let Some(k) = self.card_rects(i).iter().position(|p| p.contains(px, py)) {
+                    self.pick(i, k, r);
                 }
             }
             ElemKind::Segmented { .. } | ElemKind::Tabs { .. } => {
@@ -213,6 +222,21 @@ impl<M: Clone> Ui<M> {
                     _ => return false,
                 };
                 self.slider_emit(i, n.clamp(lo, hi), r);
+                true
+            }
+            ElemKind::Cards { selected, cards, .. } => {
+                let (s, n) = (*selected, cards.len());
+                if n == 0 {
+                    return false;
+                }
+                let k = match code {
+                    KEY_LEFT | KEY_UP => s.saturating_sub(1),
+                    KEY_RIGHT | KEY_DOWN => (s + 1).min(n - 1),
+                    KEY_HOME => 0,
+                    KEY_END => n - 1,
+                    _ => return false,
+                };
+                self.pick(i, k, r);
                 true
             }
             ElemKind::Segmented { selected, options, .. } | ElemKind::Tabs { selected, labels: options, .. } => {
@@ -573,6 +597,7 @@ impl<M: Clone> Ui<M> {
             ElemKind::Radio { text, checked, .. } => (Role::Radio, text.clone(), String::new(), if *checked { a11y::state::CHECKED } else { 0 }, ACTIVATE | FOCUS),
             ElemKind::Slider { value, min, max, .. } => (Role::Slider, String::new(), alloc::format!("{value} ({min}-{max})"), 0, SET_VALUE | FOCUS),
             ElemKind::Segmented { options, selected, .. } => (Role::Segmented, String::new(), options.get(*selected).cloned().unwrap_or_default(), 0, FOCUS),
+            ElemKind::Cards { cards, selected, .. } => (Role::Segmented, String::new(), cards.get(*selected).map(|c| c.title.clone()).unwrap_or_default(), 0, FOCUS),
             ElemKind::Tabs { labels, selected, .. } => (Role::TabList, String::new(), labels.get(*selected).cloned().unwrap_or_default(), 0, FOCUS),
             ElemKind::Busy => (Role::Progress, String::new(), String::from("probíhá"), a11y::state::BUSY, 0),
             ElemKind::Segments { .. } => (Role::List, String::new(), String::new(), 0, 0),
@@ -599,13 +624,14 @@ impl<M: Clone> Ui<M> {
             }
             return;
         }
-        let (names, selected, role) = match &self.elems[i].kind {
-            ElemKind::Segmented { options, selected, .. } => (options, *selected, Role::Radio),
-            ElemKind::Tabs { labels, selected, .. } => (labels, *selected, Role::Tab),
+        let (names, selected, role, rects): (Vec<String>, usize, Role, Vec<Rect>) = match &self.elems[i].kind {
+            ElemKind::Segmented { options, selected, .. } => (options.clone(), *selected, Role::Radio, self.part_rects(i)),
+            ElemKind::Cards { cards, selected, .. } => (cards.iter().map(|c| c.title.clone()).collect(), *selected, Role::Radio, self.card_rects(i)),
+            ElemKind::Tabs { labels, selected, .. } => (labels.clone(), *selected, Role::Tab, self.part_rects(i)),
             _ => return,
         };
         let sel = if role == Role::Tab { a11y::state::SELECTED } else { a11y::state::CHECKED };
-        for (k, (n, b)) in names.iter().zip(self.part_rects(i)).enumerate() {
+        for (k, (n, b)) in names.iter().zip(rects).enumerate() {
             out.push(A11yNode {
                 id: virt_id(id, 3, k as u64),
                 parent: id,
@@ -626,6 +652,7 @@ impl<M: Clone> Ui<M> {
         for i in 0..self.elems.len() {
             let n = match &self.elems[i].kind {
                 ElemKind::Segmented { options, .. } => options.len(),
+                ElemKind::Cards { cards, .. } => cards.len(),
                 ElemKind::Tabs { labels, .. } => labels.len(),
                 _ => continue,
             };

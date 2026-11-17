@@ -201,22 +201,78 @@ v xtask). Init dál řídí pořadí sad (`SUITES`: `Where::Init` nebo
 v systestu předá testovacím kanálem (`libs/testctl`); systest vypisuje
 řádky `[ok]` / `[SELHAL]` sám ve stejném tvaru **[ověřeno v QEMU]**
 (x86_64 i aarch64: `zaklad`, `pamet`, `ipc`, `ploty`, `joby`,
-`souborovy system`, `historie FS`, `data FS`, `vykon FS`). Pomůcky
-„obnov po sobě“ (`Restore`, `Reap`) sdílí init i systest v `libs/testkit`.
+`souborovy system`, `historie FS`, `data FS`, `vykon FS`, `procesy`, `std`, `std sit`, `std procesy`, `std porty`, `cstd`, `cstd porty`, `cstd dyn`, `cpp`). Pomůcky
+„obnov po sobě“ (`Restore`, `Reap`), spouštění programů se std
+(`stdapp`) a pomocné servery sítě (`nettest`) sdílí init i systest
+v `libs/testkit`.
 
 - **Capability systestu** (předané výslovně, nic „pro jistotu“):
-  bootstrap kanál = `testctl`, initfs (programy testů) a řídicí relace FS
+  bootstrap kanál = `testctl`, initfs (programy testů), řídicí relace FS
   (štítek `testctl::tag::FS`: sady FS testují oprávnění `/`, datasety,
-  scrub a historii celého svazku). Bez root resource, sítě a kanálů
-  služeb; další přibudou s konkrétní sadou a budou tady.
+  scrub a historii celého svazku), relace sítě jen s právy klienta
+  a cílem hostitel slirp (`testctl::tag::NET`: sady std/cstd/cpp mluví
+  s pomocnými servery) a relace libd jako každý spouštěč. Bez root
+  resource, kořene sítě a kanálů služeb; další přibudou s konkrétní sadou
+  a budou tady.
 - **Operace `testctl`**: `run <sada>` → `done <prošlo> <selhalo>` nebo
-  `unknown <sada>`, `quit`. Je to řízení běhu, ne služba systému. Háčky do
-  stavu initu (supervisor, registry) zatím žádné; každý další dostane
-  v `libs/testctl` důvod, proč nejde veřejným protokolem.
+  `unknown <sada>`, `quit` (řízení běhu, ne služba systému). Háčky do
+  stavu initu během sady (důvod u každého v `libs/testctl`):
+  `generation <služba>`, `kill <služba>` (jen `KILLABLE`: `libd`),
+  `hold`/`release` (zastavení řízení supervisoru pro test pořadí `ADOPT`),
+  `launch` (nový klientský kanál launchd s handlem v odpovědi; každý
+  program testu dostane vlastní).
+- **Supervisor během sady:** běží jen v initu, takže ho init krokuje,
+  zatímco čeká na odpověď systestu (lístky `NARROW`/`RECONNECT` dětí
+  systestu, restart služeb), dokud systest nechce `hold`.
 - **Pád nebo zaseknutí:** sada má v systestu limit 20 min. Pád nebo
   překročení = `[SELHAL] <sada>: systest spadl / se zasekl`, init systest
   ukončí a pro další sadu spustí nový; běh pokračuje a skončí nenulovým
   kódem.
+
+#### Protokol testctl
+
+Popis v `libs/testctl/testctl.idl` ([IDL](idl.md)); tabulka níž je
+vygenerovaná.
+
+<!-- idl:testctl -->
+
+*Vygenerováno z `libs/testctl/testctl.idl` (`cargo xtask idl`); neupravovat ručně.*
+
+Testovací kanál mezi initem a procesem systest (jen testovací sestavení). Init řídí pořadí sad, systest je spouští; během sady systest volá háčky do stavu initu.
+
+Verze 1 (nejstarší přijatá 1), rámování `legacy tagged`, neznámá operace: odpověď `NOT_SUPPORTED`.
+
+| Zpráva | Číslo | Posílá | Pole | Popis |
+|---|---|---|---|---|
+| `run` | 1 | init | `suite: str(max 64)` | Spusť všechny testy sady (jméno ze SUITES initu); systest vypisuje řádky [ok] a [SELHAL] sám. |
+| `quit` | 2 | init | - | Konec běhu (systest skončí s kódem 0). |
+| `generation_ok` | 110 | init | `state: opt<ServiceState>` | Odpověď na `generation`. |
+| `kill_ok` | 111 | init | `generation: u64` | Odpověď na `kill`. |
+| `hold_ok` | 112 | init | - | Odpověď na `hold`. |
+| `release_ok` | 113 | init | - | Odpověď na `release`. |
+| `launch_ok` | 114 | init | `client: handle<channel, read\|write\|transfer>` | Odpověď na `launch`. |
+| `error_message` | 199 | init | `code: i32` | Chybová odpověď (kód `abi::Error` nebo vlastní chyby protokolu). |
+| `generation` | 10 | systest | `service: str(max 32)` | Generace služby v registru supervisoru (testy obnovy). Veřejný protokol ji nemá: klienti ji nepotřebují, lístek ji zakryje. |
+| `kill` | 11 | systest | `service: str(max 32)` | Záměrný pád služby (jen KILLABLE v initu); vrátí generaci před pádem. Veřejný protokol zabíjení služeb nemá a mít nebude. |
+| `hold` | 12 | systest | - | Init přestane řídit supervisor (test pořadí: pád libd před zpracováním ADOPT). |
+| `release` | 13 | systest | - | Init znovu řídí supervisor. |
+| `launch` | 14 | systest | - | Nový klientský kanál launchd (každý program testu vlastní; klientský kanál launchd další neumí vytvořit). |
+| `done` | 101 | systest | `passed: u32`, `failed: u32` | Odpověď na `run`. |
+| `error_message` | 199 | systest | `code: i32` | Chybová odpověď (kód `abi::Error` nebo vlastní chyby protokolu). |
+
+**`RunError`** (výčet, `i32`, strict) Chyby sady (vlastní chyby protokolu, -1000..-1999).
+
+| Hodnota | Jméno | Pole | Popis |
+|---|---|---|---|
+| -1000 | `unknown_suite` | - | Systest sadu nemá. |
+
+**`ServiceState`** (struktura, strict) Stav služby v registru supervisoru.
+
+| Pole | Typ | Popis |
+|---|---|---|
+| `generation` | `u64` | Generace (roste s každým restartem). |
+| `running` | `bool` | Služba běží (ne jen startuje). |
+<!-- /idl:testctl -->
 
 Testy sady `supervisor`:
 

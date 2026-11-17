@@ -579,6 +579,23 @@ fn aktualizace_systemu_parametry() {
 }
 
 #[test]
+fn system_setting_params_roundtrip_and_limits() {
+    use crate::elevate::{SETTING_TEXT_MAX, SystemSetting};
+    let s = SystemSetting { key: "keyboard.layout".into(), value: "cz".into(), text: "Rozložení klávesnice: Česká (QWERTZ)".into() };
+    assert_eq!(SystemSetting::decode(&s.encode()), Ok(s.clone()));
+    // Dialog ukaze jeden radek: ridici znaky a prazdny klic ne.
+    let nl = SystemSetting { text: "a\nPotvrzuje: nekdo jiny".into(), ..s.clone() };
+    assert_eq!(SystemSetting::decode(&nl.encode()), Err(Error::InvalidArgs));
+    let empty = SystemSetting { key: String::new(), ..s.clone() };
+    assert_eq!(SystemSetting::decode(&empty.encode()), Err(Error::InvalidArgs));
+    let long = SystemSetting { text: "x".repeat(SETTING_TEXT_MAX + 1), ..s.clone() };
+    assert_eq!(SystemSetting::decode(&long.encode()), Err(Error::InvalidArgs));
+    let mut extra = s.encode();
+    extra.push(0);
+    assert_eq!(SystemSetting::decode(&extra), Err(Error::InvalidArgs));
+}
+
+#[test]
 fn app_revoke_params() {
     use crate::elevate::AppRevoke;
     let a = AppRevoke { app: "org.example.player".into(), app_name: "Přehrávač".into(), session: 7, owner: "bob".into(), what: 7 };

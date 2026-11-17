@@ -122,6 +122,8 @@ for `libs/ui`: sizes, key behaviour and implementation status (**yes**,
 | Select | yes | like a field; list `radius.card`, at most 8 items | Enter / Space / Alt+&darr; / F4, arrows, letters, Esc, Tab picks the active item |
 | Tabs | yes | `--k-h`, max width 180, selected = 3 px `accent` underline | &larr; &rarr; Home End with automatic activation, Ctrl+PgUp / PgDn |
 | Segmented control | yes | track `surface_3`, selected segment `surface` + `accent_ink` | &larr; &rarr; Home End |
+| Choice cards (`choice_cards`, nastaveni.html `.themes`, `.prof`) | yes | equal-width cards, 2 px `border`, selected `accent` + `accent_soft`, a two-colour preview (2 &times; `hit_min`, `radius.badge`) or an icon tile (`bar_icon`), `body_strong` title, `small` description; accessibility as segments (radio) | arrows, Home End |
+| Setting row (`.setting_row`, `setting_row`, nastaveni.html `.opt`) | yes | a `control_h` `surface_3` tile with an `accent_ink` icon, `body_strong` name, `caption` `ink_muted` description, a switch or another control on the right, a `border` line on top, vertical `s4`; switch: the whole row is the target | Space (switch) |
 | Menu, context menu | yes | `radius.card`, item `--k-item`, shortcut on the right, separator, group heading, submenu, danger item last | &uarr; &darr; wrapping, &rarr; / &larr; submenu, letters, Esc, Tab closes |
 | Tooltip | yes | `ink` on `surface`, max 280, `radius.xs` | shown on focus, Esc hides |
 | Popover | no | `radius.card`, 12 px arrow, width 300, non-modal | focus moves in, Esc returns to the trigger |

@@ -37,7 +37,8 @@ impl Host for LookHost {
         self.calls.push((system, change.into()));
         match change {
             "schema tmavy" => Ok("tmavy ne ne".into()),
-            "kontrast ano" => Ok("auto ano ne".into()),
+            "kontrast ano" => Ok("auto ano ne ne".into()),
+            "cile ano" => Ok("auto ne ne ano".into()),
             _ => Ok("auto ne ne".into()),
         }
     }
@@ -79,6 +80,9 @@ fn theme_prepne_a_vypise_stav() {
     assert_eq!(h.calls, vec![(false, String::from("pohyb ne"))]);
     let (h, _) = run("theme light");
     assert_eq!(h.calls, vec![(false, String::from("schema svetly"))]);
+    let (h, _) = run("theme large-targets on");
+    assert_eq!(h.calls, vec![(false, String::from("cile ano"))]);
+    assert_eq!(h.emitted.last().and_then(|v| v.field("large_targets")), Some(Value::Bool(true)));
 }
 
 #[test]

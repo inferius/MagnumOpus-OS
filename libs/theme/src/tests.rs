@@ -94,7 +94,7 @@ fn pref_text_roundtrip_and_resolve() {
     assert_eq!(p.scheme, Scheme::Auto);
     assert_eq!(p.resolve(true), Mode::Light);
     assert_eq!(p.resolve(false), Mode::Dark);
-    let q = Pref { scheme: Scheme::Dark, contrast: true, reduce_motion: true };
+    let q = Pref { scheme: Scheme::Dark, contrast: true, reduce_motion: true, large_targets: true };
     assert_eq!(q.resolve(true), Mode::Contrast);
     assert_eq!(Pref::parse(&q.to_text()), Ok(q));
     assert_eq!(Pref::from_words(&q.to_words()), Some(q));
@@ -108,7 +108,15 @@ fn pref_text_roundtrip_and_resolve() {
     p.apply("schema tmavy").unwrap();
     p.apply("kontrast ano").unwrap();
     p.apply("pohyb ano").unwrap();
-    assert_eq!(p, Pref { scheme: Scheme::Dark, contrast: true, reduce_motion: true });
+    p.apply("cile ano").unwrap();
+    assert_eq!(p, Pref { scheme: Scheme::Dark, contrast: true, reduce_motion: true, large_targets: true });
+    // Starsi tvar bez vetsich cilu (3 slova) i soubor bez klice: `ne`.
+    assert_eq!(Pref::from_words("tmavy ano ano"), Some(Pref { large_targets: false, ..p }));
+    assert_eq!(Pref::parse("schema = tmavy
+kontrast = ano
+omezit_pohyb = ano
+"), Ok(Pref { large_targets: false, ..p }));
+    assert_eq!(Pref::from_words("tmavy ano ano ano x"), None);
     assert!(p.apply("schema").is_err());
     assert!(p.apply("barva modra").is_err());
 }

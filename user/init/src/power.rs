@@ -145,16 +145,16 @@ pub fn request_from_shell(data: &[u8], chan: Channel, session: Option<u64>) -> O
             };
             return Some(chan);
         }
-        // Volba vzhledu (`vzhled`): systemova zmena = odpoved s kanalem,
-        // na ktery prijde vysledek po potvrzeni v dialogu.
-        Ok(Request::Appearance { system, change }) => match crate::appearance::from_shell(session, system, &change) {
-            Ok(Some(ch)) => {
-                let _ = chan.write(&Reply::Ok.encode(), alloc::vec![ch.into_handle()]);
-                return Some(chan);
-            }
-            Ok(None) => Reply::Ok,
-            Err(r) => r,
-        },
+        // Kanal sluzby nastaveni pro relaci shellu (`theme` a dalsi
+        // nastaveni jdou stejnou cestou jako z aplikace Nastaveni).
+        Ok(Request::Settings) => {
+            let r = session.ok_or(libos::Error::AccessDenied).and_then(crate::settings::connect);
+            let _ = match r {
+                Ok(ch) => chan.write(&Reply::Ok.encode(), alloc::vec![ch.into_handle()]),
+                Err(e) => chan.write(&Reply::Failed(e).encode(), Vec::new()),
+            };
+            return Some(chan);
+        }
         // Zmena v /system (`system`): ukon spravy, vysledek po potvrzeni
         // prijde na kanal z odpovedi.
         Ok(Request::SystemFile { op, path, data }) => match crate::sysfiles::from_shell(session, op, &path, data) {

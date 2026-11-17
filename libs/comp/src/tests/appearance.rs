@@ -197,3 +197,32 @@ fn auto_waits_while_typing() {
     run_transition(&mut t);
     assert_eq!(t.c.style.theme.mode, theme::Mode::Dark);
 }
+
+/// Pomale snimky (QEMU TCG, pretizeny stroj): prechod smi mezisnimky
+/// preskocit, ale skonci presne v cilovem rezimu a pak uz se nehybe.
+/// Pri beznem taktu ma mezisnimky (rizene hodiny, diagnostika `fade_mid`).
+#[test]
+fn slow_frames_finish_on_target() {
+    let mut t = T::new();
+    let a = t.client("a");
+    t.window(a, Mode::Standard, RED);
+    t.frame();
+    t.out();
+    t.c.session_opened(1, 1000, "alice", t.now);
+    t.c.set_appearance_user(1000, dark(), t.now);
+    t.frame();
+    // Jeden snimek po celem prechodu: konec bez mezisnimku.
+    t.now += 2_000_000_000;
+    t.frame();
+    t.out();
+    assert!(!t.c.theme_animating(), "prechod dobehl");
+    let end = t.px(5, 5);
+    t.c.redraw_all();
+    t.frame();
+    assert_eq!(t.px(5, 5), end, "konec = normalni snimek v cilovem rezimu");
+    // Bezny takt: mezisnimky se zapocitaji.
+    let before = t.c.status().fade_mid;
+    t.c.set_appearance_user(1000, Pref::default(), t.now);
+    run_transition(&mut t);
+    assert!(t.c.status().fade_mid > before, "mezisnimky pri beznem taktu");
+}

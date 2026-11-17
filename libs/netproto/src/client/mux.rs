@@ -19,8 +19,8 @@ use abi::syscall::DEADLINE_INFINITE;
 use libos::sync::Mutex;
 use libos::{Channel, Error, Message, Result, sys};
 
-use crate::msg::{self, Header, NO_DEADLINE};
-use crate::op;
+use crate::idl::{self, FromClient};
+use crate::msg::NO_DEADLINE;
 
 /// Rezerva nad termin dotazu (zpracovani ve sluzbe, zatizeny system):
 /// do te doby musi sluzba odpovedet, jinak klient dotaz zrusi sam.
@@ -61,7 +61,8 @@ impl Wait {
 }
 
 struct State {
-    next_id: u32,
+    /// Cisla dotazu (vygenerovane `idl::Ids`: nikdy 0, nikdy rozpracovane).
+    ids: idl::Ids,
     /// Nektere vlakno prave cte z kanalu.
     reading: bool,
     /// Sluzba kanal zavrela.
@@ -85,7 +86,7 @@ impl Mux {
         Arc::new(Self {
             ch,
             state: Mutex::new(State {
-                next_id: 1,
+                ids: idl::Ids::new(),
                 reading: false,
                 closed: false,
                 waiting: BTreeSet::new(),
@@ -116,12 +117,12 @@ impl Mux {
         sys::futex_wake(&self.epoch, u32::MAX);
     }
 
-    /// Posle dotaz a pocka na odpoved (cela zprava vcetne hlavicky).
+    /// Posle pozadavek (vygenerovany `idl::FromClient`) a pocka na odpoved
+    /// (cela zprava vcetne hlavicky).
     pub fn call(
         self: &Arc<Self>,
-        code: u32,
+        req: FromClient,
         deadline: u64,
-        body: &[u8],
         wait: Wait,
         cancel: Option<&CancelToken>,
     ) -> Result<Message> {
@@ -131,11 +132,8 @@ impl Mux {
             if st.closed {
                 return Err(Error::PeerClosed);
             }
-            let mut id = st.next_id;
-            while st.waiting.contains(&id) {
-                id = id.wrapping_add(1).max(1);
-            }
-            st.next_id = id.wrapping_add(1).max(1);
+            let State { ids, waiting, .. } = &mut *st;
+            let id = ids.take(|i| waiting.contains(&i))?;
             st.waiting.insert(id);
             id
         };
@@ -145,15 +143,18 @@ impl Mux {
             self.forget(id);
             return Err(Error::Canceled);
         }
-        let req = msg::request(
-            Header {
-                op: code,
-                id,
-                deadline: wire,
-            },
-            body,
-        );
-        let res = match self.ch.write(&req, Vec::new()) {
+        let (data, handles) = match req.encode::<libos::Handle>(id, wire, idl::VERSION) {
+            Ok(m) => m,
+            Err(e) => {
+                self.forget(id);
+                if let Some(t) = cancel {
+                    t.unregister(self, id);
+                }
+                return Err(e);
+            }
+        };
+        let code = idl::request_header(&data).map_or(0, |h| h.op);
+        let res = match self.ch.write(&data, handles) {
             Ok(()) => self.wait_reply(id, limit),
             Err(e) => {
                 self.forget(id);
@@ -183,15 +184,9 @@ impl Mux {
     /// Posle `CANCEL` pro dotaz `id` (chyba zapisu se ignoruje: kanal je
     /// zavreny, nebo plna fronta - dotaz pak skonci terminem).
     pub fn cancel(&self, id: u32) {
-        let req = msg::request(
-            Header {
-                op: op::CANCEL,
-                id,
-                deadline: NO_DEADLINE,
-            },
-            &[],
-        );
-        let _ = self.ch.write(&req, Vec::new());
+        if let Ok((req, _)) = (FromClient::Cancel {}).encode::<libos::Handle>(id, NO_DEADLINE, idl::VERSION) {
+            let _ = self.ch.write(&req, Vec::new());
+        }
     }
 
     fn wait_reply(&self, id: u32, limit: Option<u64>) -> Result<Message> {
@@ -212,7 +207,9 @@ impl Mux {
                 let mut st = self.state.lock();
                 st.reading = false;
                 let out = match r {
-                    Ok(m) => match msg::reply_id(&m.data) {
+                    // Id 0 = udalost (netproto zadne nema), jine nezname
+                    // id = pozdni odpoved: zahodit.
+                    Ok(m) => match idl::reply_id(&m.data).ok() {
                         Some(rid) if rid == id => {
                             st.waiting.remove(&id);
                             Some(Ok(m))

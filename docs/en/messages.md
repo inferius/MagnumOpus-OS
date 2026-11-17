@@ -92,7 +92,8 @@ The loader writes through the firmware console (screen and serial) as
 
 | Message | Meaning |
 |---|---|
-| `KERNEL PANIC na cpuN: panicked at file:line: message` | An unrecoverable kernel error. A stack trace follows; `cargo xtask run`/`test` translates it into function names after QEMU exits. Other CPUs are halted. |
+| `KERNEL PANIC na cpuN: panicked at file:line: message` | An unrecoverable kernel error. A stack trace follows; `cargo xtask run`/`test` translates it into function names after QEMU exits. Other CPUs are halted before the dump and their log does not mix into it (`fatal::begin`). |
+| `KERNEL: soucasne dalsi fatalni chyba na cpuN, pc ...` | At the end of the dump: another fatal error happened on another CPU during the dump (its dump is suppressed). It is a clue in itself, e.g. two CPUs on one kernel stack. |
 | `KERNEL: neosetrena vyjimka NAME na cpuN, vektor V, chybovy kod ...` | A CPU exception in the kernel (kernel bug). For page faults the address and access type follow, then registers and the stack. |
 | `Double Fault (#DF)` with `rsp` just below a stack | Typically a kernel stack overflow (guard page). |
 

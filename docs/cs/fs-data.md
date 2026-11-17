@@ -357,7 +357,13 @@ místu, ne počtu verzí.
   klíče.
 - Služba fsd scrub spustí jednou týdně (od konce posledního dokončeného
   běhu) a dělá kroky po 1 MiB mezi požadavky klientů (požadavky mají
-  přednost).
+  přednost): po 50 ms bez požadavku kroky bez pauzy, pod trvalou zátěží
+  aspoň jeden krok za sekundu (`SCRUB_FLOOR`, ~1 MiB/s; požadavek čeká
+  nejvýš na jeden krok). Dotazy na stav (`SCRUB_STATUS`, `INFO`) scrub
+  neodsouvají **[ověřeno v QEMU]** (test `data FS: scrub postupuje pri
+  trvale lehke zatezi`: zápis 4 KiB každých 10 ms, x86_64 i aarch64).
+  Dřív scrub pod takovou zátěží stál úplně a zpomaloval ho i dotaz na
+  jeho stav každých 50 ms.
 
 ## Kontrola konzistence
 

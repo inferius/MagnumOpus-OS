@@ -370,7 +370,13 @@ number of versions.
   state from the saved key.
 - The fsd service starts a scrub once a week (from the end of the last
   finished run) and takes 1 MiB steps between client requests (requests
-  have priority).
+  have priority): after 50 ms without a request steps without a pause,
+  under constant load at least one step per second (`SCRUB_FLOOR`,
+  ~1 MiB/s; a request waits for at most one step). Status queries
+  (`SCRUB_STATUS`, `INFO`) do not push scrub back **[verified in QEMU]**
+  (test `data FS: scrub postupuje pri trvale lehke zatezi`: a 4 KiB write
+  every 10 ms, x86_64 and aarch64). Before, scrub stood still under such
+  load and even querying its status every 50 ms slowed it down.
 
 ## Consistency check
 

@@ -141,8 +141,8 @@ pub fn skeleton(d: &NewDriver) -> Vec<(String, String)> {
         (format!("user/{n}/src/main.rs"), fill(T_MAIN)),
         (format!("user/{n}/src/model.rs"), fill(T_MODEL)),
         (format!("user/{n}/src/tests.rs"), fill(T_TESTS)),
+        // Jen cesky: anglictina se generuje pri vydani (docs/cs/dokumentace.md).
         (format!("docs/cs/ovladac-{n}.md"), fill(T_DOC_CS)),
-        (format!("docs/en/driver-{n}.md"), fill(T_DOC_EN)),
     ]
 }
 
@@ -191,7 +191,7 @@ fn add_workspace_member(cargo_toml: &Path, member: &str) -> Result<()> {
 fn add_docs_row(readme: &Path, name: &str) -> Result<()> {
     let text = fs::read_to_string(readme)?;
     let row = format!(
-        "| [Ovladač {name}](cs/ovladac-{name}.md) | [Driver {name}](en/driver-{name}.md) | zařízení, protokol, testy / device, protocol, tests |\n"
+        "| [Ovladač {name}](cs/ovladac-{name}.md) | Driver {name} | zařízení, protokol, testy / device, protocol, tests |\n"
     );
     let group = text
         .find("### Ovladače / Drivers")
@@ -433,24 +433,3 @@ TODO: co zařízení dělá, odkud jsou fakta (datasheet), původ kódu a licenc
   test v QEMU ovladač jen přeskočí).
 "#;
 
-const T_DOC_EN: &str = r#"# Driver {{name}}
-
-Driver for the PCI device `{{vendor}}:{{device}}` on the driverkit (see
-[Drivers](drivers.md)).
-
-TODO: what the device does, where the facts come from (datasheet), code
-origin and licence.
-
-## Protocol
-
-| Message | Reply |
-|---|---|
-| `id` | `id <value of the ID register>` |
-| `dk:ping` | `dk:pong {{name}}` (common to all drivers) |
-
-## Tests
-
-- in the simulation: `cargo test -p {{name}}`,
-- in QEMU: `cargo xtask test --driver {{name}}` (when QEMU lacks the
-  device, the QEMU test just skips the driver).
-"#;

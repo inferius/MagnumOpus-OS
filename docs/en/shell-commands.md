@@ -2015,9 +2015,9 @@ audio tone 440 -d 500ms
 
 ### `theme`
 
-appearance: light, dark, auto (by the sun); contrast on|off, reduce-motion on|off; status without arguments
+appearance: light, dark, auto (by the sun); contrast, reduce-motion, large-targets on|off; status without arguments
 
-Switches the appearance of the whole environment: light (`light`), dark (`dark`) or automatic by sunrise and sunset in the time zone (`auto`). `contrast on` turns on high contrast (Accessibility, overrides light and dark), `reduce-motion on` reduces motion (switch without animation). Without arguments it shows the state (`scheme`, `contrast`, `reduce_motion`). The choice is stored with the account and applies at once and after the next login. With `--system` it changes the login screen choice for everyone; that is an administration action confirmed by a person with the administration role in a system dialog.
+Switches the appearance of the whole environment: light (`light`), dark (`dark`) or automatic by sunrise and sunset in the time zone (`auto`). `contrast on` turns on high contrast (Accessibility, overrides light and dark), `reduce-motion on` reduces motion (switch without animation), `large-targets on` enlarges the smallest click target in windows. Without arguments it shows the state (`scheme`, `contrast`, `reduce_motion`, `large_targets`). The choice is stored with the account and applies at once and after the next login. With `--system` it changes the login screen choice for everyone; that is an administration action confirmed by a person with the administration role in a system dialog.
 
 ```shell
 theme [what] [value] [-s]
@@ -2027,8 +2027,8 @@ Full name `system-theme` · input: nothing · output: table (scheme, contrast, r
 
 | Argument | Type | Default | Description |
 |---|---|---|---|
-| `[what]` | text |  | light, dark, auto, contrast or reduce-motion |
-| `[value]` | text |  | on or off (for contrast and reduce-motion) |
+| `[what]` | text |  | light, dark, auto, contrast, reduce-motion or large-targets |
+| `[value]` | text |  | on or off (for contrast, reduce-motion and large-targets) |
 | `-s, --system` | switch |  | the system choice (login screen) |
 
 Dark appearance.

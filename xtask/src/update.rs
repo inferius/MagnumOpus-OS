@@ -22,9 +22,9 @@ use crate::{Artifacts, Options, Result, target_dir};
 pub const PORT: u16 = 8740;
 /// Jmeno souboru s verejnymi klici v initfs.
 pub const KEYS_FILE: &str = "update-keys";
-/// Kolik mista ma jeden slot na ESP 512 MiB (polovina bez zavadece,
-/// stavu a rezervy FAT).
-pub const SLOT_BYTES: u64 = 248 << 20;
+/// Kolik mista ma jeden slot na ESP 1 GiB (stejny limit jako `updated`
+/// pri rozboru manifestu).
+pub const SLOT_BYTES: u64 = updateproto::limits::SLOT_BYTES;
 
 /// Cesta k vyvojovemu klici.
 pub fn key_path() -> PathBuf {
@@ -145,8 +145,9 @@ pub fn manifest_for(arch: &str, version: u64, kernel: &[u8], initfs: &[u8]) -> R
     let total: u64 = files.iter().map(|f| f.size).sum();
     if total > SLOT_BYTES {
         return Err(format!(
-            "verze ma {} MiB, slot na ESP 512 MiB pojme nejvic {} MiB; aktualizace by se nevesla",
+            "verze ma {} MiB, slot na ESP {} MiB pojme nejvic {} MiB; aktualizace by se nevesla",
             total >> 20,
+            installplan::ESP_BYTES >> 20,
             SLOT_BYTES >> 20
         )
         .into());

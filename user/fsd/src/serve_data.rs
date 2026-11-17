@@ -100,6 +100,11 @@ impl Service {
                     _ => fs.scrub_status().map(Some),
                 };
                 fs.set_principal(sess.identity.clone());
+                // Smycka fsd dela kroky jen pri `scrubbing` (ustupuje
+                // pozadavkum, ale s minimem za `SCRUB_FLOOR`).
+                if opcode == op::SCRUB_START && res.is_ok() {
+                    self.scrubbing = true;
+                }
                 if let Some(st) = res? {
                     ScrubStatus {
                         state: st.state.state,

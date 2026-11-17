@@ -1329,7 +1329,7 @@ with `inputd`); the reply is `ok`, `ok <data>` or `err <CODE>`.
 | `dialog` | - | `ok` + system dialog channel |
 | `actions <caller> [automat]` | - | `ok` + action call channel; `automat` = an agent's channel, every call is confirmed with a dialog (the caller cannot bypass it with the message flag) |
 | `inspect` | - | `ok` + inspection channel |
-| `status` | - | `ok clients=1 windows=2 frames=.. presented=.. dialogs=0 secure=0` |
+| `status` | - | `ok clients=1 windows=2 frames=.. presented=.. dialogs=0 secure=0 splash=0 fade_mid=..` (`fade_mid` = frames with an intermediate mode transition color) |
 | `tasks <running> <agent>` | - | `ok` (task icon in the panel) |
 | `theme light\|dark\|contrast` | - | `ok` (color mode from the tokens, at once) |
 | `appearance system <choice>`, `appearance user <uid> <choice>` | - | `ok`; choice `schema kontrast omezit_pohyb`, e.g. `auto ne ne` (smooth transition, by time of day) |

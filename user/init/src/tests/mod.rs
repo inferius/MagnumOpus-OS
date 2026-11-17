@@ -25,6 +25,7 @@ mod download;
 mod notify;
 mod removable;
 pub(crate) mod restore;
+mod cstd_net;
 mod state;
 mod systest;
 mod removable_copy;
@@ -34,12 +35,7 @@ mod driverkit;
 mod events;
 mod dma;
 mod firewall;
-mod dynlink;
-mod dynlink_disk;
-mod process_memory;
 mod wine;
-mod fpu;
-mod fpu_avx;
 mod gui_files;
 mod gui_look;
 mod fs_recovery;
@@ -52,9 +48,13 @@ mod gui_video;
 mod gui_clients;
 mod gui_player;
 mod gui_recovery;
+mod apps_disk;
 mod gui_role;
+mod gui_settings;
+mod settings_service;
 mod wine_gui;
 mod wine_net;
+mod wine_open;
 mod wine_w4;
 mod gui_palette;
 mod gui_snapshot;
@@ -65,28 +65,16 @@ pub mod net;
 mod net_bind;
 mod net_lo;
 mod net_ready;
+mod net_start;
 mod net_v2;
 mod nic;
 pub mod power;
-mod process;
-mod thread_state;
-mod second_pointer;
-mod exceptions;
-mod exceptions_fast;
-mod interrupt;
 mod reboot;
 mod update;
 mod recovery;
 mod recovery_kit;
 mod console;
 mod shell;
-mod cports;
-mod cpp;
-mod cstd;
-mod std_app;
-mod std_net;
-mod std_proc;
-mod std_ports;
 mod supervisor;
 mod tasks;
 mod time;
@@ -116,16 +104,7 @@ const SUITES: &[(&str, Where)] = &[
     ("udalosti a nahoda", Where::Init(events::TESTS)),
     ("ploty", Where::Systest),
     ("dma", Where::Init(dma::TESTS)),
-    ("procesy", Where::Init(process::TESTS)),
-    ("procesy", Where::Init(thread_state::TESTS)),
-    ("procesy", Where::Init(second_pointer::TESTS)),
-    ("procesy", Where::Init(exceptions::TESTS)),
-    ("procesy", Where::Init(exceptions_fast::TESTS)),
-    ("procesy", Where::Init(interrupt::TESTS)),
-    ("procesy", Where::Init(process_memory::TESTS)),
-    ("procesy", Where::Init(fpu::TESTS)),
-    ("procesy", Where::Init(dynlink::TESTS)),
-    ("procesy", Where::Init(dynlink_disk::TESTS)),
+    ("procesy", Where::Systest),
     ("joby", Where::Systest),
     ("ovladace", Where::Init(drivers::TESTS)),
     ("ovladace z manifestu", Where::Init(driverkit::TESTS)),
@@ -137,7 +116,7 @@ const SUITES: &[(&str, Where)] = &[
     ("acpi", Where::Init(power::TESTS)),
     ("diagnostika", Where::Init(diag::TESTS)),
     ("souborovy system", Where::Systest),
-    ("std", Where::Init(std_app::TESTS)),
+    ("std", Where::Systest),
     ("ucty", Where::Init(accounts::TESTS)),
     ("vstup", Where::Init(input::TESTS)),
     ("usb", Where::Init(usb::TESTS)),
@@ -155,16 +134,17 @@ const SUITES: &[(&str, Where)] = &[
     ("synchronizace casu", Where::Init(clock_sync::TESTS)),
     ("firewall", Where::Init(firewall::TESTS)),
     ("sit", Where::Init(net::TESTS)),
-    ("std sit", Where::Init(std_net::TESTS)),
-    ("std procesy", Where::Init(std_proc::TESTS)),
+    ("std sit", Where::Systest),
+    ("std procesy", Where::Systest),
     ("wine", Where::Init(wine::TESTS)),
-    ("std porty", Where::Init(std_ports::TESTS)),
-    ("cstd", Where::Init(cstd::TESTS)),
-    ("cstd sit", Where::Init(cstd::NET_TESTS)),
-    ("cstd porty", Where::Init(cports::TESTS)),
-    ("cstd dyn", Where::Init(cports::DYN_TESTS)),
-    ("cpp", Where::Init(cpp::TESTS)),
+    ("std porty", Where::Systest),
+    ("cstd", Where::Systest),
+    ("cstd sit", Where::Init(cstd_net::TESTS)),
+    ("cstd porty", Where::Systest),
+    ("cstd dyn", Where::Systest),
+    ("cpp", Where::Systest),
     ("sit soubeh", Where::Init(net_v2::TESTS)),
+    ("sit soubeh", Where::Init(net_start::TESTS)),
     ("sit pripravenost", Where::Init(net_ready::TESTS)),
     ("sit loopback", Where::Init(net_lo::TESTS)),
     ("TLS a HTTP", Where::Init(web::TESTS)),

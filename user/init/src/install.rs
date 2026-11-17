@@ -69,6 +69,27 @@ fn start() -> Result<Installd> {
     Ok(Installd { _process: process, control })
 }
 
+/// Vychozi nastaveni systemu (bez `system.toml`).
+pub fn default_settings() -> Settings {
+    Settings::parse("")
+}
+
+/// `/system/config/system.toml` (zapsal instalator, meni sluzba nastaveni);
+/// chybi-li nebo nejde cist, vychozi.
+pub fn load_settings() -> Settings {
+    let Some(fs) = crate::system::devices().and_then(|d| d.fs.as_ref()) else { return default_settings() };
+    match crate::certs::load(fs, config::PATH) {
+        Ok(Some((data, _))) => Settings::parse(&String::from_utf8_lossy(&data)),
+        _ => default_settings(),
+    }
+}
+
+/// Zapise `system.toml` (sluzba nastaveni po ukonu spravy; atomicky).
+pub fn store_settings(s: &Settings) -> Result<()> {
+    let fs = crate::system::devices().and_then(|d| d.fs.as_ref()).ok_or(Error::NotFound)?;
+    crate::certs::store(fs, config::PATH, s.to_toml().as_bytes()).map(|_| ())
+}
+
 /// Nastaveni z `/system/config/system.toml` (zapsal instalator): pasmo
 /// a hodiny pro sluzbu casu, rozlozeni klavesnice pro sluzbu vstupu.
 /// Chybi-li soubor (zive USB, starsi instalace), plati vychozi.
@@ -77,10 +98,16 @@ pub fn apply_settings(devices: &crate::system::Devices) {
     let Ok(st) = fs.stat(config::PATH) else { return };
     let Ok(data) = fs.read(config::PATH, 0, st.size.min(16 << 10) as usize) else { return };
     let s = Settings::parse(&String::from_utf8_lossy(&data));
+    // Pamatovat pro restart sluzby casu, hodiny v liste a `TZ` aplikaci.
+    crate::system::set_time_settings(s.time_settings());
     if let Some(t) = crate::system::TIME.lock().as_ref() {
         let msg = format!("settings {}", s.time_settings());
         if t.channel.write(msg.as_bytes(), Vec::new()).is_ok() {
-            let _ = t.channel.read(Some(time::deadline_after(Duration::from_secs(5))));
+            match t.channel.read(Some(time::deadline_after(Duration::from_secs(5)))) {
+                Ok(m) if m.data.starts_with(b"ok") => {}
+                Ok(m) => println!("init: sluzba casu odmitla nastaveni: {}", String::from_utf8_lossy(&m.data)),
+                Err(e) => println!("init: sluzba casu na nastaveni neodpovedela: {e}"),
+            }
         }
     }
     if let Some(i) = devices.input.as_ref()

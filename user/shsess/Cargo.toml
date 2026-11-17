@@ -28,6 +28,7 @@ agentproto = { path = "../../libs/agentproto" }
 agentsh = { path = "../../libs/agentsh" }
 wire = { path = "../../libs/wire" }
 powerproto = { path = "../../libs/powerproto" }
+settingsproto = { path = "../../libs/settingsproto" }
 openwith = { path = "../../libs/openwith" }
 launchproto = { path = "../../libs/launchproto" }
 ttyproto = { path = "../../libs/ttyproto" }

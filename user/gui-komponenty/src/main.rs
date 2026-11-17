@@ -108,6 +108,15 @@ impl Gallery {
             slider(self.volume, 0, 100).step(5).on_value(Msg::Volume),
             segmented(["Vše".into(), "Běží".into(), "Agent".into()], self.filter).on_pick(Msg::Filter),
             select(LANGS.iter().map(|s| String::from(*s)), self.lang).on_pick(Msg::Lang),
+            // Karty vyberu a radky voleb (design/nastaveni.html).
+            ui::choice_cards(
+                alloc::vec![ui::Card::new("Světlý").icon("sun").desc("Světlé barvy"), ui::Card::new("Tmavý").icon("moon").desc("Tmavé barvy"), ui::Card::new("Kontrast").icon("contrast").desc("7 : 1")],
+                self.theme as usize,
+            )
+            .on_pick(|k| Msg::Theme(k as u8))
+            .key("karty"),
+            switch("Wi-Fi v řádku volby", self.wifi).on_toggle(Msg::Wifi).setting_row("wifi", "Řádek volby: dlaždice s ikonou, název, popis, přepínač vpravo."),
+            ui::setting_row("globe", "Jazyk", "Řádek volby s výběrem vpravo.", select(LANGS.iter().map(|s| String::from(*s)), self.lang).on_pick(Msg::Lang).key("jazyk-volba")),
         ])
     }
 

@@ -647,6 +647,7 @@ fn status_roundtrip() {
         dialogs: 1,
         secure: true,
         splash: true,
+        fade_mid: 7,
     };
     let mut t = String::new();
     s.format(&mut t).unwrap();

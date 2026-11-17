@@ -2017,7 +2017,7 @@ audio tone 440 -d 500ms
 
 vzhled: light, dark, auto (podle slunce); contrast on|off, reduce-motion on|off; bez argumentu stav
 
-Přepne vzhled celého prostředí: světlý (`light`), tmavý (`dark`) nebo automaticky podle východu a západu slunce v časovém pásmu (`auto`). `contrast on` zapne vysoký kontrast (Přístupnost, přebije světlý i tmavý), `reduce-motion on` omezí pohyb (přechod bez animace). Bez argumentu vypíše stav (`scheme`, `contrast`, `reduce_motion`). Volba se uloží k účtu a platí hned i po dalším přihlášení. S `--system` mění volbu přihlašovací obrazovky pro všechny; to je úkon správy a potvrdí ho člověk s rolí správy v systémovém dialogu.
+Přepne vzhled celého prostředí: světlý (`light`), tmavý (`dark`) nebo automaticky podle východu a západu slunce v časovém pásmu (`auto`). `contrast on` zapne vysoký kontrast (Přístupnost, přebije světlý i tmavý), `reduce-motion on` omezí pohyb (přechod bez animace), `large-targets on` zvětší nejmenší cíl kliknutí v oknech. Bez argumentu vypíše stav (`scheme`, `contrast`, `reduce_motion`, `large_targets`). Volba se uloží k účtu a platí hned i po dalším přihlášení. S `--system` mění volbu přihlašovací obrazovky pro všechny; to je úkon správy a potvrdí ho člověk s rolí správy v systémovém dialogu.
 
 ```shell
 theme [what] [value] [-s]
@@ -2027,8 +2027,8 @@ Plné jméno `system-theme` · vstup: nic · výstup: tabulka (scheme, contrast,
 
 | Argument | Typ | Výchozí | Popis |
 |---|---|---|---|
-| `[what]` | text |  | light, dark, auto, contrast nebo reduce-motion |
-| `[value]` | text |  | on nebo off (u contrast a reduce-motion) |
+| `[what]` | text |  | light, dark, auto, contrast, reduce-motion nebo large-targets |
+| `[value]` | text |  | on nebo off (u contrast, reduce-motion a large-targets) |
 | `-s, --system` | přepínač |  | systémová volba (přihlašovací obrazovka) |
 
 Tmavý vzhled.

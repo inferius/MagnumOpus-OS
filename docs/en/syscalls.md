@@ -433,6 +433,17 @@ more. A process can list its threads with
 Errors: `ACCESS_DENIED`, `INVALID_ARGS`, `NO_RESOURCES` (handle table
 full).
 
+### `HANDLE_INFO`
+
+**[verified in QEMU]** x86_64 and aarch64 (kernel self-test "handly:
+prava, typy, generace, HANDLE_INFO", userspace test `zaklad:
+HANDLE_INFO`). `(handle) -> (rights << 32) | kind`. Number 82. The
+object kind (`abi::ObjectType`) and rights (`abi::Rights`) of the
+caller's **own** handle - nothing more: no object id and no reference
+counts (an information leak between processes). Any right suffices. Use:
+generated protocol code (IDL) checks the kind and rights of received
+handles. Errors: `BAD_HANDLE`.
+
 ### `VMO_DIRTY`
 
 **[verified in QEMU]** x86_64 and aarch64 (kernel self-test "sledovani

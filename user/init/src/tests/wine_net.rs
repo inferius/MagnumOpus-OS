@@ -105,10 +105,15 @@ pub fn winsock_host(s: &Startup) -> TestResult {
 }
 
 /// Body terminalu PuTTY, ktere nejsou cerne (text) - obsah okna po 3 px.
+///
+/// Jen horni tretina okna po 2 px: pozdrav a ozvena jsou na prvnich
+/// radcich terminalu a jemnejsi mrizka da textu zretelne vic bodu nez
+/// kurzoru nebo prechodnemu prekryti (pri mrizce 3 px a celem okne byl
+/// pozdrav jen ~6 bodu a test byl nestabilni).
 fn ink(w: &W3, r: guiproto::Rect) -> Result<u32, String> {
     let mut n = 0;
-    for y in (r.y + 2..r.y + r.h as i32 - 2).step_by(3) {
-        for x in (r.x + 2..r.x + r.w as i32 - 2).step_by(3) {
+    for y in (r.y + 2..r.y + r.h as i32 / 3).step_by(2) {
+        for x in (r.x + 2..r.x + r.w as i32 - 2).step_by(2) {
             if pixel(&w.inspect, x, y)? & 0x00FF_FFFF > 0x0030_3030 {
                 n += 1;
             }
@@ -117,12 +122,46 @@ fn ink(w: &W3, r: guiproto::Rect) -> Result<u32, String> {
     Ok(n)
 }
 
-/// Pocka, az bude v terminalu vic textu nez `than`.
+/// Nejmene bodu, o ktere musi text pribyt (kurzor a blikani jsou mene).
+const INK_MARGIN: u32 = 40;
+
+/// Vychozi stav terminalu: az je oblast tmava (terminal PuTTY je cerny;
+/// pri otevirani okna je chvili svetle nevykreslene pozadi), nejmene bodu
+/// za 1 s tmaveho stavu. Kurzor (mene nez `INK_MARGIN`) tak nevadi.
+fn ink_baseline(s: &Startup, w: &mut W3, run: &mut Run, r: guiproto::Rect) -> Result<u32, String> {
+    let total = ((r.w as u32).saturating_sub(4) / 2) * ((r.h as u32 / 3).saturating_sub(2) / 2);
+    let limit = time::deadline_after(Duration::from_secs(60));
+    let mut dark_since: Option<u64> = None;
+    let mut least = u32::MAX;
+    loop {
+        let n = ink(w, r)?;
+        if n * 4 < total {
+            dark_since.get_or_insert(time::now());
+            least = least.min(n);
+        } else {
+            dark_since = None;
+            least = u32::MAX;
+        }
+        if dark_since.is_some_and(|t| time::now() >= t + 1_000_000_000) {
+            return Ok(least);
+        }
+        if time::now() > limit {
+            return Err(format!("terminal PuTTY nezcernal ({n} z {total} bodu svetlych)"));
+        }
+        run.drain();
+        w.sup.step(s, Some(time::deadline_after(Duration::from_millis(100))));
+    }
+}
+
+/// Pocka, az bude v terminalu zretelne vic textu nez `than`.
 fn wait_ink(s: &Startup, w: &mut W3, run: &mut Run, r: guiproto::Rect, than: u32, what: &str) -> Result<u32, String> {
+    let mut last = 0;
     wait_for(s, w, run, what, |w, _| {
         let n = ink(w, r)?;
-        Ok((n > than).then_some(n))
+        last = n;
+        Ok((n > than + INK_MARGIN).then_some(n))
     })
+    .map_err(|e| format!("{e} (bodu {last}, pred {than})"))
 }
 
 /// Cte ze spojeni, dokud data (bez prikazu telnetu IAC) neobsahuji
@@ -178,7 +217,7 @@ fn putty_session(s: &Startup, w: &mut W3, mode: &str, marker: &str) -> TestResul
     let win = wait_window(s, w, &mut run, "PuTTY")?;
     settle(&w.inspect)?;
     let r = win.rect;
-    let before = ink(w, r)?;
+    let before = ink_baseline(s, w, &mut run, r)?;
     // Pozdrav serveru: musi byt v terminalu videt.
     conn.send_ctx(b"ahoj-z-magnumopus\r\n", Deadline::NONE).map_err(|e| fail("pozdrav", e))?;
     let greeted = wait_ink(s, w, &mut run, r, before, "pozdrav v terminalu PuTTY")?;
@@ -186,7 +225,8 @@ fn putty_session(s: &Startup, w: &mut W3, mode: &str, marker: &str) -> TestResul
     println!("{marker}{} {}", r.x + r.w as i32 / 2, r.y + r.h as i32 / 2);
     read_until(s, w, &mut run, &conn, b"ahoj")?;
     conn.send_ctx(b"ozvena: ahoj\r\n", Deadline::NONE).map_err(|e| fail("ozvena", e))?;
-    let echoed = wait_ink(s, w, &mut run, r, greeted, "ozvena v terminalu PuTTY")?;
+    let after = greeted;
+    let echoed = wait_ink(s, w, &mut run, r, after, "ozvena v terminalu PuTTY")?;
     println!("init: test wine: PuTTY {mode} na 127.0.0.1:{port}: text {before} -> {greeted} -> {echoed} bodu");
     finish(s, w, run, "PuTTY")
 }

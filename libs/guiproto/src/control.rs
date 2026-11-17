@@ -172,8 +172,9 @@ impl ConnectInfo {
 }
 
 /// Odpoved na `status`: `ok clients=1 windows=2 frames=10 presented=9
-/// dialogs=0 secure=0 splash=0` (`splash=1` = bezi prechod ze startovni
-/// obrazovky).
+/// dialogs=0 secure=0 splash=0 fade_mid=0` (`splash=1` = bezi prechod ze
+/// startovni obrazovky, `fade_mid` = snimky s mezibarvou prolnuti rezimu).
+/// Neznamy klic parser preskoci (starsi a novejsi strana).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Status {
     pub clients: u32,
@@ -184,14 +185,16 @@ pub struct Status {
     pub secure: bool,
     /// Bezi prechod ze startovni obrazovky (`display ... splash=`).
     pub splash: bool,
+    /// Snimky s mezibarvou prolnuti rezimu od startu kompozitoru.
+    pub fade_mid: u64,
 }
 
 impl Status {
     pub fn format(&self, out: &mut impl core::fmt::Write) -> core::fmt::Result {
         write!(
             out,
-            "clients={} windows={} frames={} presented={} dialogs={} secure={} splash={}",
-            self.clients, self.windows, self.frames, self.presented, self.dialogs, self.secure as u8, self.splash as u8
+            "clients={} windows={} frames={} presented={} dialogs={} secure={} splash={} fade_mid={}",
+            self.clients, self.windows, self.frames, self.presented, self.dialogs, self.secure as u8, self.splash as u8, self.fade_mid
         )
     }
 
@@ -208,6 +211,7 @@ impl Status {
                 "dialogs" => s.dialogs = v.parse().ok()?,
                 "secure" => s.secure = v == "1",
                 "splash" => s.splash = v == "1",
+                "fade_mid" => s.fade_mid = v.parse().ok()?,
                 _ => {}
             }
         }

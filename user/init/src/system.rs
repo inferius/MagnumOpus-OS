@@ -306,9 +306,26 @@ pub fn start_devices(startup: &Startup) -> Result<Devices> {
 /// v UTC; na pocitaci s Windows (RTC v mistnim case) patri `rtc = local`.
 pub const TIME_SETTINGS: &str = "zone = Europe/Prague\nrtc = utc\n";
 
-/// Jmeno pasma systemu z [`TIME_SETTINGS`] (hodiny v liste, `TZ` aplikaci).
-pub fn zone_name() -> &'static str {
-    libos::time::zone::Settings::parse(TIME_SETTINGS).map(|s| s.zone.name).ok().filter(|n| !n.is_empty()).unwrap_or("UTC")
+/// Platne nastaveni casu: [`TIME_SETTINGS`], dokud init neprecte
+/// `/system/config/system.toml` ([`set_time_settings`]). Plati pro sluzbu
+/// casu (i po jejim restartu), hodiny v liste a `TZ` aplikaci.
+static TIME_TEXT: spin::Mutex<Option<String>> = spin::Mutex::new(None);
+
+/// Platne nastaveni casu (text pro sluzbu casu).
+pub fn time_settings() -> String {
+    TIME_TEXT.lock().clone().unwrap_or_else(|| String::from(TIME_SETTINGS))
+}
+
+/// Nastaveni casu ze system.toml (nebo zmena za behu); posila ho
+/// volajici, tady se jen pamatuje pro restart sluzby a nove klienty.
+pub fn set_time_settings(text: String) {
+    *TIME_TEXT.lock() = Some(text);
+}
+
+/// Jmeno pasma systemu z platneho nastaveni (hodiny v liste, `TZ` aplikaci).
+pub fn zone_name() -> String {
+    let t = time_settings();
+    libos::time::zone::Settings::parse(&t).ok().map(|s| String::from(s.zone.name)).filter(|n| !n.is_empty()).unwrap_or_else(|| String::from("UTC"))
 }
 
 /// Bezici sluzba casu a jeji kanal.
@@ -344,7 +361,9 @@ pub(crate) fn spawn_time(startup: &Startup) -> Result<TimeService> {
         .handle()
         .duplicate(Some(Rights::BASIC | Rights::SET_CLOCK))?;
     let (process, channel) = libos::spawn("timed", image, vec![StartHandle::user(clock)])?;
-    if let Err(e) = channel.write(TIME_SETTINGS.as_bytes(), Vec::new()) {
+    // Platne nastaveni (ze system.toml), ne pevne vychozi: restart sluzby
+    // nesmi vratit pasmo instalace na vychozi.
+    if let Err(e) = channel.write(time_settings().as_bytes(), Vec::new()) {
         let _ = process.kill();
         return Err(e);
     }

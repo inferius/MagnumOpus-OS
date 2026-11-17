@@ -223,6 +223,7 @@ impl<M: Clone> Ui<M> {
                         c.draw_image(&img, Rect::new(0, 0, *w, *h), d, 255, false);
                     }
                 }
+                ElemKind::Cards { .. } => self.draw_cards(c, i, st),
                 ElemKind::Switch { .. } | ElemKind::Radio { .. } | ElemKind::Slider { .. } | ElemKind::Segmented { .. } | ElemKind::Tabs { .. } | ElemKind::Busy | ElemKind::Segments { .. } => {
                     self.draw_control(c, i, st);
                 }

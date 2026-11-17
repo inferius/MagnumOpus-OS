@@ -3,6 +3,20 @@
 //! vic modulu (pamet).
 
 mod basic;
+mod cports;
+mod cpp;
+mod cstd;
+mod dynlink;
+mod dynlink_disk;
+mod exceptions;
+mod exceptions_fast;
+mod fpu;
+mod fpu_avx;
+mod interrupt;
+mod process;
+mod process_memory;
+mod second_pointer;
+mod thread_state;
 mod fences;
 mod fs;
 mod fs_data;
@@ -18,7 +32,12 @@ mod memory_lazy;
 mod memory_regions;
 mod memory_seal;
 mod memory_wx;
+mod std_app;
+mod std_net;
+mod std_ports;
+mod std_proc;
 
+mod net;
 mod restore;
 
 use fsproto::FsClient;
@@ -32,6 +51,8 @@ pub type Test = (&'static str, fn(&Startup) -> TestResult);
 pub struct Devices {
     /// Ridici relace FS (`testctl::tag::FS`).
     pub fs: Option<FsClient>,
+    /// Relace site jen ke hostiteli slirp (`testctl::tag::NET`).
+    pub net: Option<netproto::Net>,
 }
 
 static DEVICES: spin::Once<Devices> = spin::Once::new();
@@ -39,7 +60,8 @@ static DEVICES: spin::Once<Devices> = spin::Once::new();
 /// Prevezme capability od initu (pred prvni sadou).
 pub fn init(startup: &mut Startup) {
     let fs = startup.take_tagged(testctl::tag::FS).map(|h| FsClient::new(Channel::from_handle(h)));
-    DEVICES.call_once(|| Devices { fs });
+    let net = startup.take_tagged(testctl::tag::NET).map(|h| netproto::Net::new(Channel::from_handle(h)));
+    DEVICES.call_once(|| Devices { fs, net });
 }
 
 pub fn devices() -> Option<&'static Devices> {
@@ -57,12 +79,30 @@ const SUITES: &[(&str, &[Test])] = &[
     ("pamet", memory_wx::TESTS),
     ("ipc", ipc::TESTS),
     ("ploty", fences::TESTS),
+    ("procesy", process::TESTS),
+    ("procesy", thread_state::TESTS),
+    ("procesy", second_pointer::TESTS),
+    ("procesy", exceptions::TESTS),
+    ("procesy", exceptions_fast::TESTS),
+    ("procesy", interrupt::TESTS),
+    ("procesy", process_memory::TESTS),
+    ("procesy", fpu::TESTS),
+    ("procesy", dynlink::TESTS),
+    ("procesy", dynlink_disk::TESTS),
     ("joby", jobs::TESTS),
     ("souborovy system", fs::TESTS),
     ("souborovy system", fs_links::TESTS),
     ("historie FS", fs_hist::TESTS),
     ("data FS", fs_data::TESTS),
     ("vykon FS", fs_perf::TESTS),
+    ("std", std_app::TESTS),
+    ("std sit", std_net::TESTS),
+    ("std procesy", std_proc::TESTS),
+    ("std porty", std_ports::TESTS),
+    ("cstd", cstd::TESTS),
+    ("cstd porty", cports::TESTS),
+    ("cstd dyn", cports::DYN_TESTS),
+    ("cpp", cpp::TESTS),
 ];
 
 /// Pusti vsechny testy sady `suite`; `None` = systest ji nema.

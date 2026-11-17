@@ -1,0 +1,236 @@
+/// Protokol síťové služby `netd`: kanál relace (capability k síti) a kanál každého socketu. Na jednom kanálu může být víc požadavků najednou, odpovědi se párují podle id. Termín je absolutní čas monotónních hodin v ns; vypršení = `TIMED_OUT`, zrušení (`CANCEL`) = `CANCELED`. Operace relace, spojení, naslouchání, UDP a navázaného socketu sdílí jeden prostor čísel; operace na nesprávném druhu kanálu = `NOT_SUPPORTED`.
+protocol netproto {
+    version 2;
+    min_version 1;
+    framing v1;
+    unknown_method reply;
+
+    side client;
+    side netd;
+
+    /// Nejvíc bajtů dat v jedné zprávě proudu.
+    const MAX_IO = 61440;
+    /// Největší datagram UDP (obsah IPv4).
+    const MAX_DATAGRAM = 65507;
+    /// Jméno hostitele nebo vzor `*.jmeno` (DNS 253 B + `*.`).
+    const MAX_NAME = 255;
+    /// Identita aplikace (`auth::MAX_APP_ID`).
+    const MAX_APP_ID = 128;
+    /// Pravidel v jedné vrstvě (`policy::MAX_RULES`): nejhorší `RESTRICT` se vejde do zprávy.
+    const MAX_RULES = 240;
+    /// Serverů DNS nastavených ručně.
+    const MAX_DNS_SERVERS = 8;
+    /// Adres v odpovědi `RESOLVE`.
+    const MAX_ADDRS = 256;
+    /// Záznamů auditu v jedné odpovědi (stránkování přes `next`).
+    const MAX_AUDIT = 128;
+    /// Text záznamu auditu (jméno hostitele, důvod, profil).
+    const MAX_DETAIL = 255;
+    /// Aplikací ve statistikách provozu.
+    const MAX_STATS = 256;
+    /// Jméno profilu sítě.
+    const MAX_PROFILE = 64;
+
+    /// Adresa IP: rodina (4 nebo 6) a oktety.
+    union Ip : u8 strict {
+        v4 = 4 (octets: array<u8, 4>);
+        v6 = 6 (octets: array<u8, 16>);
+    }
+
+    /// Adresa a port.
+    struct SocketAddr strict {
+        ip: Ip;
+        port: u16;
+    }
+
+    /// Velikost bufferu socketu v bajtech (0 = výchozí 64 KiB, služba omezí na 4 KiB..16 MiB).
+    struct Buffers strict {
+        rx: u32;
+        tx: u32;
+    }
+
+    /// Adresa rozhraní s délkou prefixu.
+    struct IfAddr strict {
+        ip: Ip;
+        prefix: u8;
+    }
+
+    /// Stav rozhraní.
+    struct Info strict {
+        mac: array<u8, 6>;
+        mtu: u16;
+        /// Bit 0 linka nahoře, bit 1 rozhraní má adresu.
+        flags: u8;
+        addr: opt<IfAddr>;
+        gateway: opt<Ip>;
+        dns: list<Ip>(max 255, count u8);
+        /// Práva relace, která se ptala.
+        rights: u32;
+        /// Profil sítě dovoluje neověřené DNS a NTP jako zálohu.
+        unauthenticated_fallback: bool;
+        /// Verze protokolu služby.
+        version: u32 = 1 since 2;
+    }
+
+    /// Rozsah portů včetně mezí.
+    struct PortRange strict {
+        lo: u16;
+        hi: u16;
+    }
+
+    /// Cíl pravidla.
+    union Target : u8 strict {
+        any = 0 ();
+        net = 1 (addr: Ip, prefix: u8);
+        host = 2 (name: str(max MAX_NAME));
+    }
+
+    /// Pravidlo omezení: protokoly (bity `proto`), cíl, porty.
+    struct Rule strict {
+        protos: u8;
+        target: Target;
+        ports: PortRange;
+    }
+
+    /// Kde smí relace přijímat.
+    enum BindScope : u8 strict {
+        /// Síť i loopback.
+        any = 0;
+        /// Jen loopback.
+        loopback = 1;
+    }
+
+    /// Jedna vrstva omezení (`None` = bez omezení).
+    struct Policy strict {
+        connect: opt<list<Rule>(max MAX_RULES)>;
+        bind: opt<list<PortRange>(max MAX_RULES)>;
+        bind_scope: BindScope;
+    }
+
+    /// Rozpočet identity.
+    struct Quota strict {
+        sockets: u32;
+        bytes: u64;
+        ops: u32;
+    }
+
+    /// Užší relace: práva, vrstva omezení, příznaky (`layer_flags`), identita, rozpočet.
+    struct Restriction strict {
+        rights: u32;
+        policy: Policy;
+        flags: u8;
+        app: str(max MAX_APP_ID);
+        quota: Quota;
+    }
+
+    /// Záznam auditu firewallu.
+    struct AuditRecord strict {
+        seq: u64;
+        /// Čas (ns od startu).
+        time: u64;
+        kind: u8;
+        app: str(max MAX_APP_ID);
+        proto: u8;
+        remote: opt<SocketAddr>;
+        local_port: u16;
+        detail: str(max MAX_DETAIL);
+    }
+
+    /// Provoz aplikace.
+    struct AppStats strict {
+        app: str(max MAX_APP_ID);
+        sent: u64;
+        received: u64;
+        sockets: u64;
+    }
+
+    /// Druh objektu kanálu.
+    enum SockKind : u8 flexible {
+        session = 0;
+        stream = 1;
+        listener = 2;
+        udp = 3;
+        bound = 4;
+    }
+
+    // Kanál relace.
+
+    /// Stav rozhraní (právo `INFO`).
+    call info @1 from client () -> (info: Info);
+    /// Počká, až má rozhraní adresu (do termínu).
+    call wait_configured @2 from client () -> (info: Info);
+    /// Spojení TCP (blokující do navázání; čas dotazu uživateli se nepočítá).
+    call tcp_connect @3 from client (target: SocketAddr, buffers: Buffers)
+        -> (local: SocketAddr, stream: handle<channel>);
+    /// Naslouchání TCP (`0.0.0.0` nebo adresa rozhraní).
+    call tcp_listen @4 from client (local: SocketAddr, backlog: u16, buffers: Buffers)
+        -> (local: SocketAddr, listener: handle<channel>);
+    /// Socket UDP.
+    call udp_bind @5 from client (local: SocketAddr, buffers: Buffers)
+        -> (local: SocketAddr, socket: handle<channel>);
+    /// Překlad jména (rodina 0 = obě, 4, 6; vlastní server volitelně).
+    call resolve @6 from client (name: str(max MAX_NAME), family: u8, server: opt<SocketAddr>)
+        -> (addrs: list<Ip>(max MAX_ADDRS, count u16), ttl: u32);
+    /// ICMP echo: doba odezvy v ns.
+    call ping @7 from client (addr: Ip, seq: u16, size: u16) -> (rtt_ns: u64);
+    /// Užší relace (právo `RESTRICT` pro novou identitu).
+    call restrict @8 from client (restriction: Restriction) -> (session: handle<channel>);
+    /// Systémové servery DNS (právo `CONFIGURE`); prázdný seznam = servery z DHCP.
+    call set_dns @9 from client (servers: list<SocketAddr>(max MAX_DNS_SERVERS, count u8)) -> ();
+    /// Záznamy auditu od pořadového čísla (právo `AUDIT`).
+    call audit @10 from client (from: u64, max: u16)
+        -> (next: u64, records: list<AuditRecord>(max MAX_AUDIT, count u16));
+    /// Profil sítě a provoz aplikací (právo `AUDIT`).
+    call stats @11 from client ()
+        -> (profile: str(max MAX_PROFILE), apps: list<AppStats>(max MAX_STATS, count u16));
+    /// Navázaný socket TCP (port obsazený hned).
+    call tcp_bind @12 from client (local: SocketAddr) -> (local: SocketAddr, bound: handle<channel>);
+    /// Neblokující spojení: socket hned, připojuje se na pozadí (`READINESS`, `SOCK_ERROR`).
+    call tcp_connect_start @13 from client (target: SocketAddr, buffers: Buffers)
+        -> (local: SocketAddr, bound: handle<channel>) since 2;
+
+    // Kanál spojení TCP.
+
+    /// Data (nejvýš `MAX_IO`) -> přijato bajtů.
+    call send @20 from client (data: bytes(rest)) -> (accepted: u32);
+    /// Nejvýš `max` bajtů; prázdná data = konec proudu. Příznak 1 = jen přečíst (`MSG_PEEK`).
+    call recv @21 from client (max: u32, flags: u8 = 0 since 2) -> (data: bytes(rest));
+    /// Ukončí zápis (FIN).
+    call shutdown @22 from client () -> ();
+    /// Místní a vzdálená adresa.
+    call addrs @23 from client () -> (local: SocketAddr, remote: SocketAddr);
+
+    // Kanál naslouchání TCP.
+
+    /// Přijme spojení.
+    call accept @30 from client () -> (remote: SocketAddr, local: SocketAddr, stream: handle<channel>);
+    /// Místní adresa (naslouchání, UDP, navázaný socket).
+    call local_addr @31 from client () -> (local: SocketAddr);
+
+    // Kanál navázaného socketu TCP (převede se na místě).
+
+    /// Naslouchání z navázaného portu.
+    call listen @32 from client (backlog: u16, buffers: Buffers) -> (local: SocketAddr);
+    /// Spojení z navázaného portu.
+    call connect @33 from client (target: SocketAddr, buffers: Buffers) -> (local: SocketAddr);
+    /// Neblokující spojení z navázaného portu.
+    call connect_start @34 from client (target: SocketAddr, buffers: Buffers) -> (local: SocketAddr) since 2;
+
+    // Kanál socketu UDP.
+
+    /// Datagram na cíl (na místo ve frontě nejvýš 5 s).
+    call send_to @40 from client (target: SocketAddr, data: bytes(rest)) -> ();
+    /// Datagram (nejvýš `max` bajtů) a odesílatel.
+    call recv_from @41 from client (max: u32) -> (from: SocketAddr, data: bytes(rest));
+
+    // Kanál každého socketu.
+
+    /// Event připravenosti (bity `ready`, klient má jen `WAIT`).
+    call readiness @50 from client () -> (event: handle<event, wait>);
+    /// Nový kanál ke stejnému socketu.
+    call dup @51 from client () -> (channel: handle<channel>);
+    /// Druh objektu (navázaný socket mohl jiný kanál převést).
+    call kind @52 from client () -> (kind: SockKind);
+    /// Chyba neblokujícího připojení (0 = žádná), přečtení ji vynuluje (`SO_ERROR`).
+    call sock_error @53 from client () -> (code: i32) since 2;
+}

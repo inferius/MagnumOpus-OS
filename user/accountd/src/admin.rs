@@ -15,7 +15,7 @@ use alloc::string::String;
 use alloc::vec;
 use alloc::vec::Vec;
 
-use accountproto::elevate::{ADMIN_MODE_SECS, AppRevoke, FileOp, GRANT_TTL_SECS, Params, SystemFile, SystemUpdate, TOKEN_LEN, action, decode_check};
+use accountproto::elevate::{ADMIN_MODE_SECS, AppRevoke, FileOp, GRANT_TTL_SECS, Params, SystemFile, SystemSetting, SystemUpdate, TOKEN_LEN, action, decode_check};
 use accountproto::{Method, Secret, ToInit};
 use accounts::Outcome;
 use guiproto::control::{DialogKind, DialogReply, DialogRequest};
@@ -116,6 +116,10 @@ impl Service {
                     format!("Odebrat aplikaci {} ({}) {whom}: {}.{end}", a.app_name, a.app, a.what_text())
                 }
                 Err(_) => format!("Odebrat aplikaci (neplatné parametry, {} B)", params.len()),
+            },
+            _ if act == action::SYSTEM_SETTING => match SystemSetting::decode(params) {
+                Ok(s) => format!("Změnit nastavení pro celý počítač: {}", s.text),
+                Err(_) => format!("Změnit systémové nastavení (neplatné parametry, {} B)", params.len()),
             },
             _ if act == action::APPEARANCE_SYSTEM => {
                 format!("Změnit vzhled přihlašovací obrazovky pro všechny: {}", String::from_utf8_lossy(params))

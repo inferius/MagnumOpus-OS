@@ -58,9 +58,10 @@ pub mod proto {
 }
 
 /// Nejvic pravidel v jedne vrstve: popis vrstvy jde v jedne zprave kanalu
-/// (64 KiB; pravidlo se jmenem az ~260 B). Na vic cilu jsou site a vzory
-/// jmen (`*.example.com`).
-pub const MAX_RULES: usize = 256;
+/// (64 KiB; pravidlo se jmenem az 263 B, 240 pravidel + rozsahy portu
+/// = nejhorsi `RESTRICT` ~63 KiB, kontrola `netproto.idl`). Na vic cilu
+/// jsou site a vzory jmen (`*.example.com`).
+pub const MAX_RULES: usize = 240;
 /// Nejvic vrstev relace (kazde zuzeni jednu; hloubka delegace, ne pocet
 /// pravidel).
 pub const MAX_LAYERS: usize = 16;

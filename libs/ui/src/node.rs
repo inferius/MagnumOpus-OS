@@ -109,6 +109,8 @@ pub enum Kind<M> {
     Slider { value: i32, min: i32, max: i32, step: i32, on_change: Option<Box<dyn Fn(i32) -> M>> },
     /// Segmentovy prepinac (jedna volba z nekolika, napr. filtr).
     Segmented { options: Vec<String>, selected: usize, on_select: Option<Box<dyn Fn(usize) -> M>> },
+    /// Karty vyberu (`crate::cards`): jedna volba jako segmenty.
+    Cards { cards: Vec<crate::cards::Card>, selected: usize, on_select: Option<Box<dyn Fn(usize) -> M>> },
     /// Zalozky; `on_close` = zavirani (krizek, prostredni tlacitko).
     Tabs { labels: Vec<String>, selected: usize, on_select: Option<Box<dyn Fn(usize) -> M>>, on_close: Option<Box<dyn Fn(usize) -> M>> },
     /// Neurcity prubeh (bezi, delka nezname).
@@ -684,7 +686,7 @@ impl<M> Node<M> {
     /// Vybrana volba segmentu nebo zalozka.
     pub fn on_pick(mut self, f: impl Fn(usize) -> M + 'static) -> Self {
         match &mut self.kind {
-            Kind::Segmented { on_select, .. } | Kind::Tabs { on_select, .. } | Kind::Select { on_select, .. } => *on_select = Some(Box::new(f)),
+            Kind::Segmented { on_select, .. } | Kind::Cards { on_select, .. } | Kind::Tabs { on_select, .. } | Kind::Select { on_select, .. } => *on_select = Some(Box::new(f)),
             _ => {}
         }
         self

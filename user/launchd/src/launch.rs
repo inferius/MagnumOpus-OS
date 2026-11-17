@@ -49,6 +49,20 @@ pub fn registry(fs: &Initfs) -> Registry {
     reg
 }
 
+/// Prikazy aplikace z disku (`[[command]]` v jejim manifestu).
+pub fn add_app_commands(reg: &mut Registry, a: &launchproto::apps::DiskApp) {
+    let Ok(m) = Manifest::parse(&a.manifest) else { return };
+    for c in &m.commands {
+        let path = match c.program.as_deref() {
+            Some(p) => a.command_path(p),
+            None => a.program.clone(),
+        };
+        if !reg.add(Command { name: c.name.clone(), source: Source::App { id: a.id.clone(), path }, app: a.id.clone() }) {
+            libos::println!("launchd: prikaz {} uz je registrovany, {} ho neprepise", c.name, a.id);
+        }
+    }
+}
+
 fn initfs_manifest(fs: &Initfs, program: &str) -> Result<Option<Manifest>, Fail> {
     let Some(text) = fs.find(&format!("{program}.manifest.toml")) else { return Ok(None) };
     let text = core::str::from_utf8(text).map_err(|_| fail(Error::Corrupted, format!("manifest {program}: neni UTF-8")))?;
@@ -65,6 +79,10 @@ fn find(d: &Launchd, program: &str, fs: Option<&FsClient>) -> Result<Source, Fai
     }
     if let Some(c) = d.registry.lookup(program) {
         return Ok(c.source.clone());
+    }
+    // Id aplikace z disku = jeji hlavni program.
+    if let Some(a) = d.apps.iter().find(|a| a.id == program) {
+        return Ok(Source::App { id: a.id.clone(), path: a.program.clone() });
     }
     if let Some(fs) = fs {
         let path = format!("{SYSTEM_BIN}/{program}");
@@ -85,6 +103,7 @@ pub fn lookup(d: &mut Launchd, program: &str) -> Result<Vec<u8>, Fail> {
     let source = find(d, program, None)?;
     let manifest = match &source {
         Source::Initfs(p) => initfs_manifest(&d.initfs, p)?.is_some(),
+        Source::App { .. } => true,
         _ => false,
     };
     let mut w = Writer::new();
@@ -228,13 +247,23 @@ pub fn launch(d: &mut Launchd, r: &mut Reader, handles: Vec<Handle>) -> Result<(
             // Instalace aplikaci na svazky zatim neni (docs/cs/rust-std.md).
             return Err(fail(Error::NotMounted, format!("{path}: svazek {volume} neni pripojen")));
         }
+        // Aplikace z disku: program relaci FS volajiciho (pravo spusteni),
+        // manifest z registru (overil init: vlastnik system).
+        Source::App { id, path } => {
+            let a = d.apps.iter().find(|a| &a.id == id).ok_or_else(|| fail(Error::NotFound, format!("aplikace {id} neni v registru")))?;
+            let m = Manifest::parse(&a.manifest).map_err(|e| fail(Error::Corrupted, format!("manifest {id}: {e}")))?;
+            let fs = fs.as_ref().ok_or_else(|| fail(Error::AccessDenied, format!("{path}: bez relace FS nelze cist program")))?;
+            let image = read_program(fs, path)?;
+            let name = path.rsplit('/').next().unwrap_or(path);
+            (String::from(name), image, Some(m))
+        }
     };
 
     // Program ze souboru se zavadecem: zavadec dostane vlastni relaci FS se
     // stejnou identitou a cestami (CONNECT na relaci volajiciho) a cestu
     // programu - knihovny z disku a $ORIGIN cte s pravy aplikace (DL-4c).
     let origin = match (&source, fs.as_ref()) {
-        (Source::Path(path), Some(fs)) if libos::spawn::needs_loader(&image) => {
+        (Source::Path(path) | Source::App { path, .. }, Some(fs)) if libos::spawn::needs_loader(&image) => {
             let own = fs.connect().map_err(|e| fail(e, "relace FS pro zavadec"))?;
             Some(Origin { fs: own.into_channel().into_handle(), path: path.clone() })
         }

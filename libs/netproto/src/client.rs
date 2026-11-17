@@ -15,15 +15,15 @@ use core::sync::atomic::{AtomicU64, Ordering};
 use core::time::Duration;
 
 use abi::time::WallTime;
-use libos::{Channel, Error, Handle, Result};
+use libos::{Channel, Error, Handle, Message, Result};
 
 pub use mux::CancelToken;
 use mux::{Mux, Wait};
 
-use crate::codec::{ReadAddr, Reader, WriteAddr, Writer};
 use crate::fw::{AppStats, AuditRecord};
+use crate::idl::{self, FromClient as Req};
 use crate::msg::{self, NO_DEADLINE};
-use crate::{Buffers, Info, MAX_DATAGRAM, MAX_IO, Policy, ntp, op, parse_reply};
+use crate::{Buffers, Info, MAX_DATAGRAM, MAX_IO, Policy, ntp, op};
 
 /// Termin operace: absolutni cas monotonnich hodin jadra v ns.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -70,45 +70,44 @@ impl Readiness {
     }
 }
 
-/// `READINESS` na kanalu socketu.
-fn readiness_of(m: &Arc<Mux>) -> Result<Readiness> {
-    let (_, mut handles) = call(m, op::READINESS, Writer::new(), Deadline::NONE, Wait::Immediate, None)?;
-    if handles.len() != 1 {
-        return Err(Error::Corrupted);
-    }
-    Ok(Readiness(libos::Event::from_handle(handles.remove(0))))
+/// Kontrola handlu v odpovedi (druh a prava podle `netproto.idl`).
+fn check(h: &Handle, kind: u32, rights: u32) -> bool {
+    libos::sys::handle_matches(h.raw(), kind, rights)
 }
 
-/// Posle dotaz a vrati telo odpovedi a handly.
-fn call(
-    m: &Arc<Mux>,
-    code: u32,
-    body: Writer,
-    deadline: Deadline,
-    wait: Wait,
-    cancel: Option<&CancelToken>,
-) -> Result<(Vec<u8>, Vec<Handle>)> {
-    let msg = m.call(code, deadline.0, &body.finish(), wait, cancel)?;
-    let rest = parse_reply(&msg.data)?.rest().to_vec();
-    Ok((rest, msg.handles))
+/// Dekodovani odpovedi vygenerovanym typem `idl::<Typ>`.
+macro_rules! reply {
+    ($t:ident, $m:expr) => {{
+        let m: Message = $m;
+        idl::$t::decode(&m.data, m.handles, idl::VERSION, &check)
+    }};
+}
+
+/// `READINESS` na kanalu socketu.
+fn readiness_of(m: &Arc<Mux>) -> Result<Readiness> {
+    let r = reply!(ReadinessReply, call_now(m, Req::Readiness {})?)?;
+    Ok(Readiness(libos::Event::from_handle(r.event)))
+}
+
+/// Posle pozadavek (vygenerovany `idl::FromClient`) a vrati odpoved.
+fn call(m: &Arc<Mux>, req: Req, deadline: Deadline, wait: Wait, cancel: Option<&CancelToken>) -> Result<Message> {
+    m.call(req, deadline.0, wait, cancel)
 }
 
 /// Dotaz bez cekani na sit.
-fn call_now(m: &Arc<Mux>, code: u32, body: Writer) -> Result<Vec<u8>> {
-    call(m, code, body, Deadline::NONE, Wait::Immediate, None).map(|(b, _)| b)
+fn call_now(m: &Arc<Mux>, req: Req) -> Result<Message> {
+    call(m, req, Deadline::NONE, Wait::Immediate, None)
+}
+
+/// `SOCK_ERROR`: chyba neblokujiciho pripojeni (0 = zadna).
+fn sock_error_of(m: &Arc<Mux>) -> Result<Option<Error>> {
+    let code = reply!(SockErrorReply, call_now(m, Req::SockError {})?)?.code;
+    Ok(if code == 0 { None } else { Some(Error::from_code(i64::from(code)).unwrap_or(Error::IoError)) })
 }
 
 /// `DUP`: novy kanal ke stejnemu socketu (pro jiny proces).
 fn dup_of(m: &Arc<Mux>) -> Result<Channel> {
-    one_channel(call(m, op::DUP, Writer::new(), Deadline::NONE, Wait::Immediate, None)?).map(|(_, ch)| ch)
-}
-
-/// Odpoved s prave jednim novym kanalem.
-fn one_channel((body, mut handles): (Vec<u8>, Vec<Handle>)) -> Result<(Vec<u8>, Channel)> {
-    if handles.len() != 1 {
-        return Err(Error::Corrupted);
-    }
-    Ok((body, Channel::from_handle(handles.remove(0))))
+    Ok(Channel::from_handle(reply!(DupReply, call_now(m, Req::Dup {})?)?.channel))
 }
 
 /// Relace u sluzby site (capability). Co smi, urcuji prava a omezeni,
@@ -134,23 +133,21 @@ impl Net {
         Mux::into_channel(self.mux)
     }
 
+    /// Verze protokolu sluzby (vyhrazena operace `VERSION` rameckovani v1;
+    /// starsi netd bez ni = verze 1).
+    pub fn protocol_version(&self) -> Result<idl::VersionReply> {
+        idl::VersionReply::decode(&call_now(&self.mux, Req::Version {})?.data)
+    }
+
     /// Stav rozhrani (pravo `INFO`).
     pub fn info(&self) -> Result<Info> {
-        let b = call_now(&self.mux, op::INFO, Writer::new())?;
-        Info::get(&mut Reader::new(&b))
+        Ok(reply!(InfoReply, call_now(&self.mux, Req::Info {})?)?.info.into())
     }
 
     /// Pocka, az ma rozhrani adresu (DHCP), nejvys `timeout`.
     pub fn wait_configured(&self, timeout: Option<Duration>) -> Result<Info> {
-        let (b, _) = call(
-            &self.mux,
-            op::WAIT_CONFIGURED,
-            Writer::new(),
-            Deadline::after(timeout),
-            Wait::Op,
-            None,
-        )?;
-        Info::get(&mut Reader::new(&b))
+        let m = call(&self.mux, Req::WaitConfigured {}, Deadline::after(timeout), Wait::Op, None)?;
+        Ok(reply!(WaitConfiguredReply, m)?.info.into())
     }
 
     /// Uzsi relace pro jiny program: prava `rights` (jen podmnozina
@@ -162,50 +159,28 @@ impl Net {
     /// Uzsi relace s identitou aplikace, dotazem na uzivatele a rozpoctem
     /// (init podle manifestu aplikace).
     pub fn restrict_with(&self, r: &crate::Restriction) -> Result<Net> {
-        let mut w = Writer::new();
-        r.put(&mut w);
-        let (_, ch) = one_channel(call(&self.mux, op::RESTRICT, w, Deadline::NONE, Wait::Immediate, None)?)?;
-        Ok(Net::new(ch))
+        let m = call_now(&self.mux, Req::Restrict { restriction: r.into() })?;
+        Ok(Net::new(Channel::from_handle(reply!(RestrictReply, m)?.session)))
     }
 
     /// Zaznamy auditu firewallu od poradoveho cisla `from` (nejvys `max`).
     /// Vraci zaznamy a cislo, od ktereho cist priste. Pravo `AUDIT`.
     pub fn audit(&self, from: u64, max: u16) -> Result<(Vec<AuditRecord>, u64)> {
-        let mut w = Writer::new();
-        w.u64(from).u16(max);
-        let b = call_now(&self.mux, op::AUDIT, w)?;
-        let mut r = Reader::new(&b);
-        let next = r.u64()?;
-        let n = r.u16()?;
-        let mut out = Vec::with_capacity(n as usize);
-        for _ in 0..n {
-            out.push(AuditRecord::get(&mut r)?);
-        }
-        Ok((out, next))
+        let r = reply!(AuditReply, call_now(&self.mux, Req::Audit { from, max })?)?;
+        Ok((r.records.into_iter().map(Into::into).collect(), r.next))
     }
 
     /// Aktivni profil site a provoz podle aplikaci. Pravo `AUDIT`.
     pub fn stats(&self) -> Result<(alloc::string::String, Vec<AppStats>)> {
-        let b = call_now(&self.mux, op::STATS, Writer::new())?;
-        let mut r = Reader::new(&b);
-        let profile = r.str()?;
-        let n = r.u16()?;
-        let mut out = Vec::with_capacity(n as usize);
-        for _ in 0..n {
-            out.push(AppStats::get(&mut r)?);
-        }
-        Ok((profile, out))
+        let r = reply!(StatsReply, call_now(&self.mux, Req::Stats {})?)?;
+        Ok((r.profile, r.apps.into_iter().map(Into::into).collect()))
     }
 
     /// Nastavi systemove servery DNS (pravo `CONFIGURE`); prazdny seznam =
     /// zpet servery z DHCP. Plati pro vsechny relace.
     pub fn set_dns(&self, servers: &[SocketAddr]) -> Result<()> {
-        let mut w = Writer::new();
-        w.u8(servers.len().min(8) as u8);
-        for s in servers.iter().take(8) {
-            w.socket_addr(*s);
-        }
-        call_now(&self.mux, op::SET_DNS, w).map(|_| ())
+        let servers = servers.iter().take(idl::MAX_DNS_SERVERS).map(|s| (*s).into()).collect();
+        reply!(SetDnsReply, call_now(&self.mux, Req::SetDns { servers })?).map(|_| ())
     }
 
     /// Preklad jmena systemovym resolverem (servery z DHCP), IPv4 i IPv6.
@@ -237,16 +212,7 @@ impl Net {
         deadline: Deadline,
         cancel: Option<&CancelToken>,
     ) -> Result<(Vec<IpAddr>, u32)> {
-        let mut w = Writer::new();
-        w.str(name).u8(family);
-        match server {
-            Some(s) => {
-                w.u8(1).socket_addr(s);
-            }
-            None => {
-                w.u8(0);
-            }
-        }
+        let req = Req::Resolve { name: name.into(), family, server: server.map(Into::into) };
         // Vlastni server muze cekat na dotaz firewallu.
         let (wait, deadline) = if server.is_some() {
             (Wait::Gated, deadline)
@@ -255,22 +221,15 @@ impl Net {
         } else {
             (Wait::Op, deadline)
         };
-        let (b, _) = call(&self.mux, op::RESOLVE, w, deadline, wait, cancel)?;
-        let mut r = Reader::new(&b);
-        let n = r.u16()?;
-        let mut addrs = Vec::with_capacity(n as usize);
-        for _ in 0..n {
-            addrs.push(r.ip()?);
-        }
-        Ok((addrs, r.u32()?))
+        let r = reply!(ResolveReply, call(&self.mux, req, deadline, wait, cancel)?)?;
+        Ok((r.addrs.into_iter().map(Into::into).collect(), r.ttl))
     }
 
     /// ICMP echo: vraci dobu odezvy.
     pub fn ping(&self, addr: IpAddr, seq: u16, size: u16, timeout: Duration) -> Result<Duration> {
-        let mut w = Writer::new();
-        w.ip(addr).u16(seq).u16(size);
-        let (b, _) = call(&self.mux, op::PING, w, Deadline::after(Some(timeout)), Wait::Gated, None)?;
-        Ok(Duration::from_nanos(Reader::new(&b).u64()?))
+        let req = Req::Ping { addr: addr.into(), seq, size };
+        let r = reply!(PingReply, call(&self.mux, req, Deadline::after(Some(timeout)), Wait::Gated, None)?)?;
+        Ok(Duration::from_nanos(r.rtt_ns))
     }
 
     /// Spojeni TCP (vychozi buffery).
@@ -293,12 +252,9 @@ impl Net {
         buffers: Buffers,
         cancel: Option<&CancelToken>,
     ) -> Result<TcpStream> {
-        let mut w = Writer::new();
-        w.socket_addr(addr);
-        buffers.put(&mut w);
-        let (b, ch) = one_channel(call(&self.mux, op::TCP_CONNECT, w, deadline, Wait::Gated, cancel)?)?;
-        let local = Reader::new(&b).socket_addr()?;
-        Ok(TcpStream::new(ch, local, addr))
+        let req = Req::TcpConnect { target: addr.into(), buffers: buffers.into() };
+        let r = reply!(TcpConnectReply, call(&self.mux, req, deadline, Wait::Gated, cancel)?)?;
+        Ok(TcpStream::new(Channel::from_handle(r.stream), r.local.into(), addr))
     }
 
     /// Spojeni TCP na jmeno: prelozi ho a zkusi adresy postupne.
@@ -319,10 +275,17 @@ impl Net {
     /// `listen` nebo `connect` z nej. `ADDRESS_IN_USE`, kdyz port drzi
     /// jiny socket.
     pub fn tcp_bind_addr(&self, addr: SocketAddr) -> Result<TcpBound> {
-        let mut w = Writer::new();
-        w.socket_addr(addr);
-        let (_, ch) = one_channel(call(&self.mux, op::TCP_BIND, w, Deadline::NONE, Wait::Immediate, None)?)?;
-        Ok(TcpBound { mux: Mux::new(ch) })
+        let r = reply!(TcpBindReply, call_now(&self.mux, Req::TcpBind { local: addr.into() })?)?;
+        Ok(TcpBound { mux: Mux::new(Channel::from_handle(r.bound)) })
+    }
+
+    /// Neblokujici spojeni (`TCP_CONNECT_START`, verze 2): socket hned,
+    /// pripojuje se na pozadi. Hotovo: [`TcpBound::current`] = spojeni
+    /// (`READINESS` WRITABLE); chyba: [`TcpBound::sock_error`].
+    pub fn tcp_connect_start(&self, addr: SocketAddr, buffers: Buffers) -> Result<TcpBound> {
+        let req = Req::TcpConnectStart { target: addr.into(), buffers: buffers.into() };
+        let r = reply!(TcpConnectStartReply, call_now(&self.mux, req)?)?;
+        Ok(TcpBound { mux: Mux::new(Channel::from_handle(r.bound)) })
     }
 
     /// Naslouchani TCP na mistnim portu (`0` = prideli sluzba); `backlog`
@@ -339,11 +302,9 @@ impl Net {
     /// Naslouchani na mistni adrese: `0.0.0.0` (vsechna rozhrani) nebo
     /// adresa rozhrani, jinak `ADDRESS_NOT_AVAILABLE`.
     pub fn tcp_listen_addr(&self, addr: SocketAddr, backlog: u16, buffers: Buffers) -> Result<TcpListener> {
-        let mut w = Writer::new();
-        w.socket_addr(addr).u16(backlog);
-        buffers.put(&mut w);
-        let (_, ch) = one_channel(call(&self.mux, op::TCP_LISTEN, w, Deadline::NONE, Wait::Immediate, None)?)?;
-        Ok(TcpListener { mux: Mux::new(ch) })
+        let req = Req::TcpListen { local: addr.into(), backlog, buffers: buffers.into() };
+        let r = reply!(TcpListenReply, call_now(&self.mux, req)?)?;
+        Ok(TcpListener { mux: Mux::new(Channel::from_handle(r.listener)) })
     }
 
     /// Socket UDP na mistnim portu (`0` = prideli sluzba).
@@ -358,11 +319,9 @@ impl Net {
 
     /// Socket UDP na mistni adrese (jako [`Net::tcp_listen_addr`]).
     pub fn udp_bind_addr(&self, addr: SocketAddr, buffers: Buffers) -> Result<UdpSocket> {
-        let mut w = Writer::new();
-        w.socket_addr(addr);
-        buffers.put(&mut w);
-        let (_, ch) = one_channel(call(&self.mux, op::UDP_BIND, w, Deadline::NONE, Wait::Immediate, None)?)?;
-        Ok(UdpSocket { mux: Mux::new(ch) })
+        let req = Req::UdpBind { local: addr.into(), buffers: buffers.into() };
+        let r = reply!(UdpBindReply, call_now(&self.mux, req)?)?;
+        Ok(UdpSocket { mux: Mux::new(Channel::from_handle(r.socket)) })
     }
 
     /// Dotaz NTP na `server`: presny cas a posun mistnich hodin. Hodiny
@@ -533,7 +492,7 @@ impl TcpStream {
 
     /// Ukonci zapis (druha strana dostane konec proudu), cteni zustava.
     pub fn shutdown_write(&self) -> Result<()> {
-        call_now(&self.mux, op::SHUTDOWN, Writer::new()).map(|_| ())
+        reply!(ShutdownReply, call_now(&self.mux, Req::Shutdown {})?).map(|_| ())
     }
 
     /// Kanal spojeni.
@@ -556,11 +515,8 @@ impl TcpStream {
     /// Spojeni z kanalu, ktery prisel od jineho procesu.
     pub fn from_channel(ch: Channel) -> Result<Self> {
         let s = Self::new(ch, SocketAddr::from(([0, 0, 0, 0], 0)), SocketAddr::from(([0, 0, 0, 0], 0)));
-        let b = call_now(&s.mux, op::ADDRS, Writer::new())?;
-        let mut r = Reader::new(&b);
-        let local = r.socket_addr()?;
-        let remote = r.socket_addr()?;
-        Ok(Self { local, remote, ..s })
+        let r = reply!(AddrsReply, call_now(&s.mux, Req::Addrs {})?)?;
+        Ok(Self { local: r.local.into(), remote: r.remote.into(), ..s })
     }
 
     /// Cteni s terminem a moznosti zruseni: pocet bajtu, 0 = konec proudu.
@@ -578,12 +534,8 @@ impl TcpStream {
         if buf.is_empty() {
             return Ok(0);
         }
-        let mut w = Writer::new();
-        w.u32(buf.len().min(MAX_IO) as u32);
-        if flags != 0 {
-            w.u8(flags);
-        }
-        let (b, _) = call(&self.mux, op::RECV, w, deadline, Wait::Op, cancel)?;
+        let req = Req::Recv { max: buf.len().min(MAX_IO) as u32, flags };
+        let b = reply!(RecvReply, call(&self.mux, req, deadline, Wait::Op, cancel)?)?.data;
         let n = b.len().min(buf.len());
         buf[..n].copy_from_slice(&b[..n]);
         Ok(n)
@@ -600,10 +552,8 @@ impl TcpStream {
         if buf.is_empty() {
             return Ok(0);
         }
-        let mut w = Writer::new();
-        w.bytes(&buf[..buf.len().min(MAX_IO)]);
-        let (b, _) = call(&self.mux, op::SEND, w, deadline, Wait::Op, None)?;
-        match Reader::new(&b).u32()? as usize {
+        let req = Req::Send { data: buf[..buf.len().min(MAX_IO)].to_vec() };
+        match reply!(SendReply, call(&self.mux, req, deadline, Wait::Op, None)?)?.accepted as usize {
             0 => Err(Error::TimedOut),
             n => Ok(n),
         }
@@ -641,8 +591,7 @@ impl crate::io::Write for &TcpStream {
 
 /// Mistni adresa od sluzby (meni se s adresou rozhrani, napr. po DHCP).
 fn local_addr_of(m: &Arc<Mux>) -> Result<SocketAddr> {
-    let b = call_now(m, op::LOCAL_ADDR, Writer::new())?;
-    Reader::new(&b).socket_addr()
+    Ok(reply!(LocalAddrReply, call_now(m, Req::LocalAddr {})?)?.local.into())
 }
 
 /// Navazany socket TCP (`bind` bez `listen`/`connect`): drzi port. `listen`
@@ -665,16 +614,12 @@ impl TcpBound {
     /// Co je socket ted (jiny kanal po `DUP`, napr. wineserver, ho mohl
     /// prevest); naslouchani a spojeni sdileji kanal tohoto objektu.
     pub fn current(&self) -> Result<BoundNow> {
-        let b = call_now(&self.mux, op::KIND, Writer::new())?;
-        match Reader::new(&b).u8()? {
-            crate::sock_kind::BOUND => Ok(BoundNow::Bound),
-            crate::sock_kind::LISTENER => Ok(BoundNow::Listener(TcpListener { mux: self.mux.clone() })),
-            crate::sock_kind::STREAM => {
-                let a = call_now(&self.mux, op::ADDRS, Writer::new())?;
-                let mut r = Reader::new(&a);
-                let local = r.socket_addr()?;
-                let remote = r.socket_addr()?;
-                Ok(BoundNow::Stream(TcpStream::with_mux(self.mux.clone(), local, remote)))
+        match reply!(KindReply, call_now(&self.mux, Req::Kind {})?)?.kind {
+            idl::SockKind::Bound => Ok(BoundNow::Bound),
+            idl::SockKind::Listener => Ok(BoundNow::Listener(TcpListener { mux: self.mux.clone() })),
+            idl::SockKind::Stream => {
+                let a = reply!(AddrsReply, call_now(&self.mux, Req::Addrs {})?)?;
+                Ok(BoundNow::Stream(TcpStream::with_mux(self.mux.clone(), a.local.into(), a.remote.into())))
             }
             _ => Err(Error::BadState),
         }
@@ -697,11 +642,25 @@ impl TcpBound {
 
     /// Naslouchani na portu navazani.
     pub fn listen(&self, backlog: u16, buffers: Buffers) -> Result<TcpListener> {
-        let mut w = Writer::new();
-        w.u16(backlog);
-        buffers.put(&mut w);
-        call_now(&self.mux, op::LISTEN, w)?;
+        reply!(ListenReply, call_now(&self.mux, Req::Listen { backlog, buffers: buffers.into() })?)?;
         Ok(TcpListener { mux: self.mux.clone() })
+    }
+
+    /// Neblokujici spojeni z portu navazani (`CONNECT_START`, verze 2).
+    pub fn connect_start(&self, addr: SocketAddr, buffers: Buffers) -> Result<()> {
+        let req = Req::ConnectStart { target: addr.into(), buffers: buffers.into() };
+        reply!(ConnectStartReply, call_now(&self.mux, req)?).map(|_| ())
+    }
+
+    /// Chyba neblokujiciho pripojeni (`SOCK_ERROR`, C `SO_ERROR`): `None` =
+    /// zadna; precteni ji vynuluje.
+    pub fn sock_error(&self) -> Result<Option<Error>> {
+        sock_error_of(&self.mux)
+    }
+
+    /// Event pripravenosti (WRITABLE = spojeno, ERROR = pripojeni selhalo).
+    pub fn readiness_start(&self) -> Result<Readiness> {
+        readiness_of(&self.mux)
     }
 
     /// Spojeni z portu navazani (termin a zruseni jako
@@ -713,12 +672,9 @@ impl TcpBound {
         buffers: Buffers,
         cancel: Option<&CancelToken>,
     ) -> Result<TcpStream> {
-        let mut w = Writer::new();
-        w.socket_addr(addr);
-        buffers.put(&mut w);
-        let (b, _) = call(&self.mux, op::CONNECT, w, deadline, Wait::Gated, cancel)?;
-        let local = Reader::new(&b).socket_addr()?;
-        Ok(TcpStream::with_mux(self.mux.clone(), local, addr))
+        let req = Req::Connect { target: addr.into(), buffers: buffers.into() };
+        let r = reply!(ConnectReply, call(&self.mux, req, deadline, Wait::Gated, cancel)?)?;
+        Ok(TcpStream::with_mux(self.mux.clone(), r.local.into(), addr))
     }
 }
 
@@ -763,11 +719,9 @@ impl TcpListener {
 
     /// Prijeti spojeni s terminem a moznosti zruseni.
     pub fn accept_ctx(&self, deadline: Deadline, cancel: Option<&CancelToken>) -> Result<(TcpStream, SocketAddr)> {
-        let (b, ch) = one_channel(call(&self.mux, op::ACCEPT, Writer::new(), deadline, Wait::Op, cancel)?)?;
-        let mut r = Reader::new(&b);
-        let remote = r.socket_addr()?;
-        let local = r.socket_addr()?;
-        Ok((TcpStream::new(ch, local, remote), remote))
+        let r = reply!(AcceptReply, call(&self.mux, Req::Accept {}, deadline, Wait::Op, cancel)?)?;
+        let remote = r.remote.into();
+        Ok((TcpStream::new(Channel::from_handle(r.stream), r.local.into(), remote), remote))
     }
 }
 
@@ -806,11 +760,11 @@ impl UdpSocket {
         if data.len() > MAX_DATAGRAM {
             return Err(Error::OutOfRange);
         }
-        let mut w = Writer::new();
-        w.socket_addr(to).bytes(data);
+        let req = Req::SendTo { target: to.into(), data: data.to_vec() };
         // Muze cekat na dotaz firewallu (neznamy cil) a na misto v plne
         // fronte socketu (sluzba nejvys 5 s).
-        call(&self.mux, op::SEND_TO, w, Deadline::after(Some(Duration::from_secs(5))), Wait::Gated, None).map(|_| ())
+        let m = call(&self.mux, req, Deadline::after(Some(Duration::from_secs(5))), Wait::Gated, None)?;
+        reply!(SendToReply, m).map(|_| ())
     }
 
     /// Prijme datagram: (delka, odesilatel). Delsi datagram se zkrati.
@@ -825,14 +779,10 @@ impl UdpSocket {
         deadline: Deadline,
         cancel: Option<&CancelToken>,
     ) -> Result<(usize, SocketAddr)> {
-        let mut w = Writer::new();
-        w.u32(buf.len().min(MAX_DATAGRAM) as u32);
-        let (b, _) = call(&self.mux, op::RECV_FROM, w, deadline, Wait::Op, cancel)?;
-        let mut r = Reader::new(&b);
-        let from = r.socket_addr()?;
-        let data = r.rest();
-        let n = data.len().min(buf.len());
-        buf[..n].copy_from_slice(&data[..n]);
-        Ok((n, from))
+        let req = Req::RecvFrom { max: buf.len().min(MAX_DATAGRAM) as u32 };
+        let r = reply!(RecvFromReply, call(&self.mux, req, deadline, Wait::Op, cancel)?)?;
+        let n = r.data.len().min(buf.len());
+        buf[..n].copy_from_slice(&r.data[..n]);
+        Ok((n, r.from.into()))
     }
 }

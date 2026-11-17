@@ -12,7 +12,7 @@ use crate::stack::{Stack, now_ns};
 use crate::{ping, resolve, tcp, udp};
 
 /// Nejvic zaznamu auditu v jedne odpovedi (zprava kanalu = 64 KiB).
-const AUDIT_BATCH: usize = 256;
+const AUDIT_BATCH: usize = netproto::idl::MAX_AUDIT;
 
 pub fn request(stack: &mut Stack, auth: &AuthRef, code: u32, until: u64, r: &mut Reader) -> Result<Step> {
     match code {
@@ -33,6 +33,7 @@ pub fn request(stack: &mut Stack, auth: &AuthRef, code: u32, until: u64, r: &mut
         op::TCP_CONNECT => tcp::connect(stack, auth, until, r),
         op::TCP_LISTEN => tcp::listen(stack, auth, r),
         op::TCP_BIND => crate::bound::bind(stack, auth, r),
+        op::TCP_CONNECT_START => crate::bound::connect_start_session(stack, auth, r),
         op::UDP_BIND => udp::bind(stack, auth, r),
         op::RESOLVE => resolve::start(stack, auth, until, r),
         op::PING => ping::start(stack, auth, until, r),

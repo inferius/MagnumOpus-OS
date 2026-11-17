@@ -370,9 +370,9 @@ pub trait Host {
     /// Volba vzhledu (`theme`): `system` = systemova (prihlasovaci
     /// obrazovka, ukon spravy), jinak uzivatele relace. `change` prazdne =
     /// jen precist, jinak ulozeny tvar `theme::Pref::apply`: `schema
-    /// svetly|tmavy|auto`, `kontrast ano|ne`, `pohyb ano|ne` (prikaz prevadi
+    /// svetly|tmavy|auto`, `kontrast ano|ne`, `pohyb ano|ne`, `cile ano|ne` (prikaz prevadi
     /// ze svych anglickych slov). Vraci volbu ve tvaru `schema kontrast
-    /// omezit_pohyb` (napr. `auto ne ne`); `NOT_SUPPORTED` = hostitel vzhled
+    /// omezit_pohyb vetsi_cile` (napr. `auto ne ne ne`); `NOT_SUPPORTED` = hostitel vzhled
     /// nema.
     fn appearance(&mut self, _system: bool, _change: &str) -> Result<String, abi::Error> {
         Err(abi::Error::NotSupported)

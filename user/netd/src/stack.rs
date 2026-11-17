@@ -276,6 +276,7 @@ impl Stack {
         });
         let gateway = self.gateway.map(IpAddr::V4);
         Info {
+            version: netproto::VERSION,
             mac: self.dev.info.mac,
             mtu: self.dev.info.mtu,
             link_up: self.dev.info.flags & netproto::link::FLAG_UP != 0,
