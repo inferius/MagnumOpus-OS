@@ -190,6 +190,23 @@ fn limits_match_library() {
 }
 
 #[test]
+fn stats_over_limit_sum_rest_under_star() {
+    let apps: Vec<AppStats> = (0..300u64).map(|i| AppStats { app: alloc::format!("a{i}"), sent: i, received: 1, sockets: 1 }).collect();
+    let refs: Vec<&AppStats> = apps.iter().collect();
+    let out = crate::fw::stats_reply(&refs);
+    assert_eq!(out.len(), idl::MAX_STATS);
+    // Nejvetsi provoz jmenovite, zbytek souctem pod `*`.
+    assert_eq!(out[0].app, "a299");
+    let rest = out.last().unwrap();
+    assert_eq!(rest.app, "*");
+    assert_eq!(rest.sockets, 300 - (idl::MAX_STATS as u64 - 1));
+    let total = |v: &[AppStats]| v.iter().map(|s| s.sent + s.received).sum::<u64>();
+    assert_eq!(total(&out), total(&apps));
+    // Pod limitem beze zmeny.
+    assert_eq!(crate::fw::stats_reply(&refs[..3]).len(), 3);
+}
+
+#[test]
 fn clip_keeps_char_boundary() {
     assert_eq!(crate::idl_conv::clip("abcd", 2), "ab");
     assert_eq!(crate::idl_conv::clip("a\u{10d}", 2), "a");

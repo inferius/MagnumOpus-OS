@@ -631,7 +631,7 @@ operace (`netproto::msg`):
   každém kanálu) → verze u32, nejstarší přijatá u32; starší netd bez ní
   odpoví `NOT_SUPPORTED` = verze 1 (`Net::protocol_version`).
 - Limity odpovědí (`netproto.idl`): `AUDIT` nejvýš 128 záznamů (další
-  přes `next`), text záznamu nejvýš 255 B, `STATS` nejvýš 256 aplikací,
+  přes `next`), text záznamu nejvýš 255 B, `STATS` nejvýš 256 položek (zbytek součtem pod `*`),
   `RESOLVE` nejvýš 256 adres; každá odpověď se tak vejde do zprávy
   kanálu.
 

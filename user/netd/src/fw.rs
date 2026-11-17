@@ -412,10 +412,11 @@ impl Firewall {
     }
 
     pub fn stats(&self, w: &mut Writer) {
-        // Limity protokolu (`netproto.idl`): odpoved se vejde do zpravy.
-        let n = self.stats.len().min(netproto::idl::MAX_STATS);
-        w.str(&netproto::idl_conv::clip(&self.profile, netproto::idl::MAX_PROFILE)).u16(n as u16);
-        for s in self.stats.values().take(n) {
+        w.str(&netproto::idl_conv::clip(&self.profile, netproto::idl::MAX_PROFILE));
+        let apps: Vec<&AppStats> = self.stats.values().collect();
+        let out = fw::stats_reply(&apps);
+        w.u16(out.len() as u16);
+        for s in &out {
             s.put(w);
         }
     }

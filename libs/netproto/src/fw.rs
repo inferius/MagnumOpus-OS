@@ -344,6 +344,28 @@ impl AuditRecord {
     }
 }
 
+/// Provoz pro odpoved `STATS`: nejvys `MAX_STATS` polozek (limit
+/// `netproto.idl`, odpoved se vejde do zpravy). Pri vic aplikacich jde
+/// `MAX_STATS - 1` s nejvetsim provozem jmenovite a zbytek souctem pod
+/// jmenem `*` (nic se potichu neztrati).
+pub fn stats_reply(apps: &[&AppStats]) -> Vec<AppStats> {
+    let max = crate::idl::MAX_STATS;
+    if apps.len() <= max {
+        return apps.iter().map(|s| (*s).clone()).collect();
+    }
+    let mut v: Vec<&AppStats> = apps.to_vec();
+    v.sort_by_key(|s| core::cmp::Reverse(s.sent.saturating_add(s.received)));
+    let mut out: Vec<AppStats> = v[..max - 1].iter().map(|s| (*s).clone()).collect();
+    let mut rest = AppStats { app: String::from("*"), ..AppStats::default() };
+    for s in &v[max - 1..] {
+        rest.sent = rest.sent.saturating_add(s.sent);
+        rest.received = rest.received.saturating_add(s.received);
+        rest.sockets = rest.sockets.saturating_add(s.sockets);
+    }
+    out.push(rest);
+    out
+}
+
 /// Provoz jedne aplikace (`STATS`).
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct AppStats {
