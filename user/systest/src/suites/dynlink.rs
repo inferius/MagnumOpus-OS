@@ -154,14 +154,15 @@ fn spawner_idle(s: &Startup) -> Result<(libos::Process, libos::Channel), alloc::
 
 /// Ceka na vysledky spoustecu a pritom ridi supervisor (`NARROW`
 /// a `RECONNECT` na listcich obsluhuje init).
-fn collect(s: &Startup, chans: &[libos::Channel], limit: Duration) -> Result<Vec<[u64; 7]>, alloc::string::String> {
+fn collect(_s: &Startup, chans: &[libos::Channel], limit: Duration) -> Result<Vec<[u64; 7]>, alloc::string::String> {
     let end = time::deadline_after(limit);
     let mut out: Vec<Option<[u64; 7]>> = chans.iter().map(|_| None).collect();
     while out.iter().any(Option::is_none) {
         if time::now() > end {
             return Err("spoustece nedobehly vcas".into());
         }
-        crate::supervisor::SUPERVISOR.lock().step(s, Some(time::deadline_after(Duration::from_millis(2))));
+        // Supervisor (NARROW, RECONNECT) ridi init behem sady.
+        time::sleep(Duration::from_millis(2));
         for (i, c) in chans.iter().enumerate() {
             if out[i].is_none()
                 && let Ok(m) = c.try_read()
@@ -226,12 +227,12 @@ fn spawn_batch(s: &Startup) -> TestResult {
 /// `NARROW`); init spousti dal z noveho korene. Klient libd v zavadeci
 /// (`dlopen`) je tentyz kod libos (`libos::libd`).
 fn libd_recovery(s: &Startup) -> TestResult {
-    let gen1 = crate::supervisor::SUPERVISOR.lock().generation("libd").ok_or("libd neni v registru")?;
+    let (gen1, _) = crate::ctl::generation(s, "libd")?.ok_or("libd neni v registru")?;
     // Spoustec s listkem, ktery prezije pad.
     let (_p, c) = spawner(s, 1)?;
     collect(s, core::slice::from_ref(&c), Duration::from_secs(60))?;
     kill_libd(s, true)?;
-    check!(crate::supervisor::SUPERVISOR.lock().generation("libd").is_some_and(|g| g > gen1), "nova generace libd");
+    check!(crate::ctl::generation(s, "libd")?.is_some_and(|(g, _)| g > gen1), "nova generace libd");
     // Init (korenove spojeni od adapteru) spousti dal.
     check_eq!(run(s, "dltest")? & 0xFF, 0, "dltest z initu po restartu libd");
     check_eq!(run(s, "dltest-rs")?, 0, "dltest-rs (dlopen) po restartu libd");
@@ -246,18 +247,15 @@ fn libd_recovery(s: &Startup) -> TestResult {
 /// Zabije libd a pocka (s rizenim supervisoru) na novou generaci.
 fn kill_libd(s: &Startup, wait_restart: bool) -> TestResult {
     // Zamerne ukonceni: pod --repeat se nepocita do limitu padu supervisoru.
-    let gen1 = crate::supervisor::SUPERVISOR.lock().kill_for_test("libd").map_err(|e| fail("ukonceni libd", e))?;
+    let gen1 = crate::ctl::kill(s, "libd").map_err(|e| alloc::format!("ukonceni libd: {e}"))?;
     if !wait_restart {
         return Ok(());
     }
+    // Restart dela supervisor initu (ridi ho behem sady).
     let end = time::deadline_after(Duration::from_secs(15));
     loop {
-        let g = {
-            let mut sup = crate::supervisor::SUPERVISOR.lock();
-            sup.step(s, Some(time::deadline_after(Duration::from_millis(20))));
-            if sup.is_running("libd") { sup.generation("libd") } else { None }
-        };
-        if g.is_some_and(|g| g > gen1) {
+        time::sleep(Duration::from_millis(20));
+        if crate::ctl::generation(s, "libd")?.is_some_and(|(g, running)| running && g > gen1) {
             return Ok(());
         }
         if time::now() > end {
@@ -267,7 +265,7 @@ fn kill_libd(s: &Startup, wait_restart: bool) -> TestResult {
 }
 
 /// Zprava od spoustece (supervisor se pritom ridi).
-fn reply_of(s: &Startup, c: &libos::Channel, limit: Duration) -> Result<Vec<u8>, alloc::string::String> {
+fn reply_of(_s: &Startup, c: &libos::Channel, limit: Duration) -> Result<Vec<u8>, alloc::string::String> {
     let end = time::deadline_after(limit);
     loop {
         if let Ok(m) = c.try_read() {
@@ -276,7 +274,7 @@ fn reply_of(s: &Startup, c: &libos::Channel, limit: Duration) -> Result<Vec<u8>,
         if time::now() > end {
             return Err("spoustec neodpovedel".into());
         }
-        crate::supervisor::SUPERVISOR.lock().step(s, Some(time::deadline_after(Duration::from_millis(2))));
+        time::sleep(Duration::from_millis(2));
     }
 }
 
@@ -286,15 +284,23 @@ fn reply_of(s: &Startup, c: &libos::Channel, limit: Duration) -> Result<Vec<u8>,
 /// zavadec posle `RECONNECT` na listek, ktery supervisor jeste nezna;
 /// pozadavek pocka v kanalu a po prevzeti listku a restartu libd projde.
 fn libd_crash_before_adopt(s: &Startup) -> TestResult {
+    // Supervisor initu stoji, dokud libd nespadne (`hook hold`): ADOPT
+    // spoustece musi zustat nezpracovany. Release i po chybe testu.
+    crate::ctl::hold(s)?;
+    let r = (|| -> TestResult {
     let (_p, c) = spawner_idle(s)?;
     c.write(b"hold", Vec::new()).map_err(|e| fail("hold", e))?;
     // Bez rizeni supervisoru: ADOPT spoustece zustane nezpracovany.
     let r = c.read(Some(time::deadline_after(Duration::from_secs(30)))).map_err(|e| fail("odpoved hold", e))?;
     check_eq!(r.data.as_slice(), b"ok".as_slice(), "dite nahralo knihovny");
     kill_libd(s, false)?;
+    crate::ctl::release(s)?;
     c.write(b"go", Vec::new()).map_err(|e| fail("go", e))?;
     let r = reply_of(s, &c, Duration::from_secs(60))?;
     let code = i64::from_le_bytes(r.get(..8).and_then(|b| b.try_into().ok()).ok_or("kratka odpoved")?);
     check_eq!(code, 0, "dlopen po padu libd pred prevzetim listku (0 = ok, 2 = chyba dlopen)");
     Ok(())
+    })();
+    let rel = crate::ctl::release(s);
+    r.and(rel)
 }

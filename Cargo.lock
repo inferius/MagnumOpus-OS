@@ -2113,7 +2113,6 @@ dependencies = [
  "testctl",
  "testkit",
  "theme",
- "ttyproto",
  "updateproto",
  "wire",
  "xxhash-rust",
@@ -3854,11 +3853,15 @@ dependencies = [
 name = "systest"
 version = "0.1.0"
 dependencies = [
+ "abi",
  "fsproto",
+ "launchproto",
  "libos",
+ "netproto",
  "spin 0.12.3",
  "testctl",
  "testkit",
+ "ttyproto",
 ]
 
 [[package]]
@@ -3941,6 +3944,10 @@ dependencies = [
 [[package]]
 name = "testctl"
 version = "0.1.0"
+dependencies = [
+ "abi",
+ "wire",
+]
 
 [[package]]
 name = "testkit"
@@ -3948,6 +3955,7 @@ version = "0.1.0"
 dependencies = [
  "fsproto",
  "libos",
+ "netproto",
 ]
 
 [[package]]

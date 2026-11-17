@@ -16,6 +16,7 @@ pub const TESTS: &[Test] = &[
     ("cekani s timeoutem -> TIMED_OUT", wait_timeout),
     ("wait_many vrati spravny index", wait_many_index),
     ("duplikace jen ubira prava", duplicate_rights),
+    ("HANDLE_INFO: druh a prava vlastniho handlu", handle_info),
     (
         "signal s nepovolenym bitem -> INVALID_ARGS",
         signal_bad_bits,
@@ -150,5 +151,23 @@ fn signal_bad_bits(_: &Startup) -> TestResult {
         Err(Error::InvalidArgs),
         "nastaveni TERMINATED"
     );
+    Ok(())
+}
+
+/// `HANDLE_INFO`: druh objektu a prava handlu (i po duplikaci s mensimi
+/// pravy), neplatny handle `BAD_HANDLE`.
+fn handle_info(_: &Startup) -> TestResult {
+    use libos::abi::ObjectType;
+    let e = Event::create().map_err(|e| fail("vytvoreni eventu", e))?;
+    let (kind, rights) = sys::handle_info(e.handle().raw()).map_err(|e| fail("HANDLE_INFO eventu", e))?;
+    check_eq!(kind, ObjectType::Event, "druh eventu");
+    check!(rights.contains(Rights::SIGNAL | Rights::WAIT), "prava eventu");
+    let weak = e.handle().duplicate(Some(Rights::WAIT)).map_err(|e| fail("dup", e))?;
+    check_eq!(sys::handle_info(weak.raw()).map_err(|e| fail("HANDLE_INFO dup", e))?, (ObjectType::Event, Rights::WAIT), "duplikat jen WAIT");
+    let (a, _b) = libos::Channel::create().map_err(|e| fail("kanal", e))?;
+    check_eq!(sys::handle_info(a.handle().raw()).map_err(|e| fail("HANDLE_INFO kanalu", e))?.0, ObjectType::Channel, "druh kanalu");
+    let v = libos::Vmo::create(4096).map_err(|e| fail("vmo", e))?;
+    check_eq!(sys::handle_info(v.handle().raw()).map_err(|e| fail("HANDLE_INFO vmo", e))?.0, ObjectType::MemoryObject, "druh vmo");
+    check_eq!(sys::handle_info(0x7fff_fff0).err(), Some(Error::BadHandle), "neplatny handle");
     Ok(())
 }

@@ -95,6 +95,10 @@ pub struct PageDef {
     pub descriptions: [String; 2],
     /// Skupina v menu (nadpis `###` v README).
     pub group: [String; 2],
+    /// Stranka je jen cesky (v README bez odkazu `en/`): zdroj pravdy je
+    /// `docs/cs`, anglictina se generuje pri vydani. Anglicky web ukaze
+    /// ceskou stranku s poznamkou; neni to chyba ani varovani.
+    pub en_missing: bool,
 }
 
 /// Precte stranky z README knihy: skupiny `### cs / en` a radky
@@ -126,18 +130,22 @@ pub fn parse_index(text: &str) -> Option<Vec<PageDef>> {
             let end = cell[start..].find(')')? + start;
             Some(cell[start..end].rsplit('/').next()?.to_string())
         };
-        let (Some(cs), Some(en)) = (target(cells[0]), target(cells[1])) else {
+        let Some(cs) = target(cells[0]) else {
             continue;
         };
+        let en_missing = target(cells[1]).is_none();
+        let en = target(cells[1]).unwrap_or_else(|| cs.clone());
         let name = |cell: &str| -> String {
             cell.find("](").map_or(String::new(), |e| cell[1..e].trim_start_matches('[').to_string())
         };
         let (dcs, den) = cells[2].split_once(" / ").unwrap_or((cells[2], cells[2]));
+        let en_name = if en_missing { name(cells[0]) } else { name(cells[1]) };
         pages.push(PageDef {
             files: [cs, en],
-            names: [name(cells[0]), name(cells[1])],
+            names: [name(cells[0]), en_name],
             descriptions: [dcs.to_string(), den.to_string()],
             group: group.clone(),
+            en_missing,
         });
     }
     if pages.is_empty() { None } else { Some(pages) }

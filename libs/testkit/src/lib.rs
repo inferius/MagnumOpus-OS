@@ -17,6 +17,9 @@ extern crate alloc;
 use alloc::string::String;
 use alloc::vec::Vec;
 
+pub mod nettest;
+pub mod stdapp;
+
 use fsproto::FsClient;
 use fsproto::perm::Acl;
 use libos::println;

@@ -8,13 +8,13 @@ use crate::object::event::Event;
 use crate::object::job::{Charge, Job, Pool};
 use crate::object::process::Process;
 use crate::object::wait::{self, deadline_after};
-use crate::object::{Error, Handle, HandleTable, KernelObject, Rights, Signals};
+use crate::object::{Error, Handle, HandleTable, KernelObject, ObjectType, Rights, Signals};
 use crate::sched::{self, Qos};
 
 pub const TESTS: &[(&str, fn())] = &[
     ("event a wait_many, timeout", events_wait_many),
     ("ping-pong mezi vlakny 2000x", ping_pong),
-    ("handly: prava, typy, generace", handles),
+    ("handly: prava, typy, generace, HANDLE_INFO", handles),
     ("procesy: adresni prostor, uvolneni", processes),
     (
         "handly: vycerpane generace se nepouziji",
@@ -110,6 +110,10 @@ fn handles() {
         Some(Error::WrongType)
     );
 
+    // HANDLE_INFO: druh objektu a prava konkretniho handlu.
+    assert_eq!(table.info(h).unwrap(), (ObjectType::Event, event.default_rights()));
+    assert_eq!(table.info(weak).unwrap(), (ObjectType::Event, Rights::WAIT | Rights::DUPLICATE));
+
     // Zavreny handle je neplatny i po znovupouziti slotu (generace).
     table.close(h).unwrap();
     assert_eq!(table.get(h, Rights::NONE).err(), Some(Error::BadHandle));
@@ -121,6 +125,7 @@ fn handles() {
         Some(Error::BadHandle)
     );
     assert_eq!(table.close(h).err(), Some(Error::BadHandle));
+    assert_eq!(table.info(h).err(), Some(Error::BadHandle));
 }
 
 fn processes() {

@@ -59,6 +59,19 @@ const DEDUP_BUDGET: u64 = 64;
 const SCRUB_BUDGET: u64 = 256;
 /// Jak dlouho bez pozadavku, nez scrub udela krok.
 const SCRUB_QUIET: Duration = Duration::from_millis(50);
+/// Scrub ustupuje pozadavkum, ale nehladovi: i pod trvalou zatezi udela
+/// krok ([`SCRUB_BUDGET`]) aspon jednou za tuto dobu (~1 MiB/s, pozadavky
+/// cekaji nejvys na jeden krok za sekundu).
+const SCRUB_FLOOR: Duration = Duration::from_secs(1);
+/// Dotazy na stav, ktere scrub neodsouvaji (`SCRUB_QUIET` se pocita jen od
+/// pozadavku, ktere neco chteji od svazku): jinak by uz sledovani stavu
+/// scrub zastavilo.
+const STATUS_OPS: &[u32] = &[fsproto::data::op::SCRUB_STATUS, fsproto::op::INFO];
+
+/// Je zprava jen dotaz na stav ([`STATUS_OPS`])?
+fn status_only(msg: &[u8]) -> bool {
+    msg.get(..4).is_some_and(|b| STATUS_OPS.contains(&u32::from_le_bytes([b[0], b[1], b[2], b[3]])))
+}
 /// Po restartu sluzby: jak dlouho neuklizet sirotky (klienti je stihnou
 /// znovu otevrit).
 const ORPHAN_GRACE: Duration = Duration::from_secs(30);
@@ -254,12 +267,16 @@ fn serve(svc: &mut Service, client: Channel, control: Channel) {
     let mut changed = false;
     let mut running = true;
     let mut last_request = time::now();
+    let mut last_scrub = time::now();
     while running {
         // V necinnosti (po commitu bez novych pozadavku) defragmentovat.
-        // Scrub s nizkou prioritou: jen kdyz `SCRUB_QUIET` neprisel zadny
-        // pozadavek; pak kroky po 1 MiB bez pauzy (pozadavek ceka nejvys
-        // na jeden krok).
-        let scrub_at = last_request.saturating_add(SCRUB_QUIET.as_nanos() as u64);
+        // Scrub s nizkou prioritou: kdyz `SCRUB_QUIET` neprisel zadny
+        // pozadavek (dotazy na stav se nepocitaji), kroky po 1 MiB bez pauzy
+        // (pozadavek ceka nejvys na jeden krok); pod trvalou zatezi aspon
+        // jeden krok za `SCRUB_FLOOR`.
+        let scrub_at = last_request
+            .saturating_add(SCRUB_QUIET.as_nanos() as u64)
+            .min(last_scrub.saturating_add(SCRUB_FLOOR.as_nanos() as u64));
         let mut deadline = if idle {
             time::now()
         } else if svc.scrubbing {
@@ -313,9 +330,8 @@ fn serve(svc: &mut Service, client: Channel, control: Channel) {
             }
             arm(&waiter, t.handle(), &mut tasks_key, &mut tasks_armed, Signals::READABLE);
         }
-        let mut quiet = false;
         match waiter.wait(Some(deadline)) {
-            Ok(fired) if fired.is_empty() => quiet = true,
+            Ok(fired) if fired.is_empty() => {}
             Ok(fired) => {
                 // Klic bez objektu (zavrena relace, skonceny proud) se ignoruje.
                 for (key, _) in fired {
@@ -372,9 +388,15 @@ fn serve(svc: &mut Service, client: Channel, control: Channel) {
             writeback(svc, &mut next_writeback);
             history(svc, &mut next_history);
             orphans(svc);
-            // Scrub jen kdyz klienti chvili nic nechteji (nizka priorita).
-            if quiet && time::now() >= last_request.saturating_add(SCRUB_QUIET.as_nanos() as u64) {
+            // Scrub kdyz klienti chvili nic nechteji (nizka priorita), pod
+            // trvalou zatezi aspon jeden krok za `SCRUB_FLOOR`.
+            let now = time::now();
+            if svc.scrubbing
+                && (now >= last_request.saturating_add(SCRUB_QUIET.as_nanos() as u64)
+                    || now >= last_scrub.saturating_add(SCRUB_FLOOR.as_nanos() as u64))
+            {
                 as_background(|| scrub(svc));
+                last_scrub = time::now();
             }
             poll_watches(svc, &mut sessions);
             media_pump(svc, &mut sessions);
@@ -438,7 +460,10 @@ fn serve_session(svc: &mut Service, sessions: &mut Vec<Session>, i: usize) -> Op
             Err(Error::ShouldWait) => return Some(did),
             Err(_) => return None,
         };
-        did = true;
+        // Dotaz na stav neni prace pro svazek (scrub kvuli nemu necouva).
+        if !status_only(&msg.data) {
+            did = true;
+        }
         // Klient poslal dalsi pozadavek, zatimco cekal na `JOURNAL_WATCH`:
         // nejdriv odpoved na cekani (ted, i kdyz prazdna) - poradi odpovedi
         // musi sedet s poradim pozadavku.

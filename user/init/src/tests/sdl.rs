@@ -26,7 +26,7 @@ use audioproto::session::{Capture, Recipe};
 use libos::{Channel, Error, Startup, println, time};
 
 use super::gui::{self as gt, State, pixel, settle, wait_window};
-use super::std_app::{Started, start_std_app};
+use testkit::stdapp::{Started, start_std_app};
 use super::{Test, TestResult, devices, fail};
 use crate::gui;
 use crate::{check, check_eq};

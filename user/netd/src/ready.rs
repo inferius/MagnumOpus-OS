@@ -102,6 +102,11 @@ fn compute(stack: &mut Stack, o: &mut Obj) -> Signals {
         // v `poll` hned pripraveny k zapisu s koncem, jako Linux).
         Kind::Session(_) | Kind::Bound(_) => {}
     }
+    // Neblokujici pripojeni selhalo: zapis i chyba (jako POSIX `POLLOUT
+    // | POLLERR` po neuspesnem `connect`).
+    if o.conn_error.is_some() {
+        bits = bits | ready::WRITABLE | ready::ERROR;
+    }
     bits
 }
 

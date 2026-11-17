@@ -76,6 +76,10 @@ impl ConnectReq {
     pub fn new(remote: SocketAddr, until: u64, buffers: Buffers) -> Self {
         Self { remote, until, buffers }
     }
+
+    pub fn remote(&self) -> SocketAddr {
+        self.remote
+    }
 }
 
 /// `TCP_CONNECT` na relaci.

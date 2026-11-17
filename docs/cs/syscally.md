@@ -422,6 +422,17 @@ stejného uživatele) a nic víc. Proces si svá vlákna umí vyjmenovat
 i [`PROCESS_THREADS`](#process_threads), nic nového tím nedostane. Chyby:
 `ACCESS_DENIED`, `INVALID_ARGS`, `NO_RESOURCES` (plná tabulka handlů).
 
+### `HANDLE_INFO`
+
+**[ověřeno v QEMU]** x86_64 i aarch64 (self-test jádra „handly: prava,
+typy, generace, HANDLE_INFO“, test userspace `zaklad: HANDLE_INFO`).
+`(handle) -> (práva << 32) | druh`. Číslo 82. Druh objektu
+(`abi::ObjectType`) a práva (`abi::Rights`) **vlastního** handlu
+volajícího - nic víc: žádné id objektu ani počty odkazů (únik informací
+mezi procesy). Stačí jakékoli právo. Použití: generovaný kód protokolů
+([IDL](idl.md#handly)) ověří druh a práva přijatých handlů. Chyby:
+`BAD_HANDLE`.
+
 ### `VMO_DIRTY`
 
 **[ověřeno v QEMU]** x86_64 i aarch64 (self-test jádra „sledovani zapisu"

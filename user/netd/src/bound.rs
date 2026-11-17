@@ -31,6 +31,9 @@ pub struct Bound {
     pub usage: Option<Usage>,
     /// Bezi `CONNECT` (dalsi `LISTEN`/`CONNECT` = `BAD_STATE`).
     pub busy: bool,
+    /// Naplanovane neblokujici pripojeni (`TCP_CONNECT_START`,
+    /// `CONNECT_START`): spusti ho `ops` jako vnitrni dotaz objektu (id 0).
+    pub start: Option<tcp::ConnectReq>,
 }
 
 impl Bound {
@@ -47,7 +50,31 @@ impl Bound {
 
 /// `TCP_BIND` na relaci.
 pub fn bind(stack: &mut Stack, auth: &AuthRef, r: &mut Reader) -> Result<Step> {
-    let bind = lo::bind_of(stack, r.socket_addr()?)?;
+    let b = new_bound(stack, auth, r.socket_addr()?)?;
+    let mut w = Writer::new();
+    w.socket_addr(b.bind.local(stack));
+    Ok(Step::Done(Ok(w), Some(Kind::Bound(b))))
+}
+
+/// `TCP_CONNECT_START` na relaci: navazany socket z docasneho portu (rodina
+/// podle cile) s naplanovanym pripojenim; kanal jde klientovi hned.
+pub fn connect_start_session(stack: &mut Stack, auth: &AuthRef, r: &mut Reader) -> Result<Step> {
+    let remote = r.socket_addr()?;
+    let buffers = Buffers::get(r)?;
+    auth.borrow().require(rights::TCP_CONNECT)?;
+    let any = match remote {
+        core::net::SocketAddr::V4(_) => core::net::SocketAddr::new(core::net::IpAddr::V4(core::net::Ipv4Addr::UNSPECIFIED), 0),
+        core::net::SocketAddr::V6(_) => core::net::SocketAddr::new(core::net::IpAddr::V6(core::net::Ipv6Addr::UNSPECIFIED), 0),
+    };
+    let mut b = new_bound(stack, auth, any)?;
+    b.start = Some(tcp::ConnectReq::new(remote, netproto::NO_DEADLINE, buffers));
+    let mut w = Writer::new();
+    w.socket_addr(b.bind.local(stack));
+    Ok(Step::Done(Ok(w), Some(Kind::Bound(b))))
+}
+
+fn new_bound(stack: &mut Stack, auth: &AuthRef, addr: core::net::SocketAddr) -> Result<Bound> {
+    let bind = lo::bind_of(stack, addr)?;
     {
         let a = auth.borrow();
         if !a.has(rights::TCP_CONNECT) && !a.has(rights::TCP_LISTEN) {
@@ -63,12 +90,29 @@ pub fn bind(stack: &mut Stack, auth: &AuthRef, r: &mut Reader) -> Result<Step> {
     let port = stack.take_port(PortProto::Tcp, bind.port)?;
     let bind = lo::Bind { port, ..bind };
     let app = app_name(&auth.borrow());
-    let mut w = Writer::new();
-    w.socket_addr(bind.local(stack));
-    Ok(Step::Done(
-        Ok(w),
-        Some(Kind::Bound(Bound { port, bind, auth: auth.clone(), app, usage: Some(usage), busy: false })),
-    ))
+    Ok(Bound { port, bind, auth: auth.clone(), app, usage: Some(usage), busy: false, start: None })
+}
+
+/// Zahaji `CONNECT` (blokujici i naplanovany): kontroly a navazovani.
+pub fn connect_now(stack: &mut Stack, b: &mut Bound, req: tcp::ConnectReq) -> Result<Step> {
+    let remote = req.remote();
+    if b.busy || b.usage.is_none() {
+        return Err(Error::BadState);
+    }
+    b.auth.borrow().require(rights::TCP_CONNECT)?;
+    // Cil musi byt dosazitelny z adresy navazani (rodina, loopback nebo
+    // sit).
+    let lo_target = lo::is_loopback(remote.ip());
+    if remote.is_ipv6() != b.bind.v6() {
+        return Err(Error::InvalidArgs);
+    }
+    if (lo_target && b.bind.lo.is_none()) || (!lo_target && !b.bind.net) {
+        return Err(Error::AddressNotAvailable);
+    }
+    b.busy = true;
+    let auth = b.auth.clone();
+    let step = tcp::connect_start(stack, &auth, req, Vec::new(), Some(b));
+    Ok(settled(b, step.unwrap_or_else(Step::err)))
 }
 
 /// Dotaz na kanalu navazaneho socketu. `Done(Ok, Some(kind))` = prevest
@@ -100,25 +144,22 @@ pub fn request(stack: &mut Stack, b: &mut Bound, code: u32, until: u64, r: &mut 
         op::CONNECT => {
             let remote = r.socket_addr()?;
             let buffers = Buffers::get(r)?;
-            if b.busy || b.usage.is_none() {
+            connect_now(stack, b, tcp::ConnectReq::new(remote, until, buffers))
+        }
+        op::CONNECT_START => {
+            let remote = r.socket_addr()?;
+            let buffers = Buffers::get(r)?;
+            if b.busy || b.usage.is_none() || b.start.is_some() {
                 return Err(Error::BadState);
             }
             b.auth.borrow().require(rights::TCP_CONNECT)?;
-            // Cil musi byt dosazitelny z adresy navazani (rodina, loopback
-            // nebo sit).
-            let lo_target = lo::is_loopback(remote.ip());
-            if remote.is_ipv6() != b.bind.v6() {
-                return Err(Error::InvalidArgs);
-            }
-            if (lo_target && b.bind.lo.is_none()) || (!lo_target && !b.bind.net) {
-                return Err(Error::AddressNotAvailable);
-            }
-            b.busy = true;
-            let auth = b.auth.clone();
-            let req = tcp::ConnectReq::new(remote, until, buffers);
-            let step = tcp::connect_start(stack, &auth, req, Vec::new(), Some(b));
-            Ok(settled(b, step.unwrap_or_else(Step::err)))
+            b.start = Some(tcp::ConnectReq::new(remote, netproto::NO_DEADLINE, buffers));
+            let mut w = Writer::new();
+            w.socket_addr(b.bind.local(stack));
+            Ok(Step::reply(Ok(w)))
         }
+        // Behem neblokujiciho pripojeni: data zatim nejdou (C `EAGAIN`).
+        op::SEND | op::RECV | op::SHUTDOWN if b.busy => Err(Error::ShouldWait),
         _ => Err(Error::NotSupported),
     }
 }

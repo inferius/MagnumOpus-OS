@@ -42,11 +42,12 @@ fn encode_decode_roundtrip() {
     }
 }
 
-/// Kazda chyba musi byt popsana v obou jazycich dokumentace.
+/// Kazda chyba musi byt popsana v dokumentaci (zdroj pravdy je cestina,
+/// anglictina se generuje pri vydani).
 #[test]
 fn every_error_is_documented() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs");
-    for doc in ["cs/chyby.md", "en/errors.md"] {
+    for doc in ["cs/chyby.md"] {
         let text = std::fs::read_to_string(root.join(doc)).unwrap_or_else(|e| panic!("{doc}: {e}"));
         for e in ALL {
             let heading = format!("### `{}` ({})", e.name(), e.code());
@@ -141,9 +142,10 @@ fn every_syscall_is_documented() {
         "VMO_SIZE",
         "VMO_DIRTY",
         "THREAD_SELF",
+        "HANDLE_INFO",
     ];
     assert_eq!(names.len() as u64, crate::syscall::COUNT);
-    for doc in ["cs/syscally.md", "en/syscalls.md"] {
+    for doc in ["cs/syscally.md"] {
         let text = std::fs::read_to_string(root.join(doc)).unwrap_or_else(|e| panic!("{doc}: {e}"));
         for name in names.iter().filter(|n| !n.is_empty()) {
             assert!(
@@ -311,4 +313,21 @@ fn loader_table_offsets() {
     assert_eq!(offset_of!(Interface, run_init), 88);
     assert_eq!(core::mem::size_of::<Interface>(), 96);
     assert!(crate::loader::has_field(96, 96) && !crate::loader::has_field(88, 96));
+}
+
+/// Systemove chyby jen v rozsahu -1..-999: -1000..-1999 jsou vlastni chyby
+/// protokolu (IDL, `docs/cs/idl.md`), nesmi se potkat.
+#[test]
+fn system_errors_stay_below_protocol_range() {
+    for e in crate::error::ALL {
+        assert!((-999..=-1).contains(&e.code()), "{e:?} = {}", e.code());
+    }
+}
+
+#[test]
+fn object_type_from_raw_round_trips() {
+    for k in crate::object::ObjectType::ALL {
+        assert_eq!(crate::object::ObjectType::from_raw(*k as u32), Some(*k));
+    }
+    assert_eq!(crate::object::ObjectType::from_raw(0), None);
 }
