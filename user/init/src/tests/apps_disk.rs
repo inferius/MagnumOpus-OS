@@ -28,7 +28,7 @@ use openwith::msg::Reply;
 use libos::initfs::Initfs;
 use libos::{Error, Startup, time};
 
-use super::gui::with;
+use super::gui::{settle, windows, with};
 use super::{TestResult, devices, fail};
 use crate::appdisk;
 use crate::check;
@@ -176,11 +176,28 @@ fn run(s: &Startup, fs: &FsClient) -> TestResult {
 
 /// Zadost "otevri cestu" v relaci testu; ridi sluzbu a supervisor, dokud
 /// neprijde odpoved.
-fn open_path(s: &Startup, sup: &mut Supervisor, path: &str, marker: Option<&str>) -> Result<Reply, String> {
+fn open_path(s: &Startup, st: &super::gui::State, sup: &mut Supervisor, path: &str, marker: Option<&str>) -> Result<Reply, String> {
+    // Predchozi dialog (zrusny Esc) musi zmizet, jinak by se jako
+    // "zobrazeny" vzal on.
+    if marker.is_some() {
+        let gone = time::deadline_after(Duration::from_secs(30));
+        while st.gui.status().map_err(|e| fail("stav kompozitoru", e))?.dialogs > 0 {
+            if time::now() > gone {
+                return Err(String::from("predchozi dialog nezmizel"));
+            }
+            sup.step(s, Some(time::deadline_after(Duration::from_millis(20))));
+        }
+    }
     let ep = crate::open::endpoint(TEST_SESSION).map_err(|e| fail("kanal sluzby", e))?;
     let (mine, theirs) = libos::Channel::create().map_err(|e| fail("kanal odpovedi", e))?;
     ep.write(&openwith::msg::request(path), alloc::vec![theirs.into_handle()]).map_err(|e| fail("zadost", e))?;
-    let end = time::deadline_after(Duration::from_secs(60));
+    let end = time::deadline_after(Duration::from_secs(120));
+    // Klavesy z QEMU az po stavu "dialog je na obrazovce a prijima vstup":
+    // kompozitor hlasi otevreny dialog, obrazovka je ustalena (snimek
+    // s dialogem je venku) a od toho uplynula ochranna doba vstupu dialogu
+    // (`comp::dialog::INPUT_DELAY`, 300 ms; drivejsi klavesu dialog
+    // zahodi). Pevne cekani od zadosti nestacilo na pretizenem hostiteli
+    // (snimek s dialogem se kreslil pres 300 ms).
     let mut said = false;
     loop {
         crate::open::poll(s, sup);
@@ -190,13 +207,23 @@ fn open_path(s: &Startup, sup: &mut Supervisor, path: &str, marker: Option<&str>
         if let Some(mk) = marker
             && !said
         {
-            // Dialog prijima vstup az chvili po zobrazeni (INPUT_DELAY).
-            time::sleep(Duration::from_millis(600));
-            libos::println!("{mk}");
-            said = true;
+            // Ustaleni po ohlaseni dialogu = snimek s dialogem je na
+            // displeji (klidna obrazovka dalsi snimky nekresli).
+            if st.gui.status().map_err(|e| fail("stav kompozitoru", e))?.dialogs >= 1 {
+                settle(&st.inspect)?;
+                time::sleep(Duration::from_millis(2 * 300));
+                libos::println!("{mk}");
+                said = true;
+            }
         }
         if time::now() > end {
-            return Err(format!("{path}: sluzba neodpovedela"));
+            let status = st.gui.status().map(|x| {
+                let mut t = String::new();
+                let _ = x.format(&mut t);
+                t
+            });
+            let wins: Vec<String> = windows(&st.inspect).unwrap_or_default().into_iter().map(|w| format!("{} ({}) fokus {}", w.title, w.app, w.focused)).collect();
+            return Err(format!("{path}: sluzba neodpovedela; klavesa z QEMU {}; kompozitor {status:?}; okna {wins:?}", if said { "poslana" } else { "neposlana (dialog se neukazal)" }));
         }
         sup.step(s, Some(time::deadline_after(Duration::from_millis(20))));
     }
@@ -212,13 +239,13 @@ fn origin_dialog(s: &Startup, st: &mut super::gui::State, sup: &mut Supervisor, 
     crate::open::set_dialog(st.gui.channel(guiproto::control::DIALOG.as_bytes()).map_err(|e| fail("kanal dialogu", e))?);
     let r = (|| {
         // Bez znacky: rovnou spusteni (selze az na jobu testovaci relace).
-        let a = open_path(s, sup, "/dokumenty/mistni.sonda", None)?;
+        let a = open_path(s, st, sup, "/dokumenty/mistni.sonda", None)?;
         check!(matches!(&a, Reply::Failed(m) if m.contains("nejde spustit")), format!("soubor bez znacky: {a:?}"));
         // Se znackou: dialog, Esc = zruseno.
-        let b = open_path(s, sup, "/dokumenty/stazeny.sonda", Some(QEMU_ORIGIN_ESC))?;
+        let b = open_path(s, st, sup, "/dokumenty/stazeny.sonda", Some(QEMU_ORIGIN_ESC))?;
         check!(matches!(&b, Reply::Failed(m) if m.contains("zrušeno")), format!("stazeny, Esc: {b:?}"));
         // Znovu, Enter = spustit.
-        let c = open_path(s, sup, "/dokumenty/stazeny.sonda", Some(QEMU_ORIGIN_ENTER))?;
+        let c = open_path(s, st, sup, "/dokumenty/stazeny.sonda", Some(QEMU_ORIGIN_ENTER))?;
         check!(matches!(&c, Reply::Failed(m) if m.contains("nejde spustit")), format!("stazeny, Enter: {c:?}"));
         // Znacka zustala.
         check!(fs.get_xattr("/dokumenty/stazeny.sonda", fsproto::perm::ORIGIN_XATTR).is_ok(), "znacka puvodu po spusteni zmizela");
