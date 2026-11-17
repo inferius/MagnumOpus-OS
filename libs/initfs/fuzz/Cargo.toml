@@ -1,0 +1,23 @@
+# Fuzz cile pro cargo-fuzz (libFuzzer; Linux nebo WSL), jednotne pres
+#   cargo xtask fuzz <cil> [--time 600]   (seznam: cargo xtask fuzz --list)
+# Samostatny workspace (neni v hlavnim). Initfs z ESP nebo z balicku aktualizace je cizi vstup az do overeni podpisu.
+[package]
+name = "initfs-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+initfs = { path = ".." }
+
+[[bin]]
+name = "initfs"
+path = "fuzz_targets/initfs.rs"
+test = false
+doc = false
+
+[workspace]

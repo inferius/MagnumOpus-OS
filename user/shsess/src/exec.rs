@@ -65,13 +65,13 @@ pub fn start(req: &Request) -> Option<Result<Box<dyn Running>, ShError>> {
         Ok(m) => m,
         Err(err) => return fail(err, "služba spouštění neodpověděla"),
     };
-    match parse_reply(&m.data) {
-        Ok(Ok(())) => {}
+    let vt_forced = match parse_reply(&m.data) {
+        Ok(Ok(flags)) => flags & launchproto::launched::TERMINAL_VT != 0,
         // Neznamy program: shell nabidne podobne jmeno.
         Ok(Err((Error::NotFound, _))) => return None,
         Ok(Err((err, text))) => return Some(Err(ShError::sys(err, text))),
         Err(err) => return fail(err, "odpověď služby"),
-    }
+    };
     let mut hs = m.handles.into_iter();
     let Some(process) = hs.next().map(Process::from_handle) else {
         return fail(Error::Corrupted, "chybí proces");
@@ -88,6 +88,8 @@ pub fn start(req: &Request) -> Option<Result<Box<dyn Running>, ShError>> {
         ttys,
         prompt: Some(prompt),
         asked: None,
+        watchers: Vec::new(),
+        vt_forced,
     })))
 }
 
@@ -106,6 +108,10 @@ struct Program {
     prompt: Option<Channel>,
     /// Prijata a jeste nezobrazena vyzva.
     asked: Option<SystemPrompt>,
+    /// Udalosti `WATCH_SIZE` (signal pri zmene velikosti, `SIGWINCH`).
+    watchers: Vec<libos::Event>,
+    /// Manifest: `[app] terminal = "vt"`.
+    vt_forced: bool,
 }
 
 impl Running for Program {
@@ -168,10 +174,18 @@ impl Running for Program {
             loop {
                 match ch.try_read() {
                     Ok(m) => {
-                        let out = TtyRequest::decode(&m.data).and_then(|r| self.ttys.handle(&r));
-                        // Udalost zmeny velikosti zatim neni (okno shellu
-                        // velikost programu nemeni): WATCH_SIZE bez handlu.
-                        let _ = ch.write(&ttyproto::encode_reply(out), Vec::new());
+                        // WATCH_SIZE: udalost, kterou `resize` signalizuje.
+                        let mut hs = Vec::new();
+                        let out = TtyRequest::decode(&m.data).and_then(|r| {
+                            let out = self.ttys.handle(&r)?;
+                            if r == TtyRequest::WatchSize {
+                                let ev = libos::Event::create()?;
+                                hs.push(ev.handle().duplicate(None)?);
+                                self.watchers.push(ev);
+                            }
+                            Ok(out)
+                        });
+                        let _ = ch.write(&ttyproto::encode_reply(out), hs);
                     }
                     Err(Error::ShouldWait) => break,
                     Err(_) => {
@@ -200,6 +214,31 @@ impl Running for Program {
 
     fn echo(&self) -> bool {
         self.ttys.mode.lflag & ttyproto::lflag::ECHO != 0
+    }
+
+    fn canonical(&self) -> bool {
+        self.ttys.mode.lflag & ttyproto::lflag::ICANON != 0
+    }
+
+    fn isig(&self) -> bool {
+        self.ttys.mode.lflag & ttyproto::lflag::ISIG != 0
+    }
+
+    fn onlcr(&self) -> bool {
+        let need = ttyproto::oflag::OPOST | ttyproto::oflag::ONLCR;
+        self.ttys.mode.oflag & need == need
+    }
+
+    fn vt_forced(&self) -> bool {
+        self.vt_forced
+    }
+
+    fn resize(&mut self, cols: u16, rows: u16) {
+        if self.ttys.resize(Size { rows, cols, xpixel: 0, ypixel: 0 }) {
+            for w in &self.watchers {
+                let _ = w.signal();
+            }
+        }
     }
 
     fn system_prompt(&mut self) -> Option<SystemPrompt> {

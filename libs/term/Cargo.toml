@@ -16,6 +16,9 @@ abi.workspace = true
 shlang = { path = "../shlang" }
 spin = "0.12"
 taskproto = { path = "../taskproto" }
+# Parser sekvenci VT (stavovy automat DEC/ANSI z Alacritty) pro emulator
+# terminalu programu (`emu`); mrizka a rezimy jsou nase.
+vte = { version = "0.15", default-features = false }
 noto-sans-mono-bitmap = { version = "0.4", default-features = false, features = ["regular", "size_16", "size_24", "unicode-basic-latin", "unicode-latin-1-supplement", "unicode-latin-extended-a", "unicode-specials"] }
 
 [dev-dependencies]

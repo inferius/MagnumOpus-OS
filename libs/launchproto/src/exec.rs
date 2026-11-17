@@ -16,8 +16,9 @@
 //! kanal terminalu programu, `ttyproto`; `vyzva` = systemova vyzva shellu
 //! pro sluzbu uctu, init ji preda accountd jen u programu se kanalem
 //! podpisu SSH, `accountproto::agent`). Odpoved na kanalu odpovedi:
-//! `status i32 (0 nebo kod abi::Error), popis str` a pri uspechu handle
-//! procesu (cekani a ukonceni).
+//! `status i32 (0 nebo kod abi::Error), popis str`, pri uspechu navic
+//! `priznaky u8` (`crate::launched`, napr. surovy terminal z manifestu)
+//! a handle procesu (cekani a ukonceni).
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -115,12 +116,13 @@ impl Exec {
     }
 }
 
-/// Odpoved: `Ok(())` (handle procesu jde ve zprave) nebo chyba s popisem.
-pub fn reply(result: core::result::Result<(), (Error, &str)>) -> Vec<u8> {
+/// Odpoved: `Ok(priznaky)` (`crate::launched`; handle procesu jde ve
+/// zprave) nebo chyba s popisem.
+pub fn reply(result: core::result::Result<u8, (Error, &str)>) -> Vec<u8> {
     let mut w = Writer::new();
     match result {
-        Ok(()) => {
-            w.i32(0).str("");
+        Ok(flags) => {
+            w.i32(0).str("").u8(flags);
         }
         Err((e, msg)) => {
             w.i32(e.code()).str(msg);
@@ -129,12 +131,12 @@ pub fn reply(result: core::result::Result<(), (Error, &str)>) -> Vec<u8> {
     w.finish()
 }
 
-pub fn parse_reply(b: &[u8]) -> Result<core::result::Result<(), (Error, String)>> {
+pub fn parse_reply(b: &[u8]) -> Result<core::result::Result<u8, (Error, String)>> {
     let mut r = Reader::new(b);
     let status = r.i32()?;
     let msg = r.str()?;
     if status == 0 {
-        return Ok(Ok(()));
+        return Ok(Ok(if r.is_empty() { 0 } else { r.u8()? }));
     }
     Ok(Err((Error::from_code(i64::from(status)).ok_or(Error::Corrupted)?, msg)))
 }

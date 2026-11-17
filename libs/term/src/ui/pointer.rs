@@ -16,6 +16,10 @@ impl App {
     /// nic samo nespusti). Ridici znaky krome tabulatoru (-> mezera) se
     /// zahodi.
     pub fn paste(&mut self, text: &str) {
+        // Surovy terminal: text patri programu (bracketed paste podle nej).
+        if self.vt_paste(text) {
+            return;
+        }
         let mut s: String = text
             .chars()
             .filter(|&c| c != '\r')

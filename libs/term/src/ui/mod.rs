@@ -7,6 +7,7 @@
 //! ([`App::frame`]) pro [`crate::screen`]. Pouziva ji textova a zachranna
 //! konzole (`user/console`) a stejne ji muze pouzit okno GUI.
 
+pub mod vtview;
 pub mod draw;
 pub mod editor;
 pub mod menu;
@@ -152,6 +153,9 @@ pub struct App {
     /// vraci dolu). Nejvetsi mozny posun spocita posledni snimek.
     pub scroll: usize,
     max_scroll: core::cell::Cell<usize>,
+    /// Posledni snimek byl dole: kreslil jen dve obrazovky historie,
+    /// `max_scroll` je proto jen dolni odhad.
+    short_draw: core::cell::Cell<bool>,
     pub connected: bool,
     /// Radky zadane pred pripojenim k relaci (odeslou se po `Attached`).
     pending: Vec<String>,
@@ -172,6 +176,15 @@ pub struct App {
     notice: Option<tasks::Notice>,
     /// Relace sluzby (karty v titulku okna GUI).
     sessions: Vec<sessions::SessionInfo>,
+    /// Surovy terminal programu (mrizka od relace, `vtview`).
+    pub vt: Option<vtview::VtView>,
+    /// Okno je samo terminal VT (SSH, seriova linka): surovy terminal jako
+    /// bajty programu (`VtRaw`), ne bunky.
+    pub vt_raw: bool,
+    /// Surovy terminal bezi v okne VT (passthrough).
+    vt_raw_active: bool,
+    /// Bajty programu k vypsani (okno VT).
+    vt_bytes: Vec<u8>,
 }
 
 /// Uvodni napoveda nove relace (blok bez prikazu).
@@ -213,6 +226,7 @@ impl App {
             fg: None,
             expect_start: false,
             max_scroll: core::cell::Cell::new(0),
+            short_draw: core::cell::Cell::new(false),
             connected: false,
             pending: Vec::new(),
             welcome: false,
@@ -224,6 +238,10 @@ impl App {
             task_sel: None,
             notice: None,
             sessions: Vec::new(),
+            vt: None,
+            vt_raw: false,
+            vt_raw_active: false,
+            vt_bytes: Vec::new(),
         }
     }
 
@@ -242,7 +260,8 @@ impl App {
 
     /// Prvni zpravy po pripojeni (nova relace, nebo `session`).
     pub fn start(&mut self, session: u64) {
-        self.out.push(ClientMsg::Hello { version: VERSION, cols: self.cols as u16, rows: self.rows as u16 });
+        let flags = if self.vt_raw { crate::proto::hello::VT_RAW } else { 0 };
+        self.out.push(ClientMsg::Hello { version: VERSION, cols: self.cols as u16, rows: self.rows as u16, flags });
         self.out.push(sessions::attach(session));
     }
 
@@ -252,8 +271,12 @@ impl App {
     }
 
     pub fn resize(&mut self, cols: usize, rows: usize) {
-        self.cols = cols.max(20);
-        self.rows = rows.max(6);
+        let (c, r) = (cols.max(20), rows.max(6));
+        if (c, r) != (self.cols, self.rows) {
+            self.cols = c;
+            self.rows = r;
+            self.vt_resized();
+        }
     }
 
     /// Cas pro animace a odhady (volat pravidelne).
@@ -273,7 +296,12 @@ impl App {
 
     /// Zprava od sluzby.
     pub fn on_msg(&mut self, m: ServerMsg) {
+        if self.vt_msg(&m) {
+            return;
+        }
         match m {
+            // Zpracovane v `vt_msg`.
+            ServerMsg::VtStart { .. } | ServerMsg::VtCells { .. } | ServerMsg::VtRaw { .. } | ServerMsg::VtEnd { .. } => {}
             ServerMsg::Welcome { .. } => self.connected = true,
             ServerMsg::Attached { session, cwd, blocks } => {
                 self.session = session;
@@ -556,6 +584,10 @@ impl App {
 
     /// Klavesa.
     pub fn key(&mut self, k: Key) {
+        // Surovy terminal: klavesy (i Ctrl+C) patri programu.
+        if self.vt_key(&k) {
+            return;
+        }
         // Posun vystupu funguje vzdy (i s nabidkou nebo v tabulce).
         let page = self.rows.saturating_sub(6).max(1);
         match k {
@@ -591,7 +623,8 @@ impl App {
     }
 
     fn scroll_by(&mut self, d: isize) {
-        let max = self.max_scroll.get();
+        // Ze spodu (kratky snimek) skutecny posun omezi az dalsi snimek.
+        let max = if self.short_draw.get() { SCROLL_MAX } else { self.max_scroll.get() };
         self.scroll = (self.scroll as isize + d).clamp(0, max as isize) as usize;
     }
 
@@ -836,6 +869,9 @@ impl App {
 
     /// Snimek obrazovky jako radky.
     pub fn draw(&self) -> Vec<Line> {
+        if let Some(v) = &self.vt {
+            return self.vt_draw(v);
+        }
         let t = &self.theme;
         let mut bottom: Vec<Line> = Vec::new();
         // Vyzva.
@@ -906,16 +942,19 @@ impl App {
 
         let area = self.rows.saturating_sub(bottom.len() + 1);
         // Bloky od konce, kolik se vejde (s posunem nahoru o `scroll`;
-        // historie nejvys SCROLL_MAX radku).
-        let want = area + SCROLL_MAX;
+        // historie nejvys SCROLL_MAX radku). Dole staci dve obrazovky:
+        // kazdy snimek rychleho vypisu by jinak kreslil celou historii.
+        let short = self.scroll == 0;
+        self.short_draw.set(short);
+        let want = if short { 2 * area } else { area + SCROLL_MAX };
         let mut body: Vec<Line> = Vec::new();
         for (bi, b) in self.blocks.iter().enumerate().rev() {
-            let mut lines = self.draw_block(bi, b);
-            lines.push(Line::new());
             let room = (want + 1).saturating_sub(body.len());
             if room == 0 {
                 break;
             }
+            let mut lines = self.draw_block(bi, b, room);
+            lines.push(Line::new());
             if lines.len() > room {
                 // Blok se cely nevejde: jeho konec (nejnovejsi radky).
                 let cut = lines.len() - room;
@@ -1023,7 +1062,9 @@ impl App {
         short_path(&self.cwd, (self.cols / 3).max(12))
     }
 
-    fn draw_block(&self, bi: usize, b: &UiBlock) -> Vec<Line> {
+    /// Radky bloku; z polozek jen konec, ktery naplni `room` radku
+    /// (zbytek by volajici stejne zahodil).
+    fn draw_block(&self, bi: usize, b: &UiBlock, room: usize) -> Vec<Line> {
         let t = &self.theme;
         let focused = matches!(self.focus, Focus::Block(i) | Focus::Filter(i) if i == bi);
         let mark_color = match b.ok {
@@ -1072,7 +1113,9 @@ impl App {
             out.push(Line::new().text(Some(Style::fg(t.ui.muted)), &alloc::format!("  ({} položek, mezera rozbalí)", b.items.len())).role(body(false, false)));
             return out;
         }
-        for (ii, it) in b.items.iter().enumerate() {
+        // Kolik polozek od konce staci: kazda dava aspon jeden radek.
+        let first = b.items.len().saturating_sub(room);
+        for (ii, it) in b.items.iter().enumerate().skip(first) {
             match it {
                 Item::Value(_) if b.table_item == Some(ii) => {
                     if let Some(t) = &b.table {

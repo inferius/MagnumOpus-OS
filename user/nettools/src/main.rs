@@ -7,7 +7,7 @@
 //! Prikazy a prepinace anglicky, hlaseni cesky. Navratovy kod: 0 uspech,
 //! 1 cil neodpovedel / spojeni selhalo, 2 spatne pouziti nebo bez site.
 
-#![feature(magnumopus_runtime, rustc_private)]
+#![feature(rustc_private)]
 
 use std::io::{BufRead, Read, Write};
 use std::net::{IpAddr, Shutdown, SocketAddr, TcpListener, TcpStream, UdpSocket};

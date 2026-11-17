@@ -105,6 +105,13 @@ impl Service {
         let fork = Box::new(s.interp.fork(Box::new(Builtins)));
         let interp = if detach { fork } else { Box::new(core::mem::replace(&mut s.interp, *fork)) };
         let sh = LineShared::new(main, env.new_notifier());
+        {
+            // Velikost a schopnosti okna pro surovy terminal programu.
+            let w = self.window;
+            let mut v = sh.vt.lock();
+            v.size = (w.cols, w.rows);
+            v.raw = w.raw;
+        }
         // `&`: od zacatku uloha na pozadi (sve klony si na konci zahodi sama -
         // relace jeji interpret nedostane).
         sh.detached.store(detach, Ordering::Release);
@@ -306,8 +313,15 @@ impl Service {
         let keep = self.keep_blocks;
         {
             let s = &mut self.sessions[i];
+            let raw_window = self.window.raw;
             for m in outbox {
-                if s.attached {
+                // Surovy terminal: okno VT dostane bajty, okno GUI bunky.
+                let skip = match &m {
+                    ServerMsg::VtCells { .. } => raw_window,
+                    ServerMsg::VtRaw { .. } => !raw_window,
+                    _ => false,
+                };
+                if s.attached && !skip {
                     link.send(&m);
                 }
                 apply(&mut s.blocks, keep, m);

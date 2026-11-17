@@ -21,6 +21,7 @@
 - `src/sshtest.rs` - sada `ssh`: klient OpenSSH hostitele (`ssh`, `scp`, `sftp`, klíče přes `ssh-keygen`) proti `sshd` v hostu přes hostfwd (`Helper::add_forward`); `run --ssh` přesměruje 2222 -> 22.
 - `src/update.rs` - aktualizace (`docs/cs/aktualizace.md`): vývojový klíč mimo repozitář (`update-key`, `MO_UPDATE_KEY`), `update-keys` do každého initfs (bez klíče systém aktualizace odmítne), balíček verze `target/update/<arch>` (manifest podepsaný `updateproto`, verze = čas sestavení) a HTTP server souborů balíčku (`serve-update`, jen `/<arch>/<soubor balíčku>`).
 - `src/updatetest.rs` - test aktualizací (`--only aktualizace`, i v plné sadě): dočasný klíč, verze 1-3 (3 = `echo` místo `accountd`, lhůta zdraví 10 s) a podvržené balíčky na pomocném serveru (`update::serve`), spouštěcí disk NVMe (`Options::boot_nvme`) s ESP se sloty a naším FS, 6 startů nad ním a 7. na virtio-blk (chyba bez ESP), kontrola stavu na ESP na hostiteli.
+- `src/fuzz/` - `cargo xtask fuzz <cil|all> [--time s]` (docs/cs/fuzz.md): registr cílů `TARGETS` (workspace `<crate>/fuzz`, bin, `max_len`, limit paměti), semena `seeds.rs` do `target/fuzz/seeds/<cil>`, běh ve WSL (`cargo +nightly fuzz run`, překlad `~/fuzz-target`, korpus `~/fuzz-corpus/<cil>`), nálezy `target/fuzz/artifacts/<cil>/`. Nový cíl = workspace + položka v `TARGETS` (test `targets_are_unique_and_exist`).
 - `src/drivers.rs` - `new-driver` a hledání ovladačů z manifestů; `src/usb/`, `src/venus/`, `*helper.rs` - USB obraz, generátor Venus, pomocné servery pro testy sítě.
 
 ## Invarianty

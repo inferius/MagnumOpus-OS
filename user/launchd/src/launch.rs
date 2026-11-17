@@ -165,8 +165,9 @@ fn params_vmo(block: &[u8]) -> Result<Vmo, Fail> {
     Ok(Vmo::from_handle(ro))
 }
 
-/// `LAUNCH`: vraci handly odpovedi `[proces, kanal k potomkovi]`.
-pub fn launch(d: &mut Launchd, r: &mut Reader, handles: Vec<Handle>) -> Result<Vec<Handle>, Fail> {
+/// `LAUNCH`: vraci handly odpovedi `[proces, kanal k potomkovi]` a data
+/// odpovedi (`launchproto::launched`).
+pub fn launch(d: &mut Launchd, r: &mut Reader, handles: Vec<Handle>) -> Result<(Vec<Handle>, Vec<u8>), Fail> {
     let req = Launch::decode(r).map_err(|e| fail(e, "neplatny pozadavek"))?;
     if handles.len() != req.roles.len() {
         return Err(fail(Error::InvalidArgs, "pocet handlu neodpovida rolim"));
@@ -284,7 +285,11 @@ pub fn launch(d: &mut Launchd, r: &mut Reader, handles: Vec<Handle>) -> Result<V
     start.push(StartHandle::tagged(tag::LAUNCH, own.into_handle()));
 
     let mut opts = Options::default();
+    let mut launched = 0u8;
     if let Some(m) = manifest.as_ref() {
+        if m.terminal_vt {
+            launched |= launchproto::launched::TERMINAL_VT;
+        }
         if let Some(s) = m.limits.stack {
             opts.stack_size = s;
         }
@@ -299,5 +304,5 @@ pub fn launch(d: &mut Launchd, r: &mut Reader, handles: Vec<Handle>) -> Result<V
         .map_err(|e| fail(e, format!("{name}: spusteni")))?;
     // Job zije s procesem (proces drzi svuj job); handle tu neni potreba.
     drop(job);
-    Ok(alloc::vec![process.into_handle(), control.into_handle()])
+    Ok((alloc::vec![process.into_handle(), control.into_handle()], alloc::vec![launched]))
 }

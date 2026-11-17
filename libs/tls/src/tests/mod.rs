@@ -8,6 +8,7 @@
 //! Let's Encrypt) [`crl`].
 
 mod crl;
+mod fuzz;
 mod revocation;
 
 use std::io::{Read as _, Write as _};

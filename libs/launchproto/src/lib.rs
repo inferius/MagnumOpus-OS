@@ -36,7 +36,8 @@ pub use wire::{Reader, Writer};
 pub mod op {
     /// `program str, priznaky u32, pocet roli u8, role u8..., blok
     /// parametru (zbytek)`; handly ve zprave v poradi roli. Odpoved:
-    /// handly `[proces, kanal k potomkovi]`.
+    /// handly `[proces, kanal k potomkovi]`, data `priznaky u8`
+    /// ([`launched`]).
     pub const LAUNCH: u32 = 1;
     /// `program str` -> `zdroj u8, cesta str, manifest u8` (kde by se
     /// program vzal; pro `which` a testy).
@@ -62,6 +63,13 @@ pub mod flags {
     /// kterym dava vic (kanal podpisu SSH).
     pub const INITFS_ONLY: u32 = 1 << 2;
     pub const ALL: u32 = ALLOW_FOREIGN | NET_NEEDS_MANIFEST | INITFS_ONLY;
+}
+
+/// Priznaky v datech odpovedi `LAUNCH` (co rekl manifest spusteneho
+/// programu volajicimu; starsi odpoved bez dat = 0).
+pub mod launched {
+    /// `[app] terminal = "vt"`: program chce surovy terminal hned.
+    pub const TERMINAL_VT: u8 = 1;
 }
 
 /// Co znamena handle v `LAUNCH`.

@@ -1,0 +1,37 @@
+# Fuzz cile pro cargo-fuzz (libFuzzer; Linux nebo WSL), jednotne pres
+#   cargo xtask fuzz <cil> [--time 600]   (seznam: cargo xtask fuzz --list)
+# Samostatny workspace (neni v hlavnim). Odpoved serveru je cizi vstup: zadna nesmi shodit program panikou ani pameti.
+[package]
+name = "httpc-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+httpc = { path = ".." }
+netproto = { path = "../../netproto" }
+abi = { path = "../../abi" }
+
+[[bin]]
+name = "h1"
+path = "fuzz_targets/h1.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "h2"
+path = "fuzz_targets/h2.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "hpack"
+path = "fuzz_targets/hpack.rs"
+test = false
+doc = false
+
+[workspace]

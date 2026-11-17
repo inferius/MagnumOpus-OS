@@ -99,6 +99,7 @@ fn run_in(s: &Startup, session: u64) -> TestResult {
         let (items, ok) = w.run(id, "std-exec-neni")?;
         check!(!ok && error_code(&items).as_deref() == Some("SH_UNKNOWN"), format!("neznamy program: {items:?}"));
         interactive(&w, id)?;
+        super::exec_vt::raw_terminal(&w, id)?;
         nettools(s, &w, id)?;
         w.ok(id, "rm ~/exec.txt ~/bez-site.mos")?;
         Ok(())

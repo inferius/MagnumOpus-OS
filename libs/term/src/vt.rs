@@ -134,6 +134,9 @@ pub fn message(m: &ServerMsg, theme: Option<&Theme>) -> String {
                 out.push('\n');
             }
         }
+        // Surovy terminal: okno VT dostava bajty programu (`VtRaw`) rovnou
+        // (`App::take_vt_bytes`), bunky jen okno GUI.
+        ServerMsg::VtStart { .. } | ServerMsg::VtCells { .. } | ServerMsg::VtRaw { .. } | ServerMsg::VtEnd { .. } => {}
         ServerMsg::Prompt { question, detail, choices, label, .. } => {
             out.push_str(&item(detail, theme));
             badge(&mut out, theme, label);
