@@ -432,14 +432,19 @@ data/...                      program data (optional)
   image without the program.
 - **Data:** xtask writes the contents of `data/` on `run` and `test` to the
   data disk under **`/extra/`** (e.g. `mob-browser /extra/zeleny-100.html`);
-  `build` and `image` only check them. **A USB image or an installation on
+  `build` and `image` only check them. The owner is the system and `/extra`
+  has a read-only `EVERYONE` grant (`LIST`, `TRAVERSE`, `READ`) inherited
+  by its contents: without it a person would not see the entry in a
+  listing or by path (fsd returns `NOT_FOUND`). **A USB image or an installation on
   hardware has no data** (the data disk exists only for runs in QEMU).
 - A helper process that should not be in the launcher or the palette (the
   browser content process) has `[app] hidden = true` in its manifest
   ([Applications](applications.md#hidden-helper-processes)).
 
-Suite `prohlizec`: `mob-browser /extra/zeleny-100.html` through launchd
-with role Gui, an FS session and its own job; in the window content point
+Suite `prohlizec`: the data in `/extra` is read by an FS session with a
+person's identity (as after login, `connect_as` with the Standard profile;
+no writing or deleting); `mob-browser /extra/zeleny-100.html` through
+launchd with role Gui, this user FS session and its own job; in the window content point
 (7, 50) white, (8, 8) and (107, 107) green, (108, 50) white. Without
 `--extra` the tests print `[preskoceno]` (skipped, not counted as
 failures). The second test of the requirement (kill the content process

@@ -74,6 +74,10 @@ pub const EXTRA_DIR: &str = "/extra";
 /// Zapise data z `--extra` (cesta v `data/`, soubor na hostiteli) na hotovy
 /// datovy disk do [`EXTRA_DIR`] (prepise stejne jmenovane). Jen pro beh
 /// (`run`, `test`); obraz USB a HW datovy disk nema.
+///
+/// Vlastnik je system (0); lide polozku bez prava ve vypisu ani cestou
+/// nevidi (fsd vrati `NOT_FOUND`), proto [`EXTRA_DIR`] dostane grant
+/// `EVERYONE` jen ke cteni (`LIST | TRAVERSE | READ`) dedeny na obsah.
 pub fn add_extra(path: &Path, files: &[(String, PathBuf)]) -> Result<()> {
     if files.is_empty() {
         return Ok(());
@@ -103,8 +107,10 @@ pub fn add_extra(path: &Path, files: &[(String, PathBuf)]) -> Result<()> {
         fs.truncate(&target, 0).map_err(|e| fs_err(&target, e))?;
         fs.write(&target, 0, &data).map_err(|e| fs_err(&target, e))?;
     }
+    let view = fs::Acl { flags: 0, grants: vec![fs::Grant { who: fs::EVERYONE, rights: fs::rights::VIEW, flags: fs::grant::BOTH }] };
+    fs.set_acl(EXTRA_DIR, Some(view)).map_err(|e| fs_err("prava /extra", e))?;
     fs.commit().map_err(|e| fs_err("commit", e))?;
-    println!("xtask: data --extra na datovem disku: {} souboru v {EXTRA_DIR}", files.len());
+    println!("xtask: data --extra na datovem disku: {} souboru v {EXTRA_DIR} (cteni pro vsechny uzivatele)", files.len());
     Ok(())
 }
 

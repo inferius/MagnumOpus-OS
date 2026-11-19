@@ -409,14 +409,19 @@ data/...                      data programů (volitelné)
   a jméno, které už v obrazu je. Nikdy tichý obraz bez programu.
 - **Data:** obsah `data/` zapíše xtask při `run` a `test` na datový disk
   do **`/extra/`** (např. `mob-browser /extra/zeleny-100.html`); `build`
-  a `image` data jen zkontrolují. **Obraz USB ani instalace na HW data
+  a `image` data jen zkontrolují. Vlastník je systém a `/extra` má grant
+  `EVERYONE` jen ke čtení (`LIST`, `TRAVERSE`, `READ`), děděný na obsah:
+  bez něj by položku člověk ve vypsání ani cestou neviděl (fsd vrací
+  `NOT_FOUND`). **Obraz USB ani instalace na HW data
   nemají** (datový disk vzniká jen pro běh v QEMU).
 - Pomocný proces, který nemá být ve spouštěči ani v paletě (proces obsahu
   prohlížeče), má v manifestu `[app] hidden = true`
   ([Aplikace](aplikace.md#skryté-pomocné-procesy)).
 
-Sada `prohlizec`: `mob-browser /extra/zeleny-100.html` přes launchd s rolí
-Gui, relací FS a vlastním jobem; v obsahu okna bod (7, 50) bílý, (8, 8)
+Sada `prohlizec`: data z `/extra` čte relace FS s identitou člověka (jako
+po přihlášení, `connect_as` s profilem Standard; zápis a mazání ne);
+`mob-browser /extra/zeleny-100.html` přes launchd s rolí Gui, touto relací
+FS uživatele a vlastním jobem; v obsahu okna bod (7, 50) bílý, (8, 8)
 a (107, 107) zelené, (108, 50) bílý. Bez `--extra` se testy vypíšou jako
 `[preskoceno]` (nepočítají se jako selhání). Druhý test z požadavku
 (zabít proces obsahu a čekat zešednutí okna) zatím chybí: test nemá jak
