@@ -11,6 +11,7 @@ mod audio_role;
 mod accounts;
 mod accounts_shell;
 mod exec;
+mod exec_gui;
 mod exec_vt;
 mod revoke;
 mod ssh_client;
