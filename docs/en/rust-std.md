@@ -340,6 +340,18 @@ and aarch64). They are launched by the `launchd` service
   manifest without `[network]` = no network even with `network(true)`. A
   program without a manifest (a helper) gets the network session as the
   parent passed it.
+- **Limits nest:** the child's job is a sub-job of the parent's job, so
+  the child's memory (thread stacks, memory objects) is charged to the
+  parent's budget as well. `[limits] memory` of the main process of a
+  multi-process application must cover its helper processes too (browser:
+  UI 64 MiB + content 128 MiB + network 64 MiB = 256 MiB in the UI
+  manifest). Exceeding it returns `NO_RESOURCES` even to a child that fits
+  its own limit (e.g. when creating a thread). An application thus never
+  exceeds the budget it was started with.
+- **Passing a handle in a message** needs the `TRANSFER` right (the kernel's
+  `CHANNEL_WRITE` returns `ACCESS_DENIED` otherwise); the handle travels
+  with its rights. To pass a channel end, duplicate it with at least
+  `READ`, `WRITE`, `WAIT` **and `TRANSFER`**.
 - **Difference from `posix_spawn` in C** ([cstd](cstd.md#processes-posix_spawn-and-waitpid)):
   `Command` and `posix_spawn` both pass the network by `MO_NET` in the
   child's environment (role Net); `Command` also with `network(true)`. The manifest rule is the same for both: for an

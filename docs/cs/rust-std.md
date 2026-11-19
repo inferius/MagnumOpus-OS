@@ -324,6 +324,18 @@ i aarch64). Spouští je služba `launchd` (`user/launchd`, protokol
   nerozšíří); manifest bez `[network]` = žádná síť ani s
   `network(true)`. Program bez manifestu (pomocný) dostane relaci sítě,
   jak ji rodič předal.
+- **Limity se vnořují:** job potomka je podjob jobu rodiče, takže paměť
+  potomka (zásobníky vláken, objekty paměti) se strhává i z rozpočtu
+  rodiče. `[limits] memory` hlavního procesu aplikace s více procesy musí
+  pokrýt i pomocné procesy (prohlížeč: UI 64 MiB + obsah 128 MiB + síť
+  64 MiB = 256 MiB v manifestu UI). Překročení vrátí `NO_RESOURCES`
+  i potomkovi, který se do svého limitu vejde (např. při vytváření
+  vlákna). Aplikace tak nikdy nepřekročí rozpočet, se kterým byla
+  spuštěna.
+- **Předání handlu zprávou** vyžaduje právo `TRANSFER` (jádro, `CHANNEL_WRITE`
+  jinak vrátí `ACCESS_DENIED`); handle cestuje se svými právy. Kdo chce
+  předat konec kanálu, musí ho duplikovat aspoň s `READ`, `WRITE`, `WAIT`
+  **a `TRANSFER`**.
 - **Rozdíl proti `posix_spawn` v C** ([cstd](cstd.md#procesy-posix_spawn-a-waitpid)):
   `Command` i `posix_spawn` předají síť podle `MO_NET` v prostředí
   potomka (role Net); `Command` navíc s `network(true)`. Pravidlo
