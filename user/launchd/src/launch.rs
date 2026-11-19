@@ -196,7 +196,7 @@ pub fn launch(d: &mut Launchd, slot: usize, r: &mut Reader, handles: Vec<Handle>
     let mut take = |role: Role| by_role.iter().position(|(r, _)| *r == role).map(|i| by_role.remove(i).1);
     let parent_job = Job::from_handle(take(Role::Job).ok_or_else(|| fail(Error::InvalidArgs, "chybi job volajiciho"))?);
     let fs = take(Role::Fs).map(|h| FsClient::new(Channel::from_handle(h)));
-    let net = take(Role::Net);
+    let mut net = take(Role::Net);
     let stdio: Vec<(u32, Handle)> = [(Role::Stdin, tag::STDIN), (Role::Stdout, tag::STDOUT), (Role::Stderr, tag::STDERR)]
         .into_iter()
         .filter_map(|(role, t)| take(role).map(|h| (t, h)))
@@ -305,15 +305,18 @@ pub fn launch(d: &mut Launchd, slot: usize, r: &mut Reader, handles: Vec<Handle>
         }
         _ => None,
     };
-    let net = match grant {
+    // Relace od initu je uz zuzena `[network]` potomka s jeho identitou
+    // (a priznakem `ask`): druhe zuzeni by netd odmitl (identitu ani
+    // `ask` nejde zmenit), proto jde potomkovi primo.
+    let granted = match grant {
         Some(mut g) => {
             g.parent_job = parent_job.info().map_err(|e| fail(e, "job volajiciho"))?.id;
-            drop(net);
-            Some(ask_init(d, &g)?.into_handle())
+            drop(net.take());
+            Some(ask_init(d, &g)?)
         }
-        None => net,
+        None => None,
     };
-    if net.is_none() && req.flags & flags::NET_FROM_MANIFEST != 0 && manifest.as_ref().is_some_and(|m| m.network.is_some()) {
+    if net.is_none() && granted.is_none() && req.flags & flags::NET_FROM_MANIFEST != 0 && manifest.as_ref().is_some_and(|m| m.network.is_some()) {
         let why = match (d.caller(slot), manifest.as_ref()) {
             (Some(c), Some(m)) => {
                 let g = Grant { parent_app: c.app.clone(), parent: c.source.clone(), parent_job: 0, child: source.clone() };
@@ -323,7 +326,9 @@ pub fn launch(d: &mut Launchd, slot: usize, r: &mut Reader, handles: Vec<Handle>
         };
         return Err(fail(Error::AccessDenied, format!("{name}: volajici nema relaci site a sit podle manifestu nedostane: {why}")));
     }
-    if let Some(h) = net {
+    if let Some(ch) = granted {
+        start.push(StartHandle::tagged(tag::NET, ch.into_handle()));
+    } else if let Some(h) = net {
         let ch = Channel::from_handle(h);
         // Program s manifestem dostane jen prunik site rodice a manifestu
         // (netd zuzuje relaci, nikdy nerozsiri); bez `[network]` nic.

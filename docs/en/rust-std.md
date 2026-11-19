@@ -364,7 +364,10 @@ and aarch64). They are launched by the `launchd` service
 ### Child network by manifest
 
 **[verified in QEMU]** x86_64 and aarch64 (suite `sit potomka`, programs
-`std-exec-app`, `std-exec-app-net`, `std-exec`, `std-exec-bez`).
+`std-exec-app`, `std-exec-app-net` with `ask` and destination rules like
+the browser network process, `std-exec`, `std-exec-bez`; also the same
+way as from the launcher: `appdisk::launch_app` with the user's FS
+session).
 
 An application whose main process has no network (the browser UI) starts
 its helper process with network (the network process). The child is to
@@ -391,7 +394,9 @@ message (`launchproto::netgrant`: parent id and origin, parent job number,
 child origin). Init does not rely on launchd: it reads the child's and the
 parent's manifests itself (initfs, on disk only a system-owned file),
 checks the rules again and creates the session from its root session
-narrowed by the child's `[network]`. The application identity in netd is
+narrowed by the child's `[network]`. launchd passes it to the child
+unchanged: narrowing it again with the same manifest would be refused by
+netd (the application identity and `ask` cannot change any more). The application identity in netd is
 **the child's id**, so firewall rules and the `ask` prompt apply to it; the
 user session (revocation) comes from the parent's job. A refusal =
 `ACCESS_DENIED` with a reason (returned to the caller as a launch error)

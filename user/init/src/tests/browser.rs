@@ -63,7 +63,7 @@ fn present(s: &Startup) -> TestResult {
 /// Relace FS s identitou cloveka (prvni uzivatel, skupina lidi), stejna
 /// jako po prihlaseni (`session::handle`, profil Standard). Ucet nemusi
 /// existovat: prava rozhoduje fsd podle identity.
-fn user_fs() -> Result<FsClient, String> {
+pub(super) fn user_fs() -> Result<FsClient, String> {
     let sys = devices().and_then(|d| d.fs.as_ref()).ok_or("sluzba fsd nebezi")?;
     let (_, fs) = sys.connect_as(ids::FIRST_USER, &[ids::GROUP_USERS], &Profile::Standard.user_mounts()).map_err(|e| fail("relace FS uzivatele", e))?;
     Ok(fs)
@@ -95,7 +95,7 @@ fn user_reads_data(_: &Startup) -> TestResult {
 
 /// Kompozitor a inspekce: sdilene se sadou `gui` (bezi-li po ni), jinak
 /// vlastni start (jako `sdl.rs`).
-fn ensure_gui(startup: &Startup) -> TestResult {
+pub(super) fn ensure_gui(startup: &Startup) -> TestResult {
     let mut g = gt::STATE.lock();
     if g.is_some() {
         return Ok(());
@@ -244,7 +244,13 @@ fn green_square(s: &Startup) -> TestResult {
 
 fn finish(s: &Startup) -> TestResult {
     present(s)?;
-    let Some(st) = gt::STATE.lock().take() else { return Ok(()) };
+    stop_gui();
+    Ok(())
+}
+
+/// Kompozitor sady skonci (ovladac displeje bezi dal pro dalsi sady).
+pub(super) fn stop_gui() {
+    let Some(st) = gt::STATE.lock().take() else { return };
     for a in &st.gui.apps {
         let _ = a.process.kill();
     }
@@ -254,5 +260,4 @@ fn finish(s: &Startup) -> TestResult {
     }
     // Ovladac displeje bezi dal pro dalsi sady (`gui::park_display`).
     gui::park_display(&st.gui.shared);
-    Ok(())
 }

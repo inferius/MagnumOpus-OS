@@ -346,7 +346,9 @@ i aarch64). Spouští je služba `launchd` (`user/launchd`, protokol
 ### Síť potomka podle manifestu
 
 **[ověřeno v QEMU]** x86_64 i aarch64 (sada `sit potomka`, programy
-`std-exec-app`, `std-exec-app-net`, `std-exec`, `std-exec-bez`).
+`std-exec-app`, `std-exec-app-net` s `ask` a pravidly cílů jako proces
+sítě prohlížeče, `std-exec`, `std-exec-bez`; i stejnou cestou jako ze
+spouštěče: `appdisk::launch_app` s relací FS uživatele).
 
 Aplikace, jejíž hlavní proces síť nemá (UI prohlížeče), spouští svůj
 pomocný proces se sítí (proces sítě). Potomek má dostat relaci podle
@@ -370,7 +372,9 @@ aplikace a původ programu; když platí obě pravidla a manifest potomka má
 (`launchproto::netgrant`: id a původ rodiče, číslo jobu rodiče, původ
 potomka). Init nespoléhá na launchd: manifest potomka i rodiče si přečte
 sám (initfs, na disku jen soubor systému), pravidla ověří znovu a relaci
-vytvoří ze své kořenové relace zúženou `[network]` potomka. Identita
+vytvoří ze své kořenové relace zúženou `[network]` potomka. launchd ji
+předá potomkovi beze změny: druhé zúžení stejným manifestem by netd
+odmítl (identitu aplikace ani `ask` už změnit nejde). Identita
 aplikace v netd je **id potomka**, takže pravidla firewallu a dotaz `ask`
 platí pro něj; relace uživatele (odvolání) podle jobu rodiče. Odmítnutí =
 `ACCESS_DENIED` s důvodem (vrátí se volajícímu jako chyba spuštění)
