@@ -155,10 +155,14 @@ fn run(session: u64, req: &Exec, stdio: Vec<Handle>, tty: Option<Handle>, prompt
     }
     // Program s `[window]` v manifestu: relace okna jako ze spoustece
     // (identita z manifestu, relace uzivatele v identite kvuli odvolani).
-    if let Some((w, l)) = window(session, program) {
-        roles.extend([Role::Gui, Role::GuiLease]);
-        handles.extend([w.into_handle(), l.into_handle()]);
-    }
+    let windowed = match window(session, program) {
+        Some((w, l)) => {
+            roles.extend([Role::Gui, Role::GuiLease]);
+            handles.extend([w.into_handle(), l.into_handle()]);
+            true
+        }
+        None => false,
+    };
     // Klient SSH: kanal podpisu u sluzby uctu (soukromy klic program nema)
     // a jen program z initfs (jmeno si nikdo jiny nevezme).
     // Job potomka si init necha (eskalace odvolani, `kill_programs`).
@@ -200,7 +204,11 @@ fn run(session: u64, req: &Exec, stdio: Vec<Handle>, tty: Option<Handle>, prompt
                 l.push(Program { session, app, job });
             }
             // Priznaky z manifestu (surovy terminal) jdou shellu dal.
-            Ok((hs, data.first().copied().unwrap_or(0)))
+            let mut fl = data.first().copied().unwrap_or(0);
+            if windowed {
+                fl |= launchproto::launched::WINDOW;
+            }
+            Ok((hs, fl))
         }
         Err((e, msg)) => Err((e, if msg.is_empty() { alloc::format!("{program}: {e}") } else { msg })),
     }

@@ -643,8 +643,12 @@ for f in (ls ~/Photos | where ext == "jpg") {
     (stdout as text, stderr as a note). Input is data from a pipe
     (`"a" | prog`). Without a pipe a text prompt appears after 300 ms of
     running and each entered line goes to the program (interactive stdin,
-    e.g. `nc`). Ctrl+C ends the program (`SH_INTERRUPTED`), a non-zero exit
-    code is `SH_EXIT`.
+    e.g. `nc`). If the program ends before anyone answers the prompt, the
+    session sends the window `PromptClosed` and the window closes the
+    prompt (the next line goes to the shell, not into a dead prompt). A
+    program with a window (`[window]`, the `launched::WINDOW` flag from the
+    exec service) gets no prompt at all and has its stdin closed. Ctrl+C
+    ends the program (`SH_INTERRUPTED`), a non-zero exit code is `SH_EXIT`.
   - The program gets its arguments as text in the order written
     (`ping x --count 2` = `x`, `--count`, `2`; `--name=value` = `--name`,
     `value`). `~` and `~/...` at the start of a text argument are expanded

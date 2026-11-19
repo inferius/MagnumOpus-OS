@@ -3,7 +3,9 @@
 //!
 //! Program s `[window]` v manifestu (`gui-probe-okno`) dostane z relace
 //! terminalu relaci okna jako ze spoustece a okno otevre; stejny program
-//! bez `[window]` (`gui-probe`) relaci nedostane.
+//! bez `[window]` (`gui-probe`) relaci nedostane. Program s oknem, ktery
+//! bezi dele nez prodleva vyzvy vstupu a sam skonci (zavreni okna), nedostane
+//! vyzvu vstupu a dalsi radek jde zase shellu.
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -66,6 +68,26 @@ fn run(s: &Startup, session: u64) -> TestResult {
         // "bez relace").
         let (items, ok) = w.run(id, "gui-probe okno")?;
         check!(!ok && !values(&items).iter().any(|v| v.contains("otevreno")), alloc::format!("program bez [window] dostal okno: {items:?}"));
+        // Program s oknem bezi vterinu a skonci: zadna vyzva vstupu
+        // (`launched::WINDOW`), blok skonci a dalsi radek zpracuje shell.
+        w.send(ClientMsg::Run { session: id, line: "gui-probe-okno chvili".into() })?;
+        let mut ours = None;
+        let mut out = Vec::new();
+        loop {
+            match w.recv()? {
+                ServerMsg::BlockStart { block, .. } if ours.is_none() => ours = Some(block),
+                ServerMsg::Ask { question, .. } => return Err(alloc::format!("program s oknem dostal vyzvu vstupu: {question}")),
+                ServerMsg::Item { item, block, .. } if Some(block) == ours => out.push(item),
+                ServerMsg::BlockEnd { ok, block, .. } if Some(block) == ours => {
+                    check!(ok, alloc::format!("gui-probe-okno chvili: {out:?}"));
+                    break;
+                }
+                _ => {}
+            }
+        }
+        check!(values(&out) == ["gui-probe: okno zavreno"], alloc::format!("vystup: {out:?}"));
+        let v = values(&w.ok(id, "\"zpet v shellu\"")?);
+        check!(v == ["zpet v shellu"], alloc::format!("dalsi radek po programu s oknem: {v:?}"));
         Ok(())
     })();
     let _ = proc.kill();

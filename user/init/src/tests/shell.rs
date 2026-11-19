@@ -92,6 +92,8 @@ impl Window {
                 // Vyzva pro vstup beziciho programu (bez odpovedi: program
                 // dobehne sam).
                 | ServerMsg::Ask { .. }
+                // Zrusena vyzva (program skoncil drive nez odpoved).
+                | ServerMsg::PromptClosed { .. }
                 // Adresar relace po kazdem bloku (vyzva okna).
                 | ServerMsg::Cwd { .. } => {}
                 other => return Err(alloc::format!("necekana zprava: {other:?}")),

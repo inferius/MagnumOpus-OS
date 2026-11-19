@@ -617,7 +617,11 @@ for f in (ls ~/Fotky | where ext == "jpg") {
   - Výstup programu jde do bloku po řádcích, jak přichází (stdout jako
     text, stderr jako poznámka). Vstup je data z roury (`"a" | prog`).
     Bez roury se po 300 ms běhu ukáže textová výzva a každý zadaný řádek
-    jde programu (interaktivní stdin, např. `nc`). Ctrl+C program ukončí
+    jde programu (interaktivní stdin, např. `nc`). Skončí-li program dřív,
+    než na výzvu někdo odpoví, relace oknu pošle `PromptClosed` a okno
+    výzvu zavře (další řádek jde shellu, ne do zaniklé výzvy). Program
+    s oknem (`[window]`, příznak `launched::WINDOW` od služby exec) výzvu
+    nedostane vůbec a stdin má zavřený. Ctrl+C program ukončí
     (`SH_INTERRUPTED`), nenulový návratový kód je `SH_EXIT`.
   - Argumenty dostane program v pořadí zápisu jako text (`ping x --count 2`
     = `x`, `--count`, `2`; `--jméno=hodnota` = `--jméno`, `hodnota`).

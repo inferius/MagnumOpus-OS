@@ -147,6 +147,8 @@ pub fn message(m: &ServerMsg, theme: Option<&Theme>) -> String {
             };
             paint(&mut out, theme, |t| Style { bold: true, ..Style::fg(t.ui.fg) }, &alloc::format!("{question} {opts} "));
         }
+        // Zrusena vyzva: radek s otazkou ukoncit (dalsi vstup jde shellu).
+        ServerMsg::PromptClosed { .. } => out.push('\n'),
         ServerMsg::Ask { question, secret, default, label, .. } => {
             badge(&mut out, theme, label);
             let d = if default.is_empty() || *secret { String::new() } else { alloc::format!(" [{default}]") };

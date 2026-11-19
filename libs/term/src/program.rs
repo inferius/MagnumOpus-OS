@@ -110,6 +110,11 @@ pub trait Running: Send {
     fn vt_forced(&self) -> bool {
         false
     }
+    /// Program ma vlastni okno (`[window]`): vstup z terminalu necte,
+    /// shell mu stdin zavre a vyzvu vstupu neukaze.
+    fn window(&self) -> bool {
+        false
+    }
     /// Nova velikost terminalu programu (`ttyproto`, udalost zmeny).
     fn resize(&mut self, _cols: u16, _rows: u16) {}
 }

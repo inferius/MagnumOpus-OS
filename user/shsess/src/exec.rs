@@ -65,8 +65,8 @@ pub fn start(req: &Request) -> Option<Result<Box<dyn Running>, ShError>> {
         Ok(m) => m,
         Err(err) => return fail(err, "služba spouštění neodpověděla"),
     };
-    let vt_forced = match parse_reply(&m.data) {
-        Ok(Ok(flags)) => flags & launchproto::launched::TERMINAL_VT != 0,
+    let (vt_forced, window) = match parse_reply(&m.data) {
+        Ok(Ok(flags)) => (flags & launchproto::launched::TERMINAL_VT != 0, flags & launchproto::launched::WINDOW != 0),
         // Neznamy program: shell nabidne podobne jmeno.
         Ok(Err((Error::NotFound, _))) => return None,
         Ok(Err((err, text))) => return Some(Err(ShError::sys(err, text))),
@@ -90,6 +90,7 @@ pub fn start(req: &Request) -> Option<Result<Box<dyn Running>, ShError>> {
         asked: None,
         watchers: Vec::new(),
         vt_forced,
+        window,
     })))
 }
 
@@ -112,6 +113,8 @@ struct Program {
     watchers: Vec<libos::Event>,
     /// Manifest: `[app] terminal = "vt"`.
     vt_forced: bool,
+    /// Program ma okno (`launched::WINDOW`).
+    window: bool,
 }
 
 impl Running for Program {
@@ -231,6 +234,10 @@ impl Running for Program {
 
     fn vt_forced(&self) -> bool {
         self.vt_forced
+    }
+
+    fn window(&self) -> bool {
+        self.window
     }
 
     fn resize(&mut self, cols: u16, rows: u16) {

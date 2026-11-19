@@ -85,6 +85,9 @@ pub mod flags {
 pub mod launched {
     /// `[app] terminal = "vt"`: program chce surovy terminal hned.
     pub const TERMINAL_VT: u8 = 1;
+    /// Program dostal relaci okna (`[window]`, sluzba exec initu): stdin
+    /// z terminalu necte, shell mu vyzvu vstupu neukazuje.
+    pub const WINDOW: u8 = 1 << 1;
 }
 
 /// Co znamena handle v `LAUNCH`.

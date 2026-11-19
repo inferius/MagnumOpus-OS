@@ -81,3 +81,5 @@ mod tests_wrap;
 mod tests_vtkeys;
 #[cfg(test)]
 mod tests_vt;
+#[cfg(test)]
+mod tests_prompt;

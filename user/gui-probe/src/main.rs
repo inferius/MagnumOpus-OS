@@ -117,6 +117,16 @@ fn run(mode: &str) -> i32 {
             println!("gui-probe: pripraveno");
             child.wait().ok().and_then(|s| s.code()).unwrap_or(-1)
         }
+        // Okno a vterina behu (dele nez prodleva vyzvy vstupu terminalu),
+        // pak konec: test programu s oknem z terminalu (`exec_gui.rs`).
+        "chvili" => match window() {
+            Ok(_ch) => {
+                std::thread::sleep(Duration::from_secs(1));
+                println!("gui-probe: okno zavreno");
+                0
+            }
+            Err(c) => c,
+        },
         "cekej" => {
             let ch = match window() {
                 Ok(ch) => ch,
