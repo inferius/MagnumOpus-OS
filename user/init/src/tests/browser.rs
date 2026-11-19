@@ -1,4 +1,4 @@
-//! Sada `prohlizec`: vnejsi std program `mob-browser` z `cargo xtask test
+//! Sada `prohlizec`: vnejsi std program `mo-browser` z `cargo xtask test
 //! --only prohlizec --extra <target/magnumopus-dist>` (repozitar
 //! MagnumOpus-Browser, `docs/cs/rust-std.md`, kapitola Vnejsi programy
 //! v obrazu).
@@ -9,7 +9,7 @@
 //! - data z `--extra` (`/extra` na datovem disku) cte clovek: relace FS
 //!   s identitou uzivatele jako po prihlaseni (`connect_as`, profil
 //!   Standard), ne relace initu (ta vidi vse); zapis a mazani ne,
-//! - `mob-browser /extra/zeleny-100.html` pres launchd s roli Gui (jako
+//! - `mo-browser /extra/zeleny-100.html` pres launchd s roli Gui (jako
 //!   `gui-probe`, `gui_role.rs`), relaci FS uzivatele (stranka z datoveho
 //!   disku) a vlastnim jobem (konec testu ukonci i proces obsahu); v obsahu
 //!   okna bod (7, 50) bily, (8, 8) a (107, 107) zelene, (108, 50) bily.
@@ -42,7 +42,7 @@ pub const TESTS: &[Test] = &[
     ("konec - kompozitor sady skonci", finish),
 ];
 
-const BROWSER: &str = "mob-browser";
+const BROWSER: &str = "mo-browser";
 const BROWSER_ID: &str = "org.magnumopus.browser";
 /// Stranka z `data/` adresare `--extra` (datovy disk, `/extra`).
 const PAGE: &str = "/extra/zeleny-100.html";
@@ -55,7 +55,7 @@ const GREEN: u32 = 0xFF00_8000;
 fn present(s: &Startup) -> TestResult {
     let fs = Initfs::open(s).map_err(|e| fail("initfs", e))?;
     if fs.find(BROWSER).is_none() {
-        return Err(skip("mob-browser neni v obrazu (spustte `cargo xtask test --only prohlizec --extra <MagnumOpus-Browser/target/magnumopus-dist>`)"));
+        return Err(skip("mo-browser neni v obrazu (spustte `cargo xtask test --only prohlizec --extra <MagnumOpus-Browser/target/magnumopus-dist>`)"));
     }
     Ok(())
 }
@@ -142,10 +142,10 @@ impl Drop for Browser {
     }
 }
 
-/// `mob-browser <args>` pres launchd: job, FS (relace testu), stdout,
+/// `mo-browser <args>` pres launchd: job, FS (relace testu), stdout,
 /// stderr, okno a listek od supervisoru testu.
 fn launch(s: &Startup, st: &State, sup: &mut Supervisor, args: &[&str]) -> Result<Browser, String> {
-    let info = gui::recipe(s, BROWSER).map_err(|e| fail("identita mob-browser", e))?;
+    let info = gui::recipe(s, BROWSER).map_err(|e| fail("identita mo-browser", e))?;
     let (session, lease) = sup.session(gui::NAME, info.encode()).map_err(|e| fail("relace okna", e))?;
     let _ = st;
     // Relace FS uzivatele (jako aplikace spustena v jeho relaci), ne initu.
@@ -199,7 +199,7 @@ fn drive<T>(s: &Startup, sup: &mut Supervisor, b: &mut Browser, what: &str, mut 
             return Ok(v);
         }
         match b.process.wait_exit(Some(0)) {
-            Ok(code) => return Err(format!("{what}: mob-browser skoncil s kodem {code}; {}", b.log())),
+            Ok(code) => return Err(format!("{what}: mo-browser skoncil s kodem {code}; {}", b.log())),
             Err(Error::TimedOut) => {}
             Err(e) => return Err(fail(what, e)),
         }

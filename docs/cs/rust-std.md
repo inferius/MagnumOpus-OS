@@ -424,7 +424,7 @@ data/...                      data programů (volitelné)
   program bez manifestu, neplatný manifest, soubor, který není ELF64,
   a jméno, které už v obrazu je. Nikdy tichý obraz bez programu.
 - **Data:** obsah `data/` zapíše xtask při `run` a `test` na datový disk
-  do **`/extra/`** (např. `mob-browser /extra/zeleny-100.html`); `build`
+  do **`/extra/`** (např. `mo-browser /extra/zeleny-100.html`); `build`
   a `image` data jen zkontrolují. Vlastník je systém a `/extra` má grant
   `EVERYONE` jen ke čtení (`LIST`, `TRAVERSE`, `READ`), děděný na obsah:
   bez něj by položku člověk ve vypsání ani cestou neviděl (fsd vrací
@@ -436,7 +436,7 @@ data/...                      data programů (volitelné)
 
 Sada `prohlizec`: data z `/extra` čte relace FS s identitou člověka (jako
 po přihlášení, `connect_as` s profilem Standard; zápis a mazání ne);
-`mob-browser /extra/zeleny-100.html` přes launchd s rolí Gui, touto relací
+`mo-browser /extra/zeleny-100.html` přes launchd s rolí Gui, touto relací
 FS uživatele a vlastním jobem; v obsahu okna bod (7, 50) bílý, (8, 8)
 a (107, 107) zelené, (108, 50) bílý. Bez `--extra` se testy vypíšou jako
 `[preskoceno]` (nepočítají se jako selhání). Druhý test z požadavku
