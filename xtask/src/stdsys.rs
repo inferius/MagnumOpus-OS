@@ -34,7 +34,7 @@ pub const STD_PROGRAMS: &[&str] = &["hello-std", "std-net", "std-proc", "std-htt
 /// sit nedostane) a sitove prikazy shellu (jeden program `nettools`,
 /// chovani podle `argv[0]`, kazdy s vlastnim manifestem).
 pub const STD_ALIASES: &[(&str, &str)] =
-    &[("std-exec-bez", "std-exec"), ("std-exec-vt", "std-exec"), ("std-exec-app", "std-exec"), ("std-exec-app-net", "std-exec"), ("ping", "nettools"), ("nc", "nettools"), ("resolve", "nettools"), ("ssh", "sshtools"), ("scp", "sshtools"), ("sftp", "sshtools")];
+    &[("std-exec-bez", "std-exec"), ("std-exec-vt", "std-exec"), ("std-exec-app", "std-exec"), ("std-exec-app-net", "std-exec"), ("gui-probe-okno", "gui-probe"), ("ping", "nettools"), ("nc", "nettools"), ("resolve", "nettools"), ("ssh", "sshtools"), ("scp", "sshtools"), ("sftp", "sshtools")];
 
 /// Knihovny se std pro sysroot C (`csysroot.rs`): `libc.a`.
 pub const STD_LIBS: &[&str] = &["cstd-libc"];

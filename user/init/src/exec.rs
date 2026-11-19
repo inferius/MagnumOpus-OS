@@ -153,6 +153,12 @@ fn run(session: u64, req: &Exec, stdio: Vec<Handle>, tty: Option<Handle>, prompt
         roles.push(Role::Tty);
         handles.push(t);
     }
+    // Program s `[window]` v manifestu: relace okna jako ze spoustece
+    // (identita z manifestu, relace uzivatele v identite kvuli odvolani).
+    if let Some((w, l)) = window(session, program) {
+        roles.extend([Role::Gui, Role::GuiLease]);
+        handles.extend([w.into_handle(), l.into_handle()]);
+    }
     // Klient SSH: kanal podpisu u sluzby uctu (soukromy klic program nema)
     // a jen program z initfs (jmeno si nikdo jiny nevezme).
     // Job potomka si init necha (eskalace odvolani, `kill_programs`).
@@ -197,6 +203,34 @@ fn run(session: u64, req: &Exec, stdio: Vec<Handle>, tty: Option<Handle>, prompt
             Ok((hs, data.first().copied().unwrap_or(0)))
         }
         Err((e, msg)) => Err((e, if msg.is_empty() { alloc::format!("{program}: {e}") } else { msg })),
+    }
+}
+
+/// Relace okna pro program z terminalu: jen s `[window]` v manifestu
+/// (initfs, i vnejsi programy z `--extra`, nebo aplikace z disku podle id).
+/// Bez kompozitoru (textovy rezim, SSH) nic: program pak okno nema, jako
+/// by ho nemel ze spoustece.
+fn window(session: u64, program: &str) -> Option<(Channel, Channel)> {
+    let initfs = crate::install::STARTUP_INITFS.get()?;
+    let info = match initfs.find(&alloc::format!("{program}.manifest.toml")).and_then(|t| core::str::from_utf8(t).ok()) {
+        Some(text) => {
+            conf::parse(text).ok()?.get_table("window")?;
+            crate::gui::recipe_in(initfs, program).ok()?
+        }
+        None => {
+            let a = crate::appdisk::find(program)?;
+            conf::parse(&a.manifest).ok()?.get_table("window")?;
+            crate::appdisk::recipe(&a, session).ok()?
+        }
+    };
+    let mut info = info;
+    info.session = session;
+    match crate::gui::app_session(&info) {
+        Ok(s) => Some(s),
+        Err(e) => {
+            println!("init: exec {program}: relace okna: {e}");
+            None
+        }
     }
 }
 

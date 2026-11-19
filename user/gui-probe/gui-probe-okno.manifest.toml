@@ -1,0 +1,12 @@
+# Test programu s oknem spusteneho z terminalu (user/init/src/tests/
+# exec_gui.rs): stejny program jako gui-probe, manifest s [window], takze
+# sluzba exec initu mu da relaci okna jako spoustec.
+[app]
+id = "org.magnumopus.gui-probe-okno"
+name = "Test okna z terminalu"
+
+[limits]
+memory = "32M"
+
+[window]
+instances = "multi"

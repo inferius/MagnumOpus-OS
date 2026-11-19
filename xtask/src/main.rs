@@ -1138,6 +1138,7 @@ const INITFS_FILES: &[(&str, &str)] = &[
     ("std-exec.manifest.toml", "user/std-exec/std-exec.manifest.toml"),
     ("std-exec-vt.manifest.toml", "user/std-exec/std-exec-vt.manifest.toml"),
     ("std-exec-app.manifest.toml", "user/std-exec/std-exec-app.manifest.toml"),
+    ("gui-probe-okno.manifest.toml", "user/gui-probe/gui-probe-okno.manifest.toml"),
     ("std-exec-app-net.manifest.toml", "user/std-exec/std-exec-app-net.manifest.toml"),
     ("ping.manifest.toml", "user/nettools/ping.manifest.toml"),
     ("nc.manifest.toml", "user/nettools/nc.manifest.toml"),

@@ -37,7 +37,7 @@ use core::time::Duration;
 
 use libos::{Handle, Port, Signals, Startup, println, time};
 
-pub use leases::queue_lease;
+pub use leases::{queue_lease, queue_session_lease};
 // DepMode a Kept pouzivaji adaptery sluzeb (zapojuji vlakna sluzeb).
 #[allow(unused_imports)]
 pub use service::{Dep, DepMode, Kept, Restart, Service, Spec, StartCtx, Started};

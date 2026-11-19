@@ -45,19 +45,26 @@ struct Pending {
 /// deti initu: spawn bezi i uvnitr kola supervisoru, kdy je zamceny):
 /// (sluzba, generace relace, konec supervisoru). Supervisor je prevezme na
 /// zacatku kola; klient muze listek pouzit hned (zprava pocka v kanalu).
-static PENDING: spin::Mutex<Vec<(&'static str, u64, Channel)>> = spin::Mutex::new(Vec::new());
+static PENDING: spin::Mutex<Vec<(&'static str, Vec<u8>, u64, Channel)>> = spin::Mutex::new(Vec::new());
 
 /// Listek k relaci sluzby `service` vydane na instanci `issued` (prazdny
 /// recept), bez cekani na supervisor: je-li volny, prevezme ho hned,
 /// jinak na zacatku pristiho kola. Vraci konec listku pro klienta.
 pub fn queue_lease(service: &'static str, issued: u64) -> Result<Channel> {
+    queue_session_lease(service, Vec::new(), issued)
+}
+
+/// Jako [`queue_lease`], ale s receptem relace (obnova `RECONNECT`
+/// a `NARROW` podle nej): relace okna pro programy z terminalu
+/// (`gui::app_session`).
+pub fn queue_session_lease(service: &'static str, recipe: Vec<u8>, issued: u64) -> Result<Channel> {
     let (client, server) = Channel::create()?;
     match super::SUPERVISOR.try_lock() {
-        Some(mut sup) => {
+        Some(mut sup) if sup.find(service).is_some() => {
             let i = sup.find(service).ok_or(Error::NotFound)?;
-            sup.insert_lease(i, Vec::new(), issued, server, None)?;
+            sup.insert_lease(i, recipe, issued, server, None)?;
         }
-        None => PENDING.lock().push((service, issued, server)),
+        _ => PENDING.lock().push((service, recipe, issued, server)),
     }
     Ok(client)
 }
@@ -66,10 +73,10 @@ impl Supervisor {
     /// Prevezme listky z [`queue_lease`] (zacatek kola).
     pub(super) fn adopt_pending(&mut self) {
         let list = core::mem::take(&mut *PENDING.lock());
-        for (service, issued, server) in list {
+        for (service, recipe, issued, server) in list {
             match self.find(service) {
                 Some(i) => {
-                    if let Err(e) = self.insert_lease(i, Vec::new(), issued, server, None) {
+                    if let Err(e) = self.insert_lease(i, recipe, issued, server, None) {
                         println!("init: listek {service} nelze prevzit: {e}");
                     }
                 }

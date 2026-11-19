@@ -150,8 +150,36 @@ impl CompdService {
     }
 }
 
+/// Generace bezici instance kompozitoru (listky relaci z [`app_session`]).
+static GENERATION: core::sync::atomic::AtomicU64 = core::sync::atomic::AtomicU64::new(1);
+
+/// Relace okna a listek pro aplikaci s identitou `info` mimo kolo
+/// supervisoru (vlakno `exec`: programy z terminalu). Relaci da kompozitor
+/// stejnym prikazem jako `CompdService::connect`, listek prevezme
+/// supervisor na zacatku kola (`supervisor::queue_session_lease`), takze
+/// obnova po padu kompozitoru funguje jako u aplikaci ze spoustece. V
+/// testech bez plochy kompozitor sady ([`TEST_COMPD`]).
+pub fn app_session(info: &ConnectInfo) -> Result<(Channel, Channel)> {
+    let compd = match GUI.lock().as_ref() {
+        Some(g) => g.shared.clone(),
+        #[cfg(feature = "tests")]
+        None => TEST_COMPD.lock().clone().ok_or(Error::ServiceUnavailable)?,
+        #[cfg(not(feature = "tests"))]
+        None => return Err(Error::ServiceUnavailable),
+    };
+    let recipe = info.encode();
+    let (_, mut h) = compd.lock().command(&recipe, Vec::new(), CONNECT_TIMEOUT)?;
+    if h.len() != 1 {
+        return Err(Error::Corrupted);
+    }
+    let session = Channel::from_handle(h.remove(0));
+    let lease = crate::supervisor::queue_session_lease(NAME, recipe, GENERATION.load(core::sync::atomic::Ordering::Acquire))?;
+    Ok((session, lease))
+}
+
 impl Service for CompdService {
     fn start(&mut self, ctx: &StartCtx) -> Result<Started> {
+        GENERATION.store(ctx.generation, core::sync::atomic::Ordering::Release);
         let fs = Initfs::open(ctx.startup)?;
         let image = fs.find("compd").ok_or(Error::NotFound)?;
         let mut s = self.shared.lock();
@@ -416,9 +444,13 @@ pub fn start(startup: &Startup) -> Result<Gui> {
 
 /// Identita aplikace `name` z manifestu v initfs (recept relace okna).
 pub fn recipe(startup: &Startup, name: &str) -> Result<ConnectInfo> {
-    let fs = Initfs::open(startup)?;
+    recipe_in(&Initfs::open(startup)?, name)
+}
+
+/// Jako [`recipe`] nad uz otevrenym initfs (vlakna initu, `exec`).
+pub fn recipe_in(fs: &Initfs, name: &str) -> Result<ConnectInfo> {
     let text = fs.find(&format!("{name}.manifest.toml")).and_then(|t| core::str::from_utf8(t).ok()).unwrap_or("");
-    let m = apps::manifest(&fs, name)?;
+    let m = apps::manifest(fs, name)?;
     let actions = match guiproto::action::parse_manifest(text) {
         Ok(a) => a,
         Err(e) => {
@@ -437,7 +469,7 @@ pub fn recipe(startup: &Startup, name: &str) -> Result<ConnectInfo> {
     // ne jejich vlastni manifest.
     // Vnejsi program z `--extra` (`extra.rs`) neni nikdy systemovy, i kdyby
     // to jeho manifest tvrdil: je sestaveny mimo repozitar systemu.
-    let external = crate::extra::programs(startup).iter().any(|p| p == name);
+    let external = crate::extra::programs_in(fs).iter().any(|p| p == name);
     let system = !external && conf::parse(text).ok().and_then(|t| t.get_bool("app.system")).unwrap_or(false);
     Ok(ConnectInfo {
         system,

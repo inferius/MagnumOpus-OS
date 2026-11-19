@@ -25,6 +25,11 @@ pub const LIST: &str = "extra-apps";
 /// Jmena vnejsich programu v initfs.
 pub fn programs(startup: &Startup) -> Vec<String> {
     let Ok(fs) = Initfs::open(startup) else { return Vec::new() };
+    programs_in(&fs)
+}
+
+/// Jako [`programs`] nad uz otevrenym initfs.
+pub fn programs_in(fs: &Initfs) -> Vec<String> {
     let Some(text) = fs.find(LIST).and_then(|t| core::str::from_utf8(t).ok()) else { return Vec::new() };
     text.lines().map(str::trim).filter(|l| !l.is_empty()).map(String::from).collect()
 }
