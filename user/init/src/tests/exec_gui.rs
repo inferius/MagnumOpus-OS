@@ -70,6 +70,7 @@ fn run(s: &Startup, session: u64) -> TestResult {
         check!(!ok && !values(&items).iter().any(|v| v.contains("otevreno")), alloc::format!("program bez [window] dostal okno: {items:?}"));
         // Program s oknem bezi vterinu a skonci: zadna vyzva vstupu
         // (`launched::WINDOW`), blok skonci a dalsi radek zpracuje shell.
+        let mut tasks = super::tasks::Watch::new("test-exec", true)?;
         w.send(ClientMsg::Run { session: id, line: "gui-probe-okno chvili".into() })?;
         let mut ours = None;
         let mut out = Vec::new();
@@ -86,6 +87,10 @@ fn run(s: &Startup, session: u64) -> TestResult {
             }
         }
         check!(values(&out) == ["gui-probe: okno zavreno"], alloc::format!("vystup: {out:?}"));
+        // Uloha aplikace z terminalu: jmeno a id z manifestu, po konci hotova.
+        tasks.until("uloha programu z terminalu", |t| {
+            t.iter().any(|t| t.who == "org.magnumopus.gui-probe-okno" && t.name.contains("Test okna z terminalu") && t.state.finished())
+        })?;
         let v = values(&w.ok(id, "\"zpet v shellu\"")?);
         check!(v == ["zpet v shellu"], alloc::format!("dalsi radek po programu s oknem: {v:?}"));
         programs_known(&w, id)?;

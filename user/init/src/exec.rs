@@ -131,6 +131,15 @@ fn err(e: Error, msg: impl Into<String>) -> Fail {
     (e, msg.into())
 }
 
+/// Jmeno aplikace z manifestu (initfs, aplikace z disku), jinak program.
+fn app_name(program: &str, id: &str) -> String {
+    let initfs = crate::install::STARTUP_INITFS.get();
+    if let Some(m) = initfs.and_then(|f| crate::apps::manifest(f, program).ok().flatten()).filter(|m| m.id == id) {
+        return m.name;
+    }
+    crate::appdisk::find(id).map(|a| a.name).unwrap_or_else(|| String::from(program))
+}
+
 /// Jmena programu, ktera by relace spustila (`launchproto::exec::LIST`):
 /// launchd je zna, `/system/bin` prohleda relaci FS uzivatele (jako pri
 /// spusteni).
@@ -227,6 +236,11 @@ fn run(session: u64, req: &Exec, stdio: Vec<Handle>, tty: Option<Handle>, prompt
             // Shell dostane [proces, kanal k potomkovi]; job zustane initu.
             if hs.len() >= 3 {
                 let job = libos::job::Job::from_handle(hs.remove(2));
+                // Aplikace s manifestem: uloha se jmenem a id z manifestu,
+                // pomocne procesy jsou procesy jejiho jobu.
+                if !app.is_empty() {
+                    crate::tasks::app(&app_name(program, &app), &app, &job);
+                }
                 let mut l = PROGRAMS.lock();
                 // Skoncene programy (job bez procesu) pryc.
                 l.retain(|p| p.job.processes().is_ok_and(|ps| ps.iter().any(|x| x.flags & libos::abi::job::proc_flags::FINISHED == 0)));
