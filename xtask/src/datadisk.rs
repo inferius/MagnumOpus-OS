@@ -68,6 +68,46 @@ pub fn create_with(path: &Path, wine: Option<&Path>) -> Result<PathBuf> {
     Ok(path.to_path_buf())
 }
 
+/// Adresar dat vnejsich programu (`--extra`, `extra.rs`) na datovem disku.
+pub const EXTRA_DIR: &str = "/extra";
+
+/// Zapise data z `--extra` (cesta v `data/`, soubor na hostiteli) na hotovy
+/// datovy disk do [`EXTRA_DIR`] (prepise stejne jmenovane). Jen pro beh
+/// (`run`, `test`); obraz USB a HW datovy disk nema.
+pub fn add_extra(path: &Path, files: &[(String, PathBuf)]) -> Result<()> {
+    if files.is_empty() {
+        return Ok(());
+    }
+    let dev = FileDevice::open(path)?;
+    let mut fs = Fs::mount(dev).map_err(|e| fs_err("pripojeni", e))?;
+    let mut dirs = std::collections::BTreeSet::new();
+    for (rel, full) in files {
+        let target = format!("{EXTRA_DIR}/{rel}");
+        // Adresare cesty od korene (vcetne EXTRA_DIR) jednou.
+        let mut at = 0;
+        while let Some(i) = target[at + 1..].find('/') {
+            let d = &target[..at + 1 + i];
+            if dirs.insert(d.to_string()) {
+                match fs.create(d, Kind::Dir) {
+                    Ok(()) | Err(fs::Error::AlreadyExists) => {}
+                    Err(e) => return Err(fs_err(d, e)),
+                }
+            }
+            at += 1 + i;
+        }
+        let data = std::fs::read(full).map_err(|e| format!("--extra: {}: {e}", full.display()))?;
+        match fs.create(&target, Kind::File) {
+            Ok(()) | Err(fs::Error::AlreadyExists) => {}
+            Err(e) => return Err(fs_err(&target, e)),
+        }
+        fs.truncate(&target, 0).map_err(|e| fs_err(&target, e))?;
+        fs.write(&target, 0, &data).map_err(|e| fs_err(&target, e))?;
+    }
+    fs.commit().map_err(|e| fs_err("commit", e))?;
+    println!("xtask: data --extra na datovem disku: {} souboru v {EXTRA_DIR}", files.len());
+    Ok(())
+}
+
 /// Klic stromu: relativni cesty, velikosti a casy zmeny vsech souboru.
 fn tree_key(tree: &Path) -> Result<u64> {
     use std::hash::{Hash, Hasher};

@@ -175,15 +175,18 @@ pub fn spawn_with_fds(s: Spawn, fds: Vec<crate::inherit::Export>) -> Result<(Chi
     }
     // Sit (role Net): vyslovne (`CommandExt::network`) nebo `MO_NET`
     // v prostredi potomka; vlastni zuzena relace se stejnou identitou.
+    // Bez vlastni relace (napr. UI aplikace bez `[network]`) potomek sit
+    // dostane jen podle sveho manifestu, kdyz je soucasti stejne aplikace
+    // (launchd se zepta initu, `launchproto::netgrant`); jinak launchd
+    // vrati ACCESS_DENIED s duvodem.
+    let mut launch_flags = 0;
     if s.network || crate::net::wanted(&env_for_net) {
         match crate::net::child_channel() {
             Ok(net) => {
                 roles.push(Role::Net);
                 handles.push(net.into_handle());
             }
-            Err(_) if !crate::net::available() && s.network => {
-                return Err((Error::AccessDenied, String::from("proces nema relaci site")));
-            }
+            Err(_) if !crate::net::available() => launch_flags |= launchproto::flags::NET_FROM_MANIFEST,
             Err(e) => libos::println!("osrt: relace site pro potomka {}: {e}, spoustim bez site", s.program),
         }
     }
@@ -224,7 +227,7 @@ pub fn spawn_with_fds(s: Spawn, fds: Vec<crate::inherit::Export>) -> Result<(Chi
             Err(e) => libos::println!("osrt: relace zvuku pro potomka {}: {e}, spoustim bez zvuku", s.program),
         }
     }
-    let req = Launch { program: s.program, flags: 0, roles, params }.encode(NEXT_ID.fetch_add(1, Ordering::Relaxed)).map_err(fail)?;
+    let req = Launch { program: s.program, flags: launch_flags, roles, params }.encode(NEXT_ID.fetch_add(1, Ordering::Relaxed)).map_err(fail)?;
     let (_, mut hs) = call(&launch.lock(), &req, handles)?;
     if hs.len() != 2 {
         return Err(fail(Error::Corrupted));

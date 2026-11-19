@@ -316,6 +316,9 @@ i aarch64). Spouští je služba `launchd` (`user/launchd`, protokol
   ([Síť](sit.md#předání-socketu-limity-identity-a-odvolání)), stdio.
   launchd nemá kořenová práva; přidává jen to, co rodič sám neumí: najde
   program, uplatní manifest a dá potomkovi vlastní kanál ke launchd.
+  Výjimka je síť pro pomocný proces stejné aplikace (kapitola
+  [Síť potomka podle manifestu](#síť-potomka-podle-manifestu)): tu vydá
+  init.
 - **Manifest potomka** (vedle programu, `<program>.manifest.toml`):
   limity jobu a síť = relace rodiče zúžená manifestem (netd zužuje, nikdy
   nerozšíří); manifest bez `[network]` = žádná síť ani s
@@ -339,6 +342,85 @@ i aarch64). Spouští je služba `launchd` (`user/launchd`, protokol
   procesu zatím nesděluje).
 - Chyba spuštění nese popis od launchd (např. „svazek X není připojen“,
   kód `NOT_MOUNTED`).
+
+### Síť potomka podle manifestu
+
+**[ověřeno v QEMU]** x86_64 i aarch64 (sada `sit potomka`, programy
+`std-exec-app`, `std-exec-app-net`, `std-exec`, `std-exec-bez`).
+
+Aplikace, jejíž hlavní proces síť nemá (UI prohlížeče), spouští svůj
+pomocný proces se sítí (proces sítě). Potomek má dostat relaci podle
+**svého** `[network]`, ne zúžením relace rodiče (ta není). Pravidlo
+(rozhodnutí uživatele 2026-11-19):
+
+- jen **stejná aplikace**: id rodiče je tečkový prefix id potomka
+  (`org.magnumopus.browser` -> `org.magnumopus.browser.net`, ne
+  `org.magnumopus.browserx`) **a** oba jsou nainstalované spolu: oba
+  z obrazu systému (initfs, i programy z `--extra`), nebo je potomek
+  program uvnitř `/apps/<id rodiče>/`,
+- jinak platí dřívější pravidlo (relace rodiče zúžená manifestem
+  potomka; rodič bez sítě = potomek bez sítě). Aplikace bez sítě si tak
+  nemůže síť půjčit přes cizí program se sítí (zmatený zástupce).
+
+Průběh: `std` rodiče bez relace sítě pošle s `network(true)` příznak
+`NET_FROM_MANIFEST` (dřív hned `PermissionDenied`). launchd si u každého
+kanálu, který sám vyrobil pro spuštěný program s manifestem, pamatuje id
+aplikace a původ programu; když platí obě pravidla a manifest potomka má
+`[network]`, zeptá se initu kanálem z řídicí zprávy `netgrant`
+(`launchproto::netgrant`: id a původ rodiče, číslo jobu rodiče, původ
+potomka). Init nespoléhá na launchd: manifest potomka i rodiče si přečte
+sám (initfs, na disku jen soubor systému), pravidla ověří znovu a relaci
+vytvoří ze své kořenové relace zúženou `[network]` potomka. Identita
+aplikace v netd je **id potomka**, takže pravidla firewallu a dotaz `ask`
+platí pro něj; relace uživatele (odvolání) podle jobu rodiče. Odmítnutí =
+`ACCESS_DENIED` s důvodem (vrátí se volajícímu jako chyba spuštění)
+a řádek do logu initu. Obsluha běží ve vlákně initu, ne ve smyčce
+supervisoru.
+
+### Vnější programy v obrazu (`--extra`)
+
+**[implementováno]** (host testy `xtask/src/extra_tests.rs`; test
+v QEMU sada `prohlizec` s programy prohlížeče **[navrženo]**, bez nich se
+přeskočí).
+
+`cargo xtask build|image|run|test --extra <adresář>` (lze opakovat) přidá
+do obrazu hotové std programy sestavené mimo repozitář systému (požadavek
+MagnumOpus-Browser 2, varianta A). Adresář má tvar:
+
+```text
+<arch>/<program>              ELF (statický, std pro MagnumOpus)
+<arch>/sysroot-fingerprint    otisk sysrootu, proti kterému se linkovalo
+<program>.manifest.toml       manifest (povinný pro každý program)
+data/...                      data programů (volitelné)
+```
+
+- Programy pro architekturu obrazu jdou do initfs jako `STD_PROGRAMS`
+  (jméno = jméno souboru, jen nahrávané segmenty), manifest vedle nich.
+  Spustit je jde jménem přes launchd (terminál, `std::process`, testy)
+  a ze spouštěče jako aplikaci relace (okno, zvuk, síť podle manifestu);
+  odznak „Systém“ nikdy, ani když to manifest tvrdí.
+- Otisk `<arch>/sysroot-fingerprint` se porovná s
+  `target/sysroot/<nightly>/lib/rustlib/<cíl>/lib/fingerprint`; neshoda =
+  chyba „program sestaven proti jinému sysrootu, v prohlížeči spusťte
+  znovu `cargo xtask mo-build`“. Každá změna std (i `libs/osrt`) otisk
+  změní.
+- Chyba je i chybějící adresář, adresář bez programů pro architekturu,
+  program bez manifestu, neplatný manifest, soubor, který není ELF64,
+  a jméno, které už v obrazu je. Nikdy tichý obraz bez programu.
+- **Data:** obsah `data/` zapíše xtask při `run` a `test` na datový disk
+  do **`/extra/`** (např. `mob-browser /extra/zeleny-100.html`); `build`
+  a `image` data jen zkontrolují. **Obraz USB ani instalace na HW data
+  nemají** (datový disk vzniká jen pro běh v QEMU).
+- Pomocný proces, který nemá být ve spouštěči ani v paletě (proces obsahu
+  prohlížeče), má v manifestu `[app] hidden = true`
+  ([Aplikace](aplikace.md#skryté-pomocné-procesy)).
+
+Sada `prohlizec`: `mob-browser /extra/zeleny-100.html` přes launchd s rolí
+Gui, relací FS a vlastním jobem; v obsahu okna bod (7, 50) bílý, (8, 8)
+a (107, 107) zelené, (108, 50) bílý. Bez `--extra` se testy vypíšou jako
+`[preskoceno]` (nepočítají se jako selhání). Druhý test z požadavku
+(zabít proces obsahu a čekat zešednutí okna) zatím chybí: test nemá jak
+získat handle procesu vnuka (jádro neumí ukončit proces podle čísla).
 
 ### Registr příkazů a instalace aplikací
 

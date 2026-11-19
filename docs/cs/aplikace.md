@@ -14,6 +14,7 @@ programu pro `std::process` [Rust std](rust-std.md#registr-příkazů-a-instalac
 | obraz systému | initfs (`gui::DESKTOP_APPS`, služby, nástroje) | `<program>.manifest.toml` v initfs | **[ověřeno v QEMU]** |
 | aplikace z disku | `/apps/<id>/` na systémovém FS | `/apps/<id>/app.manifest.toml` | **[ověřeno v QEMU]** x86_64 i aarch64 (sada `gui`) |
 | program ze souboru | libovolná cesta s právem spuštění | `<cesta>.manifest.toml` vedle programu | **[ověřeno v QEMU]** (Wine, `std procesy`) |
+| vnější program (`--extra`) | initfs, sestavený mimo repozitář (prohlížeč) | `<program>.manifest.toml` v initfs | **[implementováno]** ([Rust std](rust-std.md#vnější-programy-v-obrazu---extra)) |
 | balíček (archiv s podpisem) | — | v balíčku | **[navrženo]** |
 
 ## Aplikace z disku
@@ -86,6 +87,18 @@ Jméno programu hledá **jen launchd** (operace `LOOKUP` a `LAUNCH`,
 
 Spouštěč, „otevři cestu“ i spouštění ze shellu používají tenhle jeden
 registr.
+
+## Skryté pomocné procesy
+
+**[implementováno]** (host test `cargo test -p manifest`).
+
+`[app] hidden = true` v manifestu: program není ve spouštěči ani
+v paletě (spouštěč ho nedostane a init ho podle id nespustí), launchd ho
+jménem spustí dál. Pro pomocné procesy aplikace, které spouští jen ona
+sama (proces obsahu a proces sítě prohlížeče). Platí pro aplikace
+z disku i vnější programy z `--extra`; aplikace plochy z initfs jsou
+v pevném seznamu `gui::DESKTOP_APPS`. Síť pomocného procesu se řídí jeho
+manifestem ([Rust std](rust-std.md#síť-potomka-podle-manifestu)).
 
 ## Testy
 

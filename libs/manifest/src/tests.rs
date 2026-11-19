@@ -96,6 +96,9 @@ fn minimal_manifest_has_no_network() {
     assert!(Manifest::parse("[app]\nid = \"org.x\"\nterminal = \"vt\"\n").unwrap().terminal_vt);
     assert!(!Manifest::parse("[app]\nid = \"org.x\"\nterminal = \"line\"\n").unwrap().terminal_vt);
     assert!(Manifest::parse("[app]\nid = \"org.x\"\nterminal = \"xterm\"\n").is_err());
+    // Pomocny proces aplikace: neni ve spousteci (vychozi viditelny).
+    assert!(!m.hidden);
+    assert!(Manifest::parse("[app]\nid = \"org.x.content\"\nhidden = true\n").unwrap().hidden);
     let j = Manifest::parse("[app]\nid = \"org.x\"\njit = true\n").unwrap();
     assert!(j.jit);
     assert_eq!(m.static_tls_reserve, None);

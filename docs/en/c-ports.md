@@ -66,6 +66,14 @@ does that with `llvm-project`.
 - **`Sources`:** `.cc`, `.cpp` and `.cxx` sources are compiled by clang++
   against the libc++ headers ([C++ runtime](cpp.md)); a program with such
   an object is linked with `libc++.a`, `libc++abi.a` and `libunwind.a`.
+  With `install` the port also installs a library for other builds: a
+  static archive of the `lib` objects into `prefix/lib/<archive>` (without
+  `libc.a`, the program supplies the C functions) and headers into
+  `prefix/include/` **[implemented]**. Today sqlite: `libsqlite3.a`,
+  `sqlite3.h`, `sqlite3ext.h` for Rust std applications (the browser via
+  `libsqlite3-sys` with `SQLITE3_LIB_DIR` and `SQLITE3_STATIC=1`, C
+  functions from the `libs/cstd` crate); the same `-D` as the port's
+  programs, so no WAL and no mmap (shared file memory is not there yet).
 - **`CMake`:** xtask generates `target/c-ports/<arch>/cmake/toolchain.cmake`
   and the platform module `Platform/MagnumOpus.cmake` (`UNIX`, `MAGNUMOPUS`,
   static libraries only). The flags are the same as in the sysroot
@@ -140,7 +148,7 @@ installer may not have refreshed `PATH` in an open terminal).
 | Port | Version | Licence | Method | Programs |
 |---|---|---|---|---|
 | zlib | 1.3.1 | zlib | `Sources` | `zlib-example`, `minigzip` |
-| sqlite | 3.46.1 | public domain | `Sources` | `sqlite3`, `sqltest` |
+| sqlite | 3.46.1 | public domain | `Sources` | `sqlite3`, `sqltest`; `prefix/lib/libsqlite3.a` and headers (std applications) |
 | HarfBuzz | 14.2.0 | Old MIT | `Sources` (C++) | `hbtest` ([C++ runtime](cpp.md)) |
 | FreeType | 2.15.0 | FTL (of the FTL/GPLv2 dual licence only FTL) | `CMake` (static and shared) | `fttest`; `/system/lib/libfreetype.so` (GDI fonts in [Wine](windows-layer.md#windows-program-windows-w3)) |
 | SDL | 3.4.20 | zlib | `CMake` | `snake`, `woodeneye`, `testsprite`, `testaudio`, `testkeys`, `checkkeys`, `testmagnumopus` ([SDL](sdl.md)) |

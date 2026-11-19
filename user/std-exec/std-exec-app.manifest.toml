@@ -1,0 +1,10 @@
+# Test site potomka podle manifestu (user/init/src/tests/netgrant.rs):
+# aplikace bez site, ktera spousti svuj pomocny proces se siti
+# (`std-exec-app-net`, id = toto id + ".net").
+[app]
+id = "org.magnumopus.std-exec-app"
+name = "Test site potomka (aplikace)"
+hidden = true
+
+[limits]
+memory = "32M"

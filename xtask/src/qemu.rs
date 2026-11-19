@@ -253,7 +253,7 @@ fn command(
             artifacts.kernel.display()
         );
     }
-    disk_controllers(&mut cmd, opts, run, &blk)?;
+    disk_controllers(&mut cmd, opts, run, &blk, &artifacts.extra_data)?;
     // Vyukove zarizeni pro ukazkovy ovladac (az za ostatnimi, sloty PCI
     // drivejsich zarizeni se neposunou).
     if opts.edu {
@@ -269,7 +269,7 @@ fn command(
 /// Datovy disk (na zvolenem radici) a v testech radice NVMe a AHCI
 /// s testovacimi disky. Zarizeni jsou az za ostatnimi, aby se jejich sloty
 /// PCI neposunuly.
-fn disk_controllers(cmd: &mut Command, opts: &Options, run: &RunFiles, blk: &dyn Fn(&str) -> String) -> Result<()> {
+fn disk_controllers(cmd: &mut Command, opts: &Options, run: &RunFiles, blk: &dyn Fn(&str) -> String, extra: &[(String, PathBuf)]) -> Result<()> {
     // Datovy disk s nasim souborovym systemem (sluzba fsd); TRIM povolen.
     // `cache=unsafe`: flush disku (kazdy commit fsd) nedela fsync
     // souboru na hostiteli. Disk vznika pri kazdem behu znovu, takze
@@ -295,6 +295,8 @@ fn disk_controllers(cmd: &mut Command, opts: &Options, run: &RunFiles, blk: &dyn
         Some(p) => datadisk::create_with(p, wine.as_deref())?,
         None => datadisk::create_with(&run.data, wine.as_deref())?,
     };
+    // Data vnejsich programu (`--extra`) do /extra.
+    datadisk::add_extra(&raw, extra)?;
     // Na NVMe a AHCI jako na skutecnem pocitaci: GPT s nasim oddilem.
     let data = match opts.data_disk.as_str() {
         "virtio" => raw,

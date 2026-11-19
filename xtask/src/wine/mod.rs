@@ -40,7 +40,7 @@ pub const WINE: CPort = CPort {
         "0008-winemo-drv-magnumopus.patch",
         "0009-winemoaudio-drv-magnumopus.patch",
     ],
-    build: Build::Sources { lib: &[], defines: &[], programs: &[] },
+    build: Build::Sources { lib: &[], defines: &[], programs: &[], install: None },
     data: &[],
     dynamic: true,
 };

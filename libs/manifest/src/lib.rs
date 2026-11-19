@@ -12,6 +12,7 @@
 //! static_tls_reserve = "8K"        # rezerva statickeho TLS pro dlopen (vychozi 2K, nejvys 64K)
 //! reserve = ["0x10000-0x7fff0000"] # rozsahy adres rezervovane pred zavedenim (nejvys 8, Windows vrstva)
 //! terminal = "vt"                  # program ze shellu dostane hned surovy terminal (vychozi "line")
+//! hidden = true                    # neni ve spousteci ani v palete (pomocny proces aplikace)
 //!
 //! [limits]                         # rozpocet jobu (bez sekce = bez limitu)
 //! memory = "64M"                   # uzivatelska pamet
@@ -116,6 +117,10 @@ pub struct Manifest {
     pub program: Option<String>,
     /// `[app] args`: argumenty pri spusteni ze spoustece.
     pub args: Vec<String>,
+    /// `[app] hidden = true`: program neni ve spousteci ani v palete
+    /// (pomocny proces aplikace, napr. proces obsahu prohlizece; spousti
+    /// ho jen jeho aplikace pres launchd). Vychozi ne.
+    pub hidden: bool,
 }
 
 /// Platna cesta programu v adresari aplikace: relativni, bez `..`, `.`,
@@ -225,6 +230,7 @@ impl Manifest {
             commands,
             audio_capture: t.get_bool("audio.capture").unwrap_or(false),
             terminal_vt,
+            hidden: t.get_bool("app.hidden").unwrap_or(false),
             program,
             args,
         })

@@ -70,6 +70,8 @@ příkaz `report`.
 | totéž po sloučení do main automaticky (git hooky, jednou) | `cargo xtask ci --install-hook` |
 | Wine na datovém disku (`/apps/org.winehq.wine`) a jeho test | `cargo xtask wine`, pak `cargo xtask test --only wine --wine` |
 | Jen PuTTY pro test Windows vrstvy (nad SDK z `cargo xtask wine`) | `cargo xtask wine-putty` |
+| vnější std programy (prohlížeč) v obrazu, data na datovém disku v `/extra` | `cargo xtask run --extra ..\MagnumOpus-Browser\target\magnumopus-dist` |
+| test prohlížeče (bez `--extra` se přeskočí) | `cargo xtask test --only prohlizec --extra <dist>` |
 | složka hostitele jako flash disk v `/media` (jen čtení; `--share-rw` se zápisem, experimentální) | `cargo xtask run --share C:\data` |
 | dokumentace (HTML do target/docs) | `cargo xtask docs` |
 | přeložit adresy v záznamu pádu | `cargo xtask symbolize <soubor>` |

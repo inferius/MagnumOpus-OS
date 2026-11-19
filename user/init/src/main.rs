@@ -19,6 +19,8 @@ mod accounts;
 mod agent;
 mod appearance;
 mod appdisk;
+mod extra;
+mod netgrant;
 mod apps;
 mod audio;
 mod certs;
@@ -126,6 +128,10 @@ fn main(startup: Startup) -> i64 {
         Ok(()) => {
             if let Some(l) = launch::LAUNCH.lock().as_ref() {
                 sup.watch("launchd", &l.process, None);
+            }
+            // Sit pro potomka stejne aplikace (launchd se pta initu).
+            if let Err(e) = netgrant::start(&startup) {
+                println!("init: kanal site pro potomky (launchd): {e}");
             }
         }
         Err(e) => println!("init: spousteci sluzbu (launchd) nelze spustit: {e}"),

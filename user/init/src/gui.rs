@@ -435,7 +435,10 @@ pub fn recipe(startup: &Startup, name: &str) -> Result<ConnectInfo> {
     // systemu sestaveneho z repozitare). Aplikace odjinud (disk, sit) tudy
     // nevedou; az budou, o systemove aplikaci rozhodne podpis a cesta,
     // ne jejich vlastni manifest.
-    let system = conf::parse(text).ok().and_then(|t| t.get_bool("app.system")).unwrap_or(false);
+    // Vnejsi program z `--extra` (`extra.rs`) neni nikdy systemovy, i kdyby
+    // to jeho manifest tvrdil: je sestaveny mimo repozitar systemu.
+    let external = crate::extra::programs(startup).iter().any(|p| p == name);
+    let system = !external && conf::parse(text).ok().and_then(|t| t.get_bool("app.system")).unwrap_or(false);
     Ok(ConnectInfo {
         system,
         id: m.as_ref().map_or_else(|| format!("initfs.{name}"), |m| m.id.clone()),
@@ -754,6 +757,7 @@ fn send_app_list(gui: &Gui, startup: &Startup) {
         }
     }
     list.push_str(&crate::appdisk::launcher_lines());
+    list.push_str(&crate::extra::launcher_lines(startup));
     if let Err(e) = gui.command(list.as_bytes(), Vec::new()) {
         println!("init: seznam aplikaci pro listu: {e}");
     }
@@ -795,6 +799,18 @@ pub fn launch_requests(startup: &Startup, sup: &mut Supervisor) {
             match crate::session::active() {
                 Some(session) => {
                     if let Err(e) = crate::appdisk::launch(sup, id, None, None, session) {
+                        println!("init: {id} z listy nelze spustit: {e}");
+                    }
+                }
+                None => println!("init: {id} z listy: nikdo neni prihlaseny"),
+            }
+            continue;
+        }
+        // Vnejsi std program z `--extra` (initfs, `extra.rs`).
+        if crate::extra::find(startup, id).is_some() {
+            match crate::session::active() {
+                Some(session) => {
+                    if let Err(e) = crate::extra::launch(startup, sup, id, session) {
                         println!("init: {id} z listy nelze spustit: {e}");
                     }
                 }
