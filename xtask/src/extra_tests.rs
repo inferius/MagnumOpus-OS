@@ -106,4 +106,14 @@ fn data_goes_to_extra_on_data_disk() {
     let mut f = fs::Fs::mount(dev).unwrap();
     assert_eq!(f.read("/extra/stranka.html", 0, 64).unwrap(), b"<p>znovu</p>");
     assert_eq!(f.read("/extra/obr/a.png", 0, 64).unwrap(), b"png");
+    // Bezny uzivatel (jako init: "/" s LIST | TRAVERSE pro lidi) data cte,
+    // ale nezapise ani nesmaze.
+    let users = 1_000_000;
+    let root = fs::Acl { flags: 0, grants: vec![fs::Grant { who: users, rights: fs::rights::LIST | fs::rights::TRAVERSE, flags: fs::grant::THIS }] };
+    f.set_acl("/", Some(root)).unwrap();
+    f.set_principal(Some(fs::Principal::user(1000, &[users])));
+    assert_eq!(f.read("/extra/stranka.html", 0, 64).unwrap(), b"<p>znovu</p>");
+    assert_eq!(f.read("/extra/obr/a.png", 0, 64).unwrap(), b"png");
+    assert!(f.write("/extra/stranka.html", 0, b"x").is_err(), "zapis jen pro system");
+    assert!(f.remove("/extra/obr/a.png").is_err(), "mazani jen pro system");
 }

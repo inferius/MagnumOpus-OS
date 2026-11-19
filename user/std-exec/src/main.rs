@@ -9,8 +9,9 @@
 //! - `std-exec tui`, `std-exec lines <n>`: surovy terminal (`tui.rs`).
 //! - `std-exec spawn-net <program>`: spusti `<program> net` se siti
 //!   (`CommandExt::network`) a vypise `potomek: <jeho radek>` nebo
-//!   `potomek: chyba <druh>` (sit potomka podle manifestu, sada
-//!   `sit potomka`).
+//!   `potomek: chyba <druh>`; kod 0 = potomek mel sit, 4 = bez site,
+//!   5 = spusteni selhalo (sit potomka podle manifestu, sada
+//!   `sit potomka`; kod cte test, ktery stdout nevidi).
 //!
 //! Pod jmenem `std-exec-vt` s manifestem `[app] terminal = "vt"`.
 
@@ -62,10 +63,17 @@ fn main() {
             use std::os::magnumopus::process::CommandExt;
             let Some(prog) = args.get(1) else { return std::process::exit(2) };
             match std::process::Command::new(prog).arg("net").network(true).output() {
-                Ok(o) => println!("potomek: {}", String::from_utf8_lossy(&o.stdout).trim()),
-                Err(e) => println!("potomek: chyba {:?}: {e}", e.kind()),
+                Ok(o) => {
+                    let line = String::from_utf8_lossy(&o.stdout).trim().to_string();
+                    println!("potomek: {line}");
+                    if line == "sit: ano" { 0 } else { 4 }
+                }
+                Err(e) => {
+                    println!("potomek: chyba {:?}: {e}", e.kind());
+                    eprintln!("std-exec: spusteni {prog}: {e}");
+                    5
+                }
             }
-            0
         }
         Some("tui") => tui::tui(),
         Some("lines") => tui::lines(args.get(1).and_then(|s| s.parse().ok()).unwrap_or(1000)),

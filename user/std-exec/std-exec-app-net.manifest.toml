@@ -9,7 +9,15 @@ hidden = true
 [limits]
 memory = "32M"
 
+# Jako proces site prohlizece: `ask` a pravidla cilu (identita aplikace
+# a priznak ASK uz v relaci od initu; launchd ji nesmi zuzit podruhe).
 [network]
-rights = ["info", "udp"]
+rights = ["info", "udp", "tcp"]
+ask = true
 sockets = 4
 buffers = "256K"
+
+[[network.connect]]
+proto = ["tcp"]
+to = "*"
+ports = "443"

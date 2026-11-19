@@ -346,7 +346,9 @@ i aarch64). Spouští je služba `launchd` (`user/launchd`, protokol
 ### Síť potomka podle manifestu
 
 **[ověřeno v QEMU]** x86_64 i aarch64 (sada `sit potomka`, programy
-`std-exec-app`, `std-exec-app-net`, `std-exec`, `std-exec-bez`).
+`std-exec-app`, `std-exec-app-net` s `ask` a pravidly cílů jako proces
+sítě prohlížeče, `std-exec`, `std-exec-bez`; i stejnou cestou jako ze
+spouštěče: `appdisk::launch_app` s relací FS uživatele).
 
 Aplikace, jejíž hlavní proces síť nemá (UI prohlížeče), spouští svůj
 pomocný proces se sítí (proces sítě). Potomek má dostat relaci podle
@@ -370,7 +372,9 @@ aplikace a původ programu; když platí obě pravidla a manifest potomka má
 (`launchproto::netgrant`: id a původ rodiče, číslo jobu rodiče, původ
 potomka). Init nespoléhá na launchd: manifest potomka i rodiče si přečte
 sám (initfs, na disku jen soubor systému), pravidla ověří znovu a relaci
-vytvoří ze své kořenové relace zúženou `[network]` potomka. Identita
+vytvoří ze své kořenové relace zúženou `[network]` potomka. launchd ji
+předá potomkovi beze změny: druhé zúžení stejným manifestem by netd
+odmítl (identitu aplikace ani `ask` už změnit nejde). Identita
 aplikace v netd je **id potomka**, takže pravidla firewallu a dotaz `ask`
 platí pro něj; relace uživatele (odvolání) podle jobu rodiče. Odmítnutí =
 `ACCESS_DENIED` s důvodem (vrátí se volajícímu jako chyba spuštění)
@@ -409,14 +413,19 @@ data/...                      data programů (volitelné)
   a jméno, které už v obrazu je. Nikdy tichý obraz bez programu.
 - **Data:** obsah `data/` zapíše xtask při `run` a `test` na datový disk
   do **`/extra/`** (např. `mob-browser /extra/zeleny-100.html`); `build`
-  a `image` data jen zkontrolují. **Obraz USB ani instalace na HW data
+  a `image` data jen zkontrolují. Vlastník je systém a `/extra` má grant
+  `EVERYONE` jen ke čtení (`LIST`, `TRAVERSE`, `READ`), děděný na obsah:
+  bez něj by položku člověk ve vypsání ani cestou neviděl (fsd vrací
+  `NOT_FOUND`). **Obraz USB ani instalace na HW data
   nemají** (datový disk vzniká jen pro běh v QEMU).
 - Pomocný proces, který nemá být ve spouštěči ani v paletě (proces obsahu
   prohlížeče), má v manifestu `[app] hidden = true`
   ([Aplikace](aplikace.md#skryté-pomocné-procesy)).
 
-Sada `prohlizec`: `mob-browser /extra/zeleny-100.html` přes launchd s rolí
-Gui, relací FS a vlastním jobem; v obsahu okna bod (7, 50) bílý, (8, 8)
+Sada `prohlizec`: data z `/extra` čte relace FS s identitou člověka (jako
+po přihlášení, `connect_as` s profilem Standard; zápis a mazání ne);
+`mob-browser /extra/zeleny-100.html` přes launchd s rolí Gui, touto relací
+FS uživatele a vlastním jobem; v obsahu okna bod (7, 50) bílý, (8, 8)
 a (107, 107) zelené, (108, 50) bílý. Bez `--extra` se testy vypíšou jako
 `[preskoceno]` (nepočítají se jako selhání). Druhý test z požadavku
 (zabít proces obsahu a čekat zešednutí okna) zatím chybí: test nemá jak

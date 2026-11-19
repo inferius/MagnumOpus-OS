@@ -6,10 +6,13 @@
 //! Bez `--extra` (plna sada) programy prohlizece v obrazu nejsou: testy se
 //! preskoci s hlaskou (`[preskoceno]`), neselzou.
 //!
+//! - data z `--extra` (`/extra` na datovem disku) cte clovek: relace FS
+//!   s identitou uzivatele jako po prihlaseni (`connect_as`, profil
+//!   Standard), ne relace initu (ta vidi vse); zapis a mazani ne,
 //! - `mob-browser /extra/zeleny-100.html` pres launchd s roli Gui (jako
-//!   `gui-probe`, `gui_role.rs`), relaci FS (stranka z datoveho disku)
-//!   a vlastnim jobem (konec testu ukonci i proces obsahu); v obsahu okna
-//!   bod (7, 50) bily, (8, 8) a (107, 107) zelene, (108, 50) bily.
+//!   `gui-probe`, `gui_role.rs`), relaci FS uzivatele (stranka z datoveho
+//!   disku) a vlastnim jobem (konec testu ukonci i proces obsahu); v obsahu
+//!   okna bod (7, 50) bily, (8, 8) a (107, 107) zelene, (108, 50) bily.
 
 use alloc::format;
 use alloc::string::String;
@@ -17,6 +20,9 @@ use alloc::vec;
 use alloc::vec::Vec;
 use core::time::Duration;
 
+use accountproto::ids;
+use fsproto::FsClient;
+use fsproto::perm::Profile;
 use guiproto::control::INSPECT;
 use launchproto::{Launch, Role};
 use libos::initfs::Initfs;
@@ -30,6 +36,7 @@ use crate::gui;
 use crate::supervisor::Supervisor;
 
 pub const TESTS: &[Test] = &[
+    ("data z --extra cte uzivatel (relace FS cloveka)", user_reads_data),
     ("zeleny ctverec 100 x 100 v okne (std aplikace s bufferem)", green_square),
     // Posledni: kompozitor sady skonci (jako sdl).
     ("konec - kompozitor sady skonci", finish),
@@ -53,9 +60,42 @@ fn present(s: &Startup) -> TestResult {
     Ok(())
 }
 
+/// Relace FS s identitou cloveka (prvni uzivatel, skupina lidi), stejna
+/// jako po prihlaseni (`session::handle`, profil Standard). Ucet nemusi
+/// existovat: prava rozhoduje fsd podle identity.
+pub(super) fn user_fs() -> Result<FsClient, String> {
+    let sys = devices().and_then(|d| d.fs.as_ref()).ok_or("sluzba fsd nebezi")?;
+    let (_, fs) = sys.connect_as(ids::FIRST_USER, &[ids::GROUP_USERS], &Profile::Standard.user_mounts()).map_err(|e| fail("relace FS uzivatele", e))?;
+    Ok(fs)
+}
+
+/// `/extra` (data z `--extra`) vidi a cte clovek, nezapise ani nesmaze.
+fn user_reads_data(_: &Startup) -> TestResult {
+    let sys = devices().and_then(|d| d.fs.as_ref()).ok_or("sluzba fsd nebezi")?;
+    let files = match sys.list("/extra") {
+        Ok(l) => l,
+        Err(Error::NotFound) => return Err(skip("na datovem disku neni /extra (beh bez --extra s adresarem data/)")),
+        Err(e) => return Err(fail("/extra", e)),
+    };
+    let fs = user_fs()?;
+    fs.stat("/extra").map_err(|e| fail("uzivatel: /extra", e))?;
+    let mut read = 0;
+    for f in files.iter().filter(|f| f.kind == fsproto::kind::FILE) {
+        let path = format!("/extra/{}", f.name);
+        let want = sys.read(&path, 0, 4096).map_err(|e| fail(&path, e))?;
+        let got = fs.read(&path, 0, 4096).map_err(|e| fail(&format!("uzivatel: {path}"), e))?;
+        check!(got == want, format!("uzivatel: {path}: jiny obsah"));
+        check!(fs.write(&path, 0, b"x").is_err(), format!("uzivatel zapsal do {path}"));
+        check!(fs.remove(&path).is_err(), format!("uzivatel smazal {path}"));
+        read += 1;
+    }
+    check!(read > 0, "v /extra neni zadny soubor");
+    Ok(())
+}
+
 /// Kompozitor a inspekce: sdilene se sadou `gui` (bezi-li po ni), jinak
 /// vlastni start (jako `sdl.rs`).
-fn ensure_gui(startup: &Startup) -> TestResult {
+pub(super) fn ensure_gui(startup: &Startup) -> TestResult {
     let mut g = gt::STATE.lock();
     if g.is_some() {
         return Ok(());
@@ -108,8 +148,8 @@ fn launch(s: &Startup, st: &State, sup: &mut Supervisor, args: &[&str]) -> Resul
     let info = gui::recipe(s, BROWSER).map_err(|e| fail("identita mob-browser", e))?;
     let (session, lease) = sup.session(gui::NAME, info.encode()).map_err(|e| fail("relace okna", e))?;
     let _ = st;
-    let fs = devices().and_then(|d| d.fs.as_ref()).ok_or("sluzba fsd nebezi")?;
-    let own = fs.connect().map_err(|e| fail("relace fsd", e))?;
+    // Relace FS uzivatele (jako aplikace spustena v jeho relaci), ne initu.
+    let own = user_fs()?;
     let launch = crate::launch::client().map_err(|e| fail("kanal k launchd", e))?;
     let params = libos::params::Params {
         cwd: b"/".to_vec(),
@@ -172,9 +212,8 @@ fn drive<T>(s: &Startup, sup: &mut Supervisor, b: &mut Browser, what: &str, mut 
 
 fn green_square(s: &Startup) -> TestResult {
     present(s)?;
-    let fs = devices().and_then(|d| d.fs.as_ref()).ok_or("sluzba fsd nebezi")?;
-    if fs.stat(PAGE).is_err() {
-        return Err(format!("{PAGE} neni na datovem disku (--extra bez data/zeleny-100.html?)"));
+    if let Err(e) = user_fs()?.stat(PAGE) {
+        return Err(format!("{PAGE}: uzivatel ji nevidi ({e}; --extra bez data/zeleny-100.html, nebo prava /extra)"));
     }
     ensure_gui(s)?;
     gt::with(|st| {
@@ -205,7 +244,13 @@ fn green_square(s: &Startup) -> TestResult {
 
 fn finish(s: &Startup) -> TestResult {
     present(s)?;
-    let Some(st) = gt::STATE.lock().take() else { return Ok(()) };
+    stop_gui();
+    Ok(())
+}
+
+/// Kompozitor sady skonci (ovladac displeje bezi dal pro dalsi sady).
+pub(super) fn stop_gui() {
+    let Some(st) = gt::STATE.lock().take() else { return };
     for a in &st.gui.apps {
         let _ = a.process.kill();
     }
@@ -215,5 +260,4 @@ fn finish(s: &Startup) -> TestResult {
     }
     // Ovladac displeje bezi dal pro dalsi sady (`gui::park_display`).
     gui::park_display(&st.gui.shared);
-    Ok(())
 }

@@ -364,7 +364,10 @@ and aarch64). They are launched by the `launchd` service
 ### Child network by manifest
 
 **[verified in QEMU]** x86_64 and aarch64 (suite `sit potomka`, programs
-`std-exec-app`, `std-exec-app-net`, `std-exec`, `std-exec-bez`).
+`std-exec-app`, `std-exec-app-net` with `ask` and destination rules like
+the browser network process, `std-exec`, `std-exec-bez`; also the same
+way as from the launcher: `appdisk::launch_app` with the user's FS
+session).
 
 An application whose main process has no network (the browser UI) starts
 its helper process with network (the network process). The child is to
@@ -391,7 +394,9 @@ message (`launchproto::netgrant`: parent id and origin, parent job number,
 child origin). Init does not rely on launchd: it reads the child's and the
 parent's manifests itself (initfs, on disk only a system-owned file),
 checks the rules again and creates the session from its root session
-narrowed by the child's `[network]`. The application identity in netd is
+narrowed by the child's `[network]`. launchd passes it to the child
+unchanged: narrowing it again with the same manifest would be refused by
+netd (the application identity and `ask` cannot change any more). The application identity in netd is
 **the child's id**, so firewall rules and the `ask` prompt apply to it; the
 user session (revocation) comes from the parent's job. A refusal =
 `ACCESS_DENIED` with a reason (returned to the caller as a launch error)
@@ -432,14 +437,19 @@ data/...                      program data (optional)
   image without the program.
 - **Data:** xtask writes the contents of `data/` on `run` and `test` to the
   data disk under **`/extra/`** (e.g. `mob-browser /extra/zeleny-100.html`);
-  `build` and `image` only check them. **A USB image or an installation on
+  `build` and `image` only check them. The owner is the system and `/extra`
+  has a read-only `EVERYONE` grant (`LIST`, `TRAVERSE`, `READ`) inherited
+  by its contents: without it a person would not see the entry in a
+  listing or by path (fsd returns `NOT_FOUND`). **A USB image or an installation on
   hardware has no data** (the data disk exists only for runs in QEMU).
 - A helper process that should not be in the launcher or the palette (the
   browser content process) has `[app] hidden = true` in its manifest
   ([Applications](applications.md#hidden-helper-processes)).
 
-Suite `prohlizec`: `mob-browser /extra/zeleny-100.html` through launchd
-with role Gui, an FS session and its own job; in the window content point
+Suite `prohlizec`: the data in `/extra` is read by an FS session with a
+person's identity (as after login, `connect_as` with the Standard profile;
+no writing or deleting); `mob-browser /extra/zeleny-100.html` through
+launchd with role Gui, this user FS session and its own job; in the window content point
 (7, 50) white, (8, 8) and (107, 107) green, (108, 50) white. Without
 `--extra` the tests print `[preskoceno]` (skipped, not counted as
 failures). The second test of the requirement (kill the content process

@@ -8,7 +8,11 @@
 //!   oba z initfs) sit dostane (`sit: ano`),
 //! - `std-exec` (cizi aplikace se siti) ji nedostane: rodic bez site si
 //!   ji nesmi pujcit pres cizi program (spusteni skonci `AccessDenied`),
-//! - `std-exec-bez` (bez manifestu) take ne.
+//! - `std-exec-bez` (bez manifestu) take ne,
+//! - stejnou cestou jako ze spoustece (`appdisk::launch_app`: relace FS
+//!   uzivatele, okno, zvuk a sit od initu podle manifestu, launchd jmenem
+//!   programu): pomocny proces s `ask` a pravidly cilu sit dostane (relace
+//!   od initu se v launchd uz nezuzuje podruhe).
 
 use alloc::format;
 use alloc::string::String;
@@ -25,6 +29,9 @@ use crate::check;
 pub const TESTS: &[Test] = &[
     ("pomocny proces stejne aplikace dostane sit podle manifestu", same_app),
     ("cizi program ani program bez manifestu sit nedostane", foreign),
+    ("aplikace spustena jako ze spoustece: pomocny proces s ask dostane sit", from_launcher),
+    // Posledni: kompozitor sady skonci.
+    ("konec - kompozitor sady skonci", finish),
 ];
 
 const LIMIT: Duration = Duration::from_secs(30);
@@ -96,5 +103,51 @@ fn foreign(_: &Startup) -> TestResult {
     let out = run_app("std-exec-bez")?;
     check!(out.contains("potomek: sit: ne") || out.contains("potomek: chyba"), format!("program bez manifestu: {out}"));
     check!(!out.contains("sit: ano"), format!("program bez manifestu dostal sit: {out}"));
+    Ok(())
+}
+
+/// Jako `extra::launch` ze spoustece: `appdisk::launch_app` s relaci FS
+/// uzivatele (`connect_as`), vlastnim jobem a supervisorem testu (okno);
+/// vysledek je kod `std-exec-app` (0 = potomek mel sit).
+fn from_launcher(s: &Startup) -> TestResult {
+    super::browser::ensure_gui(s)?;
+    let fs = libos::initfs::Initfs::open(s).map_err(|e| fail("initfs", e))?;
+    let text = fs.find("std-exec-app.manifest.toml").and_then(|t| core::str::from_utf8(t).ok()).ok_or("chybi manifest std-exec-app")?;
+    let m = manifest::Manifest::parse(text).map_err(|e| format!("manifest: {}", e.0))?;
+    let app = launchproto::apps::DiskApp {
+        id: m.id.clone(),
+        name: m.name.clone(),
+        dir: String::new(),
+        program: String::from("std-exec-app"),
+        args: vec![String::from("spawn-net"), String::from("std-exec-app-net")],
+        manifest: String::from(text),
+    };
+    super::gui::with(|st| {
+        let mut sup = crate::supervisor::Supervisor::for_tests(Duration::from_secs(10));
+        st.gui.register(&mut sup);
+        let job = libos::job::Job::create(&libos::job::current().map_err(|e| fail("job", e))?).map_err(|e| fail("job aplikace", e))?;
+        let ctx = crate::appdisk::Ctx { job: job.duplicate(None).map_err(|e| fail("job", e))?, fs: super::browser::user_fs()?, uid: accountproto::ids::FIRST_USER, home: None, session: 0 };
+        let p = crate::appdisk::launch_app(&mut sup, &app, "std-exec-app", None, None, ctx).map_err(|e| fail("launch_app", e))?;
+        let end = time::deadline_after(LIMIT);
+        let code = loop {
+            match p.wait_exit(Some(time::deadline_after(Duration::from_millis(20)))) {
+                Ok(c) => break c,
+                Err(Error::TimedOut) if time::now() <= end => {
+                    sup.step(s, Some(time::deadline_after(Duration::from_millis(20))));
+                }
+                Err(e) => {
+                    let _ = job.kill(0);
+                    return Err(fail("std-exec-app", e));
+                }
+            }
+        };
+        let _ = job.kill(0);
+        check!(code == 0, format!("pomocny proces aplikace ze spoustece bez site: kod {code} (4 = bez site, 5 = spusteni selhalo; log launchd/init)"));
+        Ok(())
+    })
+}
+
+fn finish(_: &Startup) -> TestResult {
+    super::browser::stop_gui();
     Ok(())
 }
