@@ -86,6 +86,9 @@ pub struct LineDone {
 pub struct LineState {
     pub outbox: Vec<ServerMsg>,
     pub prompt: Option<LinePrompt>,
+    /// Cislo vyzvy, kterou ma okno (`prompt.sent`): zmizi-li vyzva bez
+    /// odpovedi okna, relace posle `PromptClosed` (`session/line.rs`).
+    pub shown: Option<u64>,
     pub call: Option<MainCall>,
     reply: Option<Box<dyn Any + Send>>,
     pub done: Option<LineDone>,
@@ -295,7 +298,12 @@ impl LineHost {
         // Vstup z roury, jinak interaktivni: textova vyzva behem behu, ale
         // az po `STDIN_PROMPT_NS` (rychle programy ji neukazou vubec) nebo
         // hned, kdyz program vypne ECHO (heslo).
-        let mut interactive = matches!(input, Value::Nothing);
+        // Program s oknem stdin z terminalu necte: zadna vyzva, konec vstupu.
+        let windowed = p.window() && matches!(input, Value::Nothing);
+        if windowed {
+            p.close_stdin();
+        }
+        let mut interactive = matches!(input, Value::Nothing) && !windowed;
         let mut prompt_at = if interactive { (self.clock.now)().map(|t| t + STDIN_PROMPT_NS) } else { None };
         if !interactive {
             let data = match input {

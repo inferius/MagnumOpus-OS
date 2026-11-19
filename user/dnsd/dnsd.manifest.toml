@@ -1,6 +1,8 @@
 # Systemovy resolver: sifrovane DNS (DoH, DoT) a DNSSEC. Init relaci
 # omezi jen na TCP k adresam resolveru z dnsd.toml.
 [app]
+# Sluzba systemu: neni prikaz terminalu, spoustec ani paleta (spousti init).
+hidden = true
 id = "org.magnumopus.dnsd"
 name = "Preklad jmen (sifrovane DNS)"
 

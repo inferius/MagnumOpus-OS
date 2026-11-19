@@ -3,7 +3,9 @@
 //!
 //! Program s `[window]` v manifestu (`gui-probe-okno`) dostane z relace
 //! terminalu relaci okna jako ze spoustece a okno otevre; stejny program
-//! bez `[window]` (`gui-probe`) relaci nedostane.
+//! bez `[window]` (`gui-probe`) relaci nedostane. Program s oknem, ktery
+//! bezi dele nez prodleva vyzvy vstupu a sam skonci (zavreni okna), nedostane
+//! vyzvu vstupu a dalsi radek jde zase shellu.
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -66,8 +68,72 @@ fn run(s: &Startup, session: u64) -> TestResult {
         // "bez relace").
         let (items, ok) = w.run(id, "gui-probe okno")?;
         check!(!ok && !values(&items).iter().any(|v| v.contains("otevreno")), alloc::format!("program bez [window] dostal okno: {items:?}"));
+        // Program s oknem bezi vterinu a skonci: zadna vyzva vstupu
+        // (`launched::WINDOW`), blok skonci a dalsi radek zpracuje shell.
+        let mut tasks = super::tasks::Watch::new("test-exec", true)?;
+        w.send(ClientMsg::Run { session: id, line: "gui-probe-okno chvili".into() })?;
+        let mut ours = None;
+        let mut out = Vec::new();
+        loop {
+            match w.recv()? {
+                ServerMsg::BlockStart { block, .. } if ours.is_none() => ours = Some(block),
+                ServerMsg::Ask { question, .. } => return Err(alloc::format!("program s oknem dostal vyzvu vstupu: {question}")),
+                ServerMsg::Item { item, block, .. } if Some(block) == ours => out.push(item),
+                ServerMsg::BlockEnd { ok, block, .. } if Some(block) == ours => {
+                    check!(ok, alloc::format!("gui-probe-okno chvili: {out:?}"));
+                    break;
+                }
+                _ => {}
+            }
+        }
+        check!(values(&out) == ["gui-probe: okno zavreno"], alloc::format!("vystup: {out:?}"));
+        // Uloha aplikace z terminalu: jmeno a id z manifestu, po konci hotova.
+        tasks.until("uloha programu z terminalu", |t| {
+            t.iter().any(|t| t.who == "org.magnumopus.gui-probe-okno" && t.name.contains("Test okna z terminalu") && t.state.finished())
+        })?;
+        let v = values(&w.ok(id, "\"zpet v shellu\"")?);
+        check!(v == ["zpet v shellu"], alloc::format!("dalsi radek po programu s oknem: {v:?}"));
+        programs_known(&w, id)?;
         Ok(())
     })();
     let _ = proc.kill();
     r
+}
+
+/// Zvyrazneni a doplnovani znaji programy, ktere by exec spustil
+/// (`launchproto::exec::LIST` -> launchd `LIST`): s manifestem ano, pomocne
+/// procesy a sluzby (`[app] hidden`) ne.
+fn programs_known(w: &super::shell::Window, id: u64) -> TestResult {
+    let complete = |line: &str, seq: u32| -> Result<Vec<String>, String> {
+        w.send(ClientMsg::Complete { session: id, line: line.into(), cursor: line.len() as u32, seq })?;
+        loop {
+            if let ServerMsg::Completions { seq: q, items, .. } = w.recv()?
+                && q == seq
+            {
+                return Ok(items.into_iter().map(|(t, _, _)| t).collect());
+            }
+        }
+    };
+    let c = complete("std-ex", 1)?;
+    check!(c.iter().any(|t| t == "std-exec") && !c.iter().any(|t| t == "std-exec-app" || t == "std-exec-app-net"), alloc::format!("doplneni std-ex: {c:?}"));
+    let c = complete("pin", 2)?;
+    check!(c.iter().any(|t| t == "ping"), alloc::format!("doplneni pin: {c:?}"));
+    let c = complete("net", 3)?;
+    check!(!c.iter().any(|t| t == "netd"), alloc::format!("sluzba v doplnovani: {c:?}"));
+    let unknown = shlang::highlight::Class::Unknown as u8;
+    let classes = |line: &str, seq: u32| -> Result<Vec<(u32, u32, u8)>, String> {
+        w.send(ClientMsg::Highlight { session: id, line: line.into(), seq })?;
+        loop {
+            if let ServerMsg::Highlighted { seq: q, spans, .. } = w.recv()?
+                && q == seq
+            {
+                return Ok(spans);
+            }
+        }
+    };
+    let h = classes("std-exec net", 4)?;
+    check!(!h.iter().any(|s| s.2 == unknown), alloc::format!("std-exec podtrzen: {h:?}"));
+    let h = classes("netd", 5)?;
+    check!(h.iter().any(|s| s.2 == unknown), alloc::format!("sluzba netd neni podtrzena: {h:?}"));
+    Ok(())
 }

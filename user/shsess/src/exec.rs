@@ -65,8 +65,8 @@ pub fn start(req: &Request) -> Option<Result<Box<dyn Running>, ShError>> {
         Ok(m) => m,
         Err(err) => return fail(err, "služba spouštění neodpověděla"),
     };
-    let vt_forced = match parse_reply(&m.data) {
-        Ok(Ok(flags)) => flags & launchproto::launched::TERMINAL_VT != 0,
+    let (vt_forced, window) = match parse_reply(&m.data) {
+        Ok(Ok(flags)) => (flags & launchproto::launched::TERMINAL_VT != 0, flags & launchproto::launched::WINDOW != 0),
         // Neznamy program: shell nabidne podobne jmeno.
         Ok(Err((Error::NotFound, _))) => return None,
         Ok(Err((err, text))) => return Some(Err(ShError::sys(err, text))),
@@ -90,6 +90,7 @@ pub fn start(req: &Request) -> Option<Result<Box<dyn Running>, ShError>> {
         asked: None,
         watchers: Vec::new(),
         vt_forced,
+        window,
     })))
 }
 
@@ -112,6 +113,8 @@ struct Program {
     watchers: Vec<libos::Event>,
     /// Manifest: `[app] terminal = "vt"`.
     vt_forced: bool,
+    /// Program ma okno (`launched::WINDOW`).
+    window: bool,
 }
 
 impl Running for Program {
@@ -233,6 +236,10 @@ impl Running for Program {
         self.vt_forced
     }
 
+    fn window(&self) -> bool {
+        self.window
+    }
+
     fn resize(&mut self, cols: u16, rows: u16) {
         if self.ttys.resize(Size { rows, cols, xpixel: 0, ypixel: 0 }) {
             for w in &self.watchers {
@@ -253,4 +260,37 @@ impl Running for Program {
         let mut t = text;
         zeroize::Zeroize::zeroize(&mut t);
     }
+}
+
+/// Jmena programu pro zvyrazneni a doplnovani (`launchproto::exec::LIST`),
+/// platna [`PROGRAMS_TTL`]: instalace a aplikace z disku se projevi do par
+/// sekund bez dotazu pri kazde klavese.
+static PROGRAMS: spin::Mutex<Option<(u64, Vec<String>)>> = spin::Mutex::new(None);
+const PROGRAMS_TTL: u64 = 3_000_000_000;
+
+pub fn programs() -> Vec<String> {
+    let now = time::now();
+    if let Some((at, v)) = PROGRAMS.lock().as_ref()
+        && now.saturating_sub(*at) < PROGRAMS_TTL
+    {
+        return v.clone();
+    }
+    let v = fetch_programs().unwrap_or_default();
+    *PROGRAMS.lock() = Some((now, v.clone()));
+    v
+}
+
+fn fetch_programs() -> Option<Vec<String>> {
+    let guard = SERVICE.lock();
+    let svc = guard.as_ref()?;
+    let (back, back_t) = Channel::create().ok()?;
+    svc.write(&launchproto::exec::encode_list(), alloc::vec![back_t.into_handle()]).ok()?;
+    drop(guard);
+    let m = back.read(Some(time::deadline_after(Duration::from_secs(5)))).ok()?;
+    let mut r = launchproto::Reader::new(&m.data);
+    if r.i32().ok()? != 0 {
+        return None;
+    }
+    r.str().ok()?;
+    launchproto::decode_names(r.rest()).ok()
 }

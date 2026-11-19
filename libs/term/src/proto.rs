@@ -104,6 +104,9 @@ pub enum ServerMsg {
     /// `label` = zdroj systemove vyzvy (napr. "Účty": vyzva sluzby uctu,
     /// ne programu); okno ho kresli odlisene. Prazdne = bezna vyzva.
     Ask { prompt: u64, question: String, secret: bool, default: String, label: String },
+    /// Vyzva `prompt` uz neplati (program skoncil, systemova vyzva zrusena):
+    /// okno ji zavre a dalsi radek jde shellu, ne do zanikle vyzvy.
+    PromptClosed { prompt: u64 },
     /// Zmena polozky bloku na miste (pruh prubehu, stav): `index` = poradi
     /// polozky v bloku.
     ItemUpdate { session: u64, block: u64, index: u32, item: Item },
@@ -739,6 +742,10 @@ impl ServerMsg {
                 w.u64(*session);
                 w.u64(*block);
             }
+            ServerMsg::PromptClosed { prompt } => {
+                w.u8(20);
+                w.u64(*prompt);
+            }
             ServerMsg::Tasks { tasks } => {
                 w.u8(13);
                 let snap = taskproto::Reply::Snapshot { req: 0, seq: 0, tasks: tasks.clone(), last: true };
@@ -799,6 +806,7 @@ impl ServerMsg {
             },
             18 => ServerMsg::VtRaw { session: r.u64()?, block: r.u64()?, data: r.bytes()? },
             19 => ServerMsg::VtEnd { session: r.u64()?, block: r.u64()? },
+            20 => ServerMsg::PromptClosed { prompt: r.u64()? },
             15 => ServerMsg::Ask { prompt: r.u64()?, question: r.str()?, secret: r.u8()? != 0, default: r.str()?, label: r.str()? },
             13 => match taskproto::Reply::decode(&r.bytes()?) {
                 Ok(taskproto::Reply::Snapshot { tasks, .. }) => ServerMsg::Tasks { tasks },

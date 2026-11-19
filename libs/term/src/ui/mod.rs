@@ -412,6 +412,11 @@ impl App {
             ServerMsg::Prompt { prompt, question, detail, choices, label } => {
                 self.prompt = Some(PromptUi { id: prompt, question, detail, choices, sel: 0, input: None, label });
             }
+            ServerMsg::PromptClosed { prompt } => {
+                if self.prompt.as_ref().is_some_and(|p| p.id == prompt) {
+                    self.prompt = None;
+                }
+            }
             ServerMsg::Ask { prompt, question, secret, default, label } => {
                 self.prompt = Some(PromptUi {
                     id: prompt,

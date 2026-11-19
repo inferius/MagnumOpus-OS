@@ -292,8 +292,16 @@ impl Service {
         // `done` ve stejnem zamku jako schranka: vlakno radku mezitim muze
         // pridat posledni polozky (chybu) a skoncit; ty se pak vyzvednou
         // pristim kolem, ne ztrati koncem bloku.
-        let (outbox, call, prompt, done) = {
+        let (outbox, call, prompt, closed, done) = {
             let mut st = sh.st.lock();
+            // Vyzva, kterou okno ma, zmizela (program skoncil, systemova
+            // vyzva vyresena): okno ji musi zavrit, jinak by dalsi radek
+            // uzivatele sel do ni misto shellu.
+            let now = st.prompt.as_ref().and_then(|p| p.sent);
+            let closed = match st.shown {
+                Some(id) if now != Some(id) => Some(id),
+                _ => None,
+            };
             let prompt = match st.prompt.as_mut() {
                 Some(p) if p.sent.is_none() => {
                     let id = self.next_prompt;
@@ -308,7 +316,8 @@ impl Service {
                 }
                 _ => None,
             };
-            (core::mem::take(&mut st.outbox), st.call.take(), prompt, st.done.is_some())
+            st.shown = st.prompt.as_ref().and_then(|p| p.sent);
+            (core::mem::take(&mut st.outbox), st.call.take(), prompt, closed, st.done.is_some())
         };
         let keep = self.keep_blocks;
         {
@@ -326,6 +335,11 @@ impl Service {
                 }
                 apply(&mut s.blocks, keep, m);
             }
+        }
+        if let Some(id) = closed
+            && self.sessions[i].attached
+        {
+            link.send(&ServerMsg::PromptClosed { prompt: id });
         }
         if let Some(m) = prompt {
             let (ServerMsg::Prompt { prompt: id, .. } | ServerMsg::Ask { prompt: id, .. }) = &m else { unreachable!() };

@@ -247,7 +247,8 @@ pub fn launch_app(sup: &mut Supervisor, a: &DiskApp, launch_name: &str, args: Op
         fds: Vec::new(),
     }
     .encode()?;
-    let req = Launch { program: String::from(launch_name), flags: 0, roles, params }.encode(1)?;
+    // Job aplikace (RETURN_JOB) pro ulohu ve Spravci uloh.
+    let req = Launch { program: String::from(launch_name), flags: launchproto::flags::RETURN_JOB, roles, params }.encode(1)?;
     let launch = crate::launch::client()?;
     launch.write(&req, handles)?;
     let reply = launch.read(Some(time::deadline_after(LAUNCH_TIMEOUT)))?;
@@ -256,9 +257,14 @@ pub fn launch_app(sup: &mut Supervisor, a: &DiskApp, launch_name: &str, args: Op
         println!("init: {id} nelze spustit: {msg}");
         return Err(e);
     }
-    let mut hs = reply.handles;
-    let _child = hs.pop();
-    Ok(Process::from_handle(hs.pop().ok_or(Error::Corrupted)?))
+    // Handly [proces, kanal k potomkovi, job].
+    let mut hs = reply.handles.into_iter();
+    let process = Process::from_handle(hs.next().ok_or(Error::Corrupted)?);
+    let _child = hs.next();
+    if let Some(job) = hs.next().map(libos::job::Job::from_handle) {
+        crate::tasks::app(&a.name, &a.id, &job);
+    }
+    Ok(process)
 }
 
 /// Konec relace: jeji aplikace z disku ukoncit.

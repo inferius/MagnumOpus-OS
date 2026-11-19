@@ -259,3 +259,56 @@ fn unknown_process_in_job_appears_and_ends() {
     let (_, id) = taskproto::decode_registered(&to_producer(&out, init)[0]).unwrap();
     assert_eq!(la.tasks.iter().find(|t| t.id == id).unwrap().origin, Origin::App);
 }
+
+#[test]
+fn helper_processes_in_subjobs_belong_to_app() {
+    // Aplikace (job 10) s pomocnymi procesy v podjobech 11 a 12 (launchd);
+    // jina aplikace (job 20) sledovana zvlast, i kdyz je pod 10.
+    let app = vec![proc(1, 10, "mo-browser", 5, false), proc(2, 11, "mob-content", 7, false), proc(3, 12, "mob-network", 9, false), proc(4, 20, "jina", 1, false)];
+    let other = vec![proc(4, 20, "jina", 1, false)];
+    let p = Core::attribute(&[(10, app), (20, other)]);
+    let job_of = |pid| p.iter().find(|x| x.pid == pid).map(|x| x.job);
+    assert_eq!(job_of(1), Some(10));
+    assert_eq!(job_of(2), Some(10));
+    assert_eq!(job_of(3), Some(10));
+    assert_eq!(job_of(4), Some(20), "sledovany podjob si sve procesy necha");
+    assert_eq!(p.len(), 4, "kazdy proces jednou");
+    // Uloha aplikace: pomocne procesy nejsou nezname procesy, cas CPU je
+    // soucet a uloha skonci az se vsemi.
+    let mut core = Core::new();
+    let init = core.add_producer("system");
+    let a = core.add_client(admin());
+    let mut la = TaskList::default();
+    subscribe(&mut core, a, &mut la);
+    let (id, out) = register(&mut core, init, "MagnumOpus-Browser", Some(10), 0, 1);
+    apply(&mut la, &out, a);
+    let out = core.processes(&p, &[(10, 0), (20, 0)], 2);
+    apply(&mut la, &out, a);
+    assert!(!la.tasks.iter().any(|t| t.name.contains("mob-")), "pomocny proces jako neznamy: {:?}", la.tasks);
+    assert_eq!(la.tasks.iter().find(|t| t.id == id).unwrap().cpu_ns, Some(21));
+    let alive = Core::attribute(&[(10, vec![proc(1, 10, "mo-browser", 5, true), proc(2, 11, "mob-content", 7, false)])]);
+    let out = core.processes(&alive, &[(10, 0)], 3);
+    apply(&mut la, &out, a);
+    assert!(!la.tasks.iter().find(|t| t.id == id).unwrap().state.finished(), "pomocny proces jeste bezi");
+    let gone = Core::attribute(&[(10, vec![proc(1, 10, "mo-browser", 5, true), proc(2, 11, "mob-content", 7, true)])]);
+    let out = core.processes(&gone, &[(10, 0)], 4);
+    apply(&mut la, &out, a);
+    assert!(la.tasks.iter().find(|t| t.id == id).unwrap().state.finished(), "vse skoncilo");
+}
+
+#[test]
+fn early_unknown_process_goes_when_app_registers() {
+    // Vycet procesu prisel driv nez registrace aplikace (soubeh kanalu).
+    let mut core = Core::new();
+    let init = core.add_producer("system");
+    let a = core.add_client(admin());
+    let mut la = TaskList::default();
+    subscribe(&mut core, a, &mut la);
+    let out = core.processes(&[proc(1, 30, "ping", 1, false)], &[(30, 0)], 1);
+    apply(&mut la, &out, a);
+    assert!(la.tasks.iter().any(|t| t.origin == Origin::Unknown));
+    let (id, out) = register(&mut core, init, "Ping", Some(30), 0, 2);
+    apply(&mut la, &out, a);
+    assert!(la.tasks.iter().all(|t| t.origin != Origin::Unknown), "{:?}", la.tasks);
+    assert!(la.tasks.iter().any(|t| t.id == id));
+}

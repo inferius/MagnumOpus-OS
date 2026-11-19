@@ -122,6 +122,7 @@ fn from_launcher(s: &Startup) -> TestResult {
         args: vec![String::from("spawn-net"), String::from("std-exec-app-net")],
         manifest: String::from(text),
     };
+    let mut tasks = super::tasks::Watch::new("test-spoustec", true)?;
     super::gui::with(|st| {
         let mut sup = crate::supervisor::Supervisor::for_tests(Duration::from_secs(10));
         st.gui.register(&mut sup);
@@ -144,6 +145,12 @@ fn from_launcher(s: &Startup) -> TestResult {
         let _ = job.kill(0);
         check!(code == 0, format!("pomocny proces aplikace ze spoustece bez site: kod {code} (4 = bez site, 5 = spusteni selhalo; log launchd/init)"));
         Ok(())
+    })?;
+    // Uloha aplikace ze spoustece (jeji pomocny proces je proces jejiho
+    // jobu, ne zvlastni uloha), po konci hotova.
+    tasks.until("uloha aplikace ze spoustece", |t| {
+        t.iter().any(|t| t.who == "org.magnumopus.std-exec-app" && t.state.finished())
+            && !t.iter().any(|t| t.name.contains("std-exec-app-net"))
     })
 }
 

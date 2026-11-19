@@ -103,6 +103,13 @@ fn serve(session: u64, ch: Channel) {
         };
         let mut hs = m.handles.into_iter();
         let Some(back) = hs.next().map(Channel::from_handle) else { continue };
+        if launchproto::exec::is_list(&m.data) {
+            let _ = match list(session, &mut launchd) {
+                Ok(data) => back.write(&launchproto::exec::list_reply(&data), Vec::new()),
+                Err((e, msg)) => back.write(&reply(Err((e, &msg))), Vec::new()),
+            };
+            continue;
+        }
         let stdio: Vec<Handle> = hs.by_ref().take(3).collect();
         let (tty, prompt) = (hs.next(), hs.next().map(Channel::from_handle));
         let r = match Exec::decode(&m.data) {
@@ -122,6 +129,37 @@ type Fail = (Error, String);
 
 fn err(e: Error, msg: impl Into<String>) -> Fail {
     (e, msg.into())
+}
+
+/// Jmeno aplikace z manifestu (initfs, aplikace z disku), jinak program.
+fn app_name(program: &str, id: &str) -> String {
+    let initfs = crate::install::STARTUP_INITFS.get();
+    if let Some(m) = initfs.and_then(|f| crate::apps::manifest(f, program).ok().flatten()).filter(|m| m.id == id) {
+        return m.name;
+    }
+    crate::appdisk::find(id).map(|a| a.name).unwrap_or_else(|| String::from(program))
+}
+
+/// Jmena programu, ktera by relace spustila (`launchproto::exec::LIST`):
+/// launchd je zna, `/system/bin` prohleda relaci FS uzivatele (jako pri
+/// spusteni).
+fn list(session: u64, launchd: &mut Option<Channel>) -> core::result::Result<Vec<u8>, Fail> {
+    let uid = crate::session::uid(session).ok_or_else(|| err(Error::NotFound, "relace skoncila"))?;
+    let fs = session_fs(session, uid, &[]).map_err(|e| err(e, "relace FS"))?;
+    let mut w = launchproto::Writer::new();
+    w.u32(launchproto::op::LIST).u32(1);
+    let msg = w.finish();
+    let ch = match launchd.take() {
+        Some(c) => c,
+        None => crate::launch::client().map_err(|e| err(e, "spousteci sluzba nebezi"))?,
+    };
+    ch.write(&msg, alloc::vec![fs.into_channel().into_handle()]).map_err(|e| err(e, "spousteci sluzba"))?;
+    let m = ch.read(Some(time::deadline_after(Duration::from_secs(10)))).map_err(|e| err(e, "spousteci sluzba neodpovida"))?;
+    *launchd = Some(ch);
+    match parse_reply(&m.data).map_err(|e| err(e, "odpoved spousteci sluzby"))? {
+        (_, Ok(data)) => Ok(data),
+        (_, Err((e, msg))) => Err((e, msg)),
+    }
 }
 
 /// Spusti program; vraci handly pro shell `[proces, kanal k potomkovi]`.
@@ -155,10 +193,14 @@ fn run(session: u64, req: &Exec, stdio: Vec<Handle>, tty: Option<Handle>, prompt
     }
     // Program s `[window]` v manifestu: relace okna jako ze spoustece
     // (identita z manifestu, relace uzivatele v identite kvuli odvolani).
-    if let Some((w, l)) = window(session, program) {
-        roles.extend([Role::Gui, Role::GuiLease]);
-        handles.extend([w.into_handle(), l.into_handle()]);
-    }
+    let windowed = match window(session, program) {
+        Some((w, l)) => {
+            roles.extend([Role::Gui, Role::GuiLease]);
+            handles.extend([w.into_handle(), l.into_handle()]);
+            true
+        }
+        None => false,
+    };
     // Klient SSH: kanal podpisu u sluzby uctu (soukromy klic program nema)
     // a jen program z initfs (jmeno si nikdo jiny nevezme).
     // Job potomka si init necha (eskalace odvolani, `kill_programs`).
@@ -194,13 +236,22 @@ fn run(session: u64, req: &Exec, stdio: Vec<Handle>, tty: Option<Handle>, prompt
             // Shell dostane [proces, kanal k potomkovi]; job zustane initu.
             if hs.len() >= 3 {
                 let job = libos::job::Job::from_handle(hs.remove(2));
+                // Aplikace s manifestem: uloha se jmenem a id z manifestu,
+                // pomocne procesy jsou procesy jejiho jobu.
+                if !app.is_empty() {
+                    crate::tasks::app(&app_name(program, &app), &app, &job);
+                }
                 let mut l = PROGRAMS.lock();
                 // Skoncene programy (job bez procesu) pryc.
                 l.retain(|p| p.job.processes().is_ok_and(|ps| ps.iter().any(|x| x.flags & libos::abi::job::proc_flags::FINISHED == 0)));
                 l.push(Program { session, app, job });
             }
             // Priznaky z manifestu (surovy terminal) jdou shellu dal.
-            Ok((hs, data.first().copied().unwrap_or(0)))
+            let mut fl = data.first().copied().unwrap_or(0);
+            if windowed {
+                fl |= launchproto::launched::WINDOW;
+            }
+            Ok((hs, fl))
         }
         Err((e, msg)) => Err((e, if msg.is_empty() { alloc::format!("{program}: {e}") } else { msg })),
     }

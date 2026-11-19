@@ -137,17 +137,19 @@ impl Taskd {
 
     /// Procesy a pamet sledovanych jobu, uklid starych hotovych uloh.
     fn poll(&mut self) {
-        let mut procs = Vec::new();
+        let mut groups = Vec::new();
         let mut memory = Vec::new();
         self.watched.retain(|j| match (j.processes(), j.info()) {
             (Ok(p), Ok(info)) => {
-                procs.extend(p);
+                groups.push((info.id, p));
                 memory.push((info.id, info.user.used));
                 true
             }
             // Job zanikl nebo handle neplati: prestat sledovat.
             _ => false,
         });
+        // Procesy podjobu (pomocne procesy aplikace) patri jeji uloze.
+        let procs = taskcore::Core::attribute(&groups);
         let t = now();
         let mut out = self.core.processes(&procs, &memory, t);
         out.extend(self.core.tick(t));

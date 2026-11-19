@@ -303,6 +303,10 @@ impl Env for SysEnv {
         exec::start(req)
     }
 
+    fn programs(&mut self) -> alloc::vec::Vec<alloc::string::String> {
+        exec::programs()
+    }
+
     fn exec(&mut self, name: &str, args: &[(Option<String>, shlang::Value)], _input: shlang::Value, _needs: &shlang::host::ExecNeeds)
         -> Option<Result<shlang::Value, shlang::ShError>> {
         if name != "ai" {

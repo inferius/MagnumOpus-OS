@@ -658,7 +658,13 @@ check), application actions and later AI agents. Nothing runs "in a void".
 
 - **Registration:** tasks register themselves when created (shell,
   supervisor, services, action API). A process without registration still
-  shows up, as "unknown process in job X" - nothing stays hidden.
+  shows up, as "unknown process in job X" - nothing stays hidden. Every
+  application with a manifest (desktop applications, external and disk
+  applications from the launcher, a program from the terminal) has a task
+  with the name and id from the manifest and its job; processes of its
+  sub-jobs (helper processes from launchd) are processes of the same task,
+  not unknown ones (`taskcore::Core::attribute`). The task ends when all of
+  them end **[verified in QEMU]** (suites `ucty`, `sit potomka`).
 - **Permissions:** a user sees their own tasks; others' and system tasks only
   with a right. Tasks started by an AI agent are clearly marked (see
   [AI in the system](#ai-in-the-system-proposal)).

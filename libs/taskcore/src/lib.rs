@@ -341,6 +341,17 @@ impl Core {
                 self.tasks.insert(id, Entry { task, owner: identity, producer: Some(p), job, pid: None, log: VecDeque::new() });
                 let mut out = alloc::vec![Out::Producer(p, taskproto::encode_registered(req, id))];
                 out.extend(self.changed(id, true));
+                // Procesy jobu, ktere vycet zachytil driv nez registraci
+                // (init posila `watch` a registraci ruznymi kanaly), nejsou
+                // nezname: predcasne ulohy pryc, patri teto.
+                if let Some(j) = job {
+                    let early: Vec<u64> =
+                        self.tasks.iter().filter(|(_, e)| e.task.origin == Origin::Unknown && e.job == Some(j)).map(|(tid, _)| *tid).collect();
+                    for tid in early {
+                        self.tasks.remove(&tid);
+                        out.extend(self.changed(tid, false));
+                    }
+                }
                 out
             }
             Produce::Update { id, state, progress, eta_ms } => {
@@ -407,6 +418,35 @@ impl Core {
     /// Volat pravidelne: uklid starych hotovych uloh.
     pub fn tick(&mut self, now: u64) -> Vec<Out> {
         self.retain(now)
+    }
+
+    /// Procesy po sledovanych jobech (`(cislo jobu, vycet JOB_PROCESSES)`;
+    /// vycet obsahuje i podjoby) jako jeden seznam pro [`Self::processes`]:
+    /// proces podjobu, ktery sam sledovany neni, patri sledovanemu jobu (napr.
+    /// pomocne procesy aplikace v podjobech od launchd jsou procesy jeji
+    /// ulohy, ne nezname procesy). Kazdy proces jednou, s nejblizsim
+    /// sledovanym jobem.
+    pub fn attribute(groups: &[(u64, Vec<ProcEntry>)]) -> Vec<ProcEntry> {
+        let watched: Vec<u64> = groups.iter().map(|(j, _)| *j).collect();
+        let mut out: Vec<ProcEntry> = Vec::new();
+        for (root, procs) in groups {
+            for p in procs {
+                let mut q = *p;
+                if !watched.contains(&q.job) {
+                    q.job = *root;
+                }
+                match out.iter_mut().find(|o| o.pid == q.pid) {
+                    // Vlastni sledovany job ma prednost pred nadrazenym.
+                    Some(o) => {
+                        if q.job == p.job {
+                            *o = q;
+                        }
+                    }
+                    None => out.push(q),
+                }
+            }
+        }
+        out
     }
 
     /// Procesy sledovanych jobu (vycet jadra `JOB_PROCESSES`) a pamet jobu:

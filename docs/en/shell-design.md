@@ -643,8 +643,12 @@ for f in (ls ~/Photos | where ext == "jpg") {
     (stdout as text, stderr as a note). Input is data from a pipe
     (`"a" | prog`). Without a pipe a text prompt appears after 300 ms of
     running and each entered line goes to the program (interactive stdin,
-    e.g. `nc`). Ctrl+C ends the program (`SH_INTERRUPTED`), a non-zero exit
-    code is `SH_EXIT`.
+    e.g. `nc`). If the program ends before anyone answers the prompt, the
+    session sends the window `PromptClosed` and the window closes the
+    prompt (the next line goes to the shell, not into a dead prompt). A
+    program with a window (`[window]`, the `launched::WINDOW` flag from the
+    exec service) gets no prompt at all and has its stdin closed. Ctrl+C
+    ends the program (`SH_INTERRUPTED`), a non-zero exit code is `SH_EXIT`.
   - The program gets its arguments as text in the order written
     (`ping x --count 2` = `x`, `--count`, `2`; `--name=value` = `--name`,
     `value`). `~` and `~/...` at the start of a text argument are expanded
@@ -1039,6 +1043,7 @@ together with GUI 6c.
 | `async`/`await` | done: tasks in `shsess` threads with their own fsd session; tests `cargo test -p term` (std threads) and a QEMU test (concurrency, a task's undo, deadline, cancellation) |
 | keyboard input | done: the console gets the focus from `inputd` (the test in init types with synthetic input) |
 | drawing into the framebuffer | done: `user/console`, framebuffer from the kernel (`kind::FRAMEBUFFER`, `FB_CONTROL`); the QEMU test types `echo ahoj` and checks the screen; starting the console outside tests belongs in the supervisor |
+| programs in highlighting and completion | done: a known command = exactly what exec would start. The session asks the exec service (`launchproto::exec::LIST`), which asks launchd (`op::LIST`) with the user's FS session: the `[[command]]` registry, applications from disk by id, initfs programs with a manifest (including `--extra`) and `/system/bin`, without `[app] hidden` (helper processes, system services) and programs without a manifest. The list is valid for 3 s (an installation shows up without a query on every key) (`libs/term/src/tests_programs.rs`, `user/init/src/tests/exec_gui.rs`) **[verified in QEMU]** |
 | graphical programs from the terminal | done: a program with `[window]` in its manifest gets a window session from the exec service as from the launcher (identity from the manifest, the user session in the identity for revocation, a lease for recovery after a compositor crash); without `[window]` it does not. The terminal waits for the program to end like for others, Ctrl+C and closing the terminal end it. Audio as from the launcher not yet (`user/init/src/tests/exec_gui.rs`, suite `ucty`) **[verified in QEMU]** |
 | starting programs with their own fsd session | done: init's exec service, programs by name through launchd, network by manifest, stdio and Ctrl+C (`user/init/src/tests/exec.rs`); permission mapping `term::perm` (also from clones for `preview`) |
 | raw terminal for programs | done: emulator in the session, cells for the GUI window, bytes for sshd, keys, mouse, size, manifest `terminal = "vt"`, interactive `ssh` (`user/init/src/tests/exec_vt.rs`, `ssh_vt.rs`) |

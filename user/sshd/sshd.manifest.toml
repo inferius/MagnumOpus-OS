@@ -1,6 +1,8 @@
 # Server SSH: jen nasloucha na portu 22 (init omezi relaci site) a pro
 # kazde spojeni spusti `sshd-conn` (docs/cs/ssh.md).
 [app]
+# Sluzba systemu: neni prikaz terminalu, spoustec ani paleta (spousti init).
+hidden = true
 id = "org.magnumopus.sshd"
 name = "Vzdálený přístup (SSH)"
 

@@ -617,7 +617,11 @@ for f in (ls ~/Fotky | where ext == "jpg") {
   - Výstup programu jde do bloku po řádcích, jak přichází (stdout jako
     text, stderr jako poznámka). Vstup je data z roury (`"a" | prog`).
     Bez roury se po 300 ms běhu ukáže textová výzva a každý zadaný řádek
-    jde programu (interaktivní stdin, např. `nc`). Ctrl+C program ukončí
+    jde programu (interaktivní stdin, např. `nc`). Skončí-li program dřív,
+    než na výzvu někdo odpoví, relace oknu pošle `PromptClosed` a okno
+    výzvu zavře (další řádek jde shellu, ne do zaniklé výzvy). Program
+    s oknem (`[window]`, příznak `launched::WINDOW` od služby exec) výzvu
+    nedostane vůbec a stdin má zavřený. Ctrl+C program ukončí
     (`SH_INTERRUPTED`), nenulový návratový kód je `SH_EXIT`.
   - Argumenty dostane program v pořadí zápisu jako text (`ping x --count 2`
     = `x`, `--count`, `2`; `--jméno=hodnota` = `--jméno`, `hodnota`).
@@ -981,6 +985,7 @@ v běžném běhu rozdělí supervisor spolu s GUI 6c.
 | vstup z klávesnice | hotovo: konzole dostane fokus od `inputd` (test v initu píše umělým vstupem) |
 | kreslení do framebufferu | hotovo: `user/console`, framebuffer od jádra (`kind::FRAMEBUFFER`, `FB_CONTROL`); test v QEMU napíše `echo ahoj` a ověří obrazovku; spouštění konzole mimo testy patří do supervisoru |
 | spouštění programů s vlastní relací fsd | hotovo: služba exec initu, programy podle jména přes launchd, síť podle manifestu, stdio a Ctrl+C (`user/init/src/tests/exec.rs`); mapování oprávnění `term::perm` (i z klonů pro `preview`) |
+| programy ve zvýraznění a doplňování | hotovo: známý příkaz = přesně to, co exec spustí. Relace se zeptá služby exec (`launchproto::exec::LIST`), ta launchd (`op::LIST`) s relací FS uživatele: registr příkazů `[[command]]`, aplikace z disku podle id, programy initfs s manifestem (i `--extra`) a `/system/bin`, bez `[app] hidden` (pomocné procesy, služby systému) a programů bez manifestu. Seznam platí 3 s (instalace se projeví bez dotazu při každé klávese) (`libs/term/src/tests_programs.rs`, `user/init/src/tests/exec_gui.rs`) **[ověřeno v QEMU]** |
 | grafické programy z terminálu | hotovo: program s `[window]` v manifestu dostane od služby exec relaci okna jako ze spouštěče (identita z manifestu, relace uživatele v identitě kvůli odvolání, lístek pro obnovu po pádu kompozitoru); bez `[window]` ne. Terminál čeká na konec programu jako u ostatních, Ctrl+C a zavření terminálu ho ukončí. Zvuk ze spouštěče zatím ne (`user/init/src/tests/exec_gui.rs`, sada `ucty`) **[ověřeno v QEMU]** |
 | surový terminál pro programy | hotovo: emulátor v relaci, buňky pro okno GUI, bajty pro sshd, klávesy, myš, velikost, manifest `terminal = "vt"`, interaktivní `ssh` (`user/init/src/tests/exec_vt.rs`, `ssh_vt.rs`) |
 

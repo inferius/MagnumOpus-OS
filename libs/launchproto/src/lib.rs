@@ -50,6 +50,41 @@ pub mod op {
     pub const LOOKUP: u32 = 2;
     /// Novy kanal k launchd (pro potomka); odpoved: handle kanalu.
     pub const CONNECT: u32 = 3;
+    /// Jmena programu, ktera by `LAUNCH` nasel (registr prikazu, aplikace
+    /// z disku, programy initfs s manifestem, `/system/bin` v relaci FS
+    /// volajiciho; bez `[app] hidden` a programu bez manifestu). Handly:
+    /// `[relace FS]` (volitelne). Odpoved: [`encode_names`].
+    pub const LIST: u32 = 4;
+}
+
+/// Nejvic jmen v odpovedi `LIST` (vejde se do zpravy kanalu).
+pub const MAX_NAMES: usize = 2048;
+
+/// Seznam jmen: `pocet u32, jmeno str...` (serazeny, bez opakovani).
+pub fn encode_names(names: &[String]) -> Vec<u8> {
+    let mut w = Writer::new();
+    let n = names.len().min(MAX_NAMES);
+    w.u32(n as u32);
+    for s in &names[..n] {
+        w.str(s);
+    }
+    w.finish()
+}
+
+pub fn decode_names(b: &[u8]) -> Result<Vec<String>> {
+    let mut r = Reader::new(b);
+    let n = r.u32()? as usize;
+    if n > MAX_NAMES {
+        return Err(Error::InvalidArgs);
+    }
+    let mut v = Vec::with_capacity(n);
+    for _ in 0..n {
+        v.push(r.str()?);
+    }
+    if !r.is_empty() {
+        return Err(Error::Corrupted);
+    }
+    Ok(v)
 }
 
 /// Priznaky `LAUNCH`.
@@ -85,6 +120,9 @@ pub mod flags {
 pub mod launched {
     /// `[app] terminal = "vt"`: program chce surovy terminal hned.
     pub const TERMINAL_VT: u8 = 1;
+    /// Program dostal relaci okna (`[window]`, sluzba exec initu): stdin
+    /// z terminalu necte, shell mu vyzvu vstupu neukazuje.
+    pub const WINDOW: u8 = 1 << 1;
 }
 
 /// Co znamena handle v `LAUNCH`.

@@ -400,3 +400,35 @@ fn ask_init(d: &Launchd, g: &Grant) -> Result<Channel, Fail> {
         Err((e, msg)) => Err(fail(e, format!("sit pro potomka: {msg}"))),
     }
 }
+
+/// `LIST`: jmena, ktera by [`launch`] nasel, bez pomocnych procesu
+/// (`[app] hidden`) a programu bez manifestu (sluzby, testy). Poradi hledani
+/// je jedno: jmeno je jmeno.
+pub fn list(d: &Launchd, fs: Option<&FsClient>) -> Vec<String> {
+    let visible = |m: &Manifest| !m.hidden;
+    let mut v: Vec<String> = d.registry.commands().iter().map(|c| c.name.clone()).collect();
+    for a in &d.apps {
+        if Manifest::parse(&a.manifest).is_ok_and(|m| visible(&m)) {
+            v.push(a.id.clone());
+        }
+    }
+    for file in d.initfs.names() {
+        let Some(program) = file.strip_suffix(".manifest.toml") else { continue };
+        if d.initfs.find(program).is_some() && initfs_manifest(&d.initfs, program).ok().flatten().is_some_and(|m| visible(&m)) {
+            v.push(String::from(program));
+        }
+    }
+    if let Some(fs) = fs
+        && let Ok(entries) = fs.list(SYSTEM_BIN)
+    {
+        for e in entries.iter().filter(|e| e.kind == fsproto::kind::FILE && !e.name.ends_with(".manifest.toml")) {
+            let path = format!("{SYSTEM_BIN}/{}", e.name);
+            if path_manifest(fs, &path).ok().flatten().is_some_and(|m| visible(&m)) && is_bare_name(&e.name) {
+                v.push(e.name.clone());
+            }
+        }
+    }
+    v.sort();
+    v.dedup();
+    v
+}

@@ -1,5 +1,7 @@
 # Sluzba firewallu.
 [app]
+# Sluzba systemu: neni prikaz terminalu, spoustec ani paleta (spousti init).
+hidden = true
 id = "org.magnumopus.fwd"
 name = "Firewall"
 

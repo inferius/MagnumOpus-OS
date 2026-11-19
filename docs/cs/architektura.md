@@ -622,7 +622,12 @@ kontrola), akce aplikací a později agentů AI. Nic neběží „ve vzduchoprá
 
 - **Registrace:** úlohy se při vzniku registrují samy (shell, supervisor,
   služby, API akcí). Proces bez registrace se v seznamu objeví taky, jako
-  „neznámý proces v jobu X“ - nic nezůstane skryté.
+  „neznámý proces v jobu X“ - nic nezůstane skryté. Každá aplikace
+  s manifestem (aplikace plochy, vnější a disková ze spouštěče, program
+  z terminálu) má úlohu s názvem a id z manifestu a svým jobem; procesy
+  jeho podjobů (pomocné procesy od launchd) jsou procesy téže úlohy, ne
+  neznámé (`taskcore::Core::attribute`). Úloha skončí, až skončí všechny
+  **[ověřeno v QEMU]** (sady `ucty`, `sit potomka`).
 - **Oprávnění:** uživatel vidí své úlohy, cizí a systémové jen s právem.
   Úlohy spuštěné agentem AI jsou výrazně označené (viz [AI v systému](#ai-v-systému-návrh)).
 

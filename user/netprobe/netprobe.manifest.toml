@@ -1,6 +1,8 @@
 # Testovaci aplikace site (cargo xtask test). Bez dotazu smi jen UDP na
 # DNS slirp a na pomocne servery hostitele; ostatni rozhodne uzivatel.
 [app]
+# Sluzba systemu: neni prikaz terminalu, spoustec ani paleta (spousti init).
+hidden = true
 id = "org.magnumopus.netprobe"
 name = "Sitova sonda"
 

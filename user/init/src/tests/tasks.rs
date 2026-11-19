@@ -25,14 +25,14 @@ pub const TESTS: &[Test] = &[
 const TIMEOUT: Duration = Duration::from_secs(20);
 
 /// Klient s odberem; `pump` dohani zpravy do seznamu.
-struct Watch {
+pub(super) struct Watch {
     ch: Channel,
     list: TaskList,
     results: Vec<Reply>,
 }
 
 impl Watch {
-    fn new(identity: &str, all: bool) -> Result<Self, String> {
+    pub(super) fn new(identity: &str, all: bool) -> Result<Self, String> {
         let ch = tasks::client(identity, all, true).map_err(|e| fail("kanal klienta", e))?;
         ch.write(&Request::Subscribe { req: 1, since: None }.encode(), Vec::new()).map_err(|e| fail("odber", e))?;
         Ok(Self { ch, list: TaskList::default(), results: Vec::new() })
@@ -52,7 +52,7 @@ impl Watch {
     }
 
     /// Pocka, az seznam splni `f`.
-    fn until(&mut self, what: &str, f: impl Fn(&[Task]) -> bool) -> Result<(), String> {
+    pub(super) fn until(&mut self, what: &str, f: impl Fn(&[Task]) -> bool) -> Result<(), String> {
         let end = time::deadline_after(TIMEOUT);
         loop {
             self.pump();

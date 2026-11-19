@@ -29,6 +29,29 @@ use crate::{Reader, Writer};
 
 /// Operace kanalu sluzby.
 pub const EXEC: u32 = 1;
+/// Jmena programu, ktera by `EXEC` spustil (zvyrazneni a doplnovani
+/// shellu; jeden zdroj pravdy se spoustenim): init se zepta launchd
+/// (`crate::op::LIST`) s relaci FS uzivatele. Handly: `[odpoved]`.
+/// Odpoved: `status i32, popis str`, pri uspechu [`crate::encode_names`].
+pub const LIST: u32 = 2;
+
+/// Pozadavek `LIST`.
+pub fn encode_list() -> Vec<u8> {
+    Writer::op(LIST).finish()
+}
+
+/// Odpoved `LIST` pri uspechu: `status 0, popis "", seznam jmen`
+/// (`names` = [`crate::encode_names`]).
+pub fn list_reply(names: &[u8]) -> Vec<u8> {
+    let mut w = Writer::new();
+    w.i32(0).str("").bytes(names);
+    w.finish()
+}
+
+/// Je zprava na kanalu sluzby `LIST`?
+pub fn is_list(b: &[u8]) -> bool {
+    b.len() == 4 && u32::from_le_bytes([b[0], b[1], b[2], b[3]]) == LIST
+}
 
 /// Programy, ktere dostanou kanal podpisu SSH (jen z initfs).
 pub const SSH_PROGRAMS: &[&str] = &["ssh", "scp", "sftp"];

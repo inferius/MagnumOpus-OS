@@ -103,7 +103,9 @@ by id), launchd still starts it by name. For helper processes an
 application starts itself (the browser's content and network processes).
 It applies to applications from disk and to external programs from
 `--extra`; desktop applications from initfs are in the fixed list
-`gui::DESKTOP_APPS`. The network of a helper process follows its manifest
+`gui::DESKTOP_APPS`. System services with a manifest (`netd`, `sshd`,
+`mediad`, ...) have `hidden = true` too: they are not terminal commands
+(shell highlighting and completion, launchd `LIST`). The network of a helper process follows its manifest
 ([Rust std](rust-std.md#child-network-by-manifest)).
 
 ## Tests

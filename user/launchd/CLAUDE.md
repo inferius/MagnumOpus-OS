@@ -6,7 +6,7 @@ Spouštěcí služba pro `std::process::Command` (protokol `libs/launchproto`, p
 
 - `src/main.rs` - smyčka nad portem, klientské kanály, `CONNECT` (kanál pro potomka).
 - `src/main.rs` řídicí zpráva `apps\0<seznam>` od initu = registr aplikací z disku (`Launchd::set_apps`, `launchproto::apps`); jediné místo, kde se hledá program podle jména (spouštěč, „otevři cestu“, shell, `std::process`), docs `docs/cs/aplikace.md`.
-- `src/launch.rs` - `LAUNCH` a `LOOKUP`: registr příkazů z manifestů v initfs a aplikací z disku (`add_app_commands`, zdroj `Source::App` s manifestem z registru), hledání programu (registr -> `/system/bin` v relaci FS volajícího -> initfs; absolutní cesta = soubor s právem `EXECUTE`), manifest, podjob s limity, zúžení sítě, spuštění.
+- `src/launch.rs` - `LIST` (`list`: jména, která by `LAUNCH` našel, bez `[app] hidden` a programů bez manifestu; `/system/bin` relací FS volajícího; pro zvýraznění a doplňování shellu přes službu exec initu) a `LAUNCH` a `LOOKUP`: registr příkazů z manifestů v initfs a aplikací z disku (`add_app_commands`, zdroj `Source::App` s manifestem z registru), hledání programu (registr -> `/system/bin` v relaci FS volajícího -> initfs; absolutní cesta = soubor s právem `EXECUTE`), manifest, podjob s limity, zúžení sítě, spuštění.
 
 ## Invarianty
 
