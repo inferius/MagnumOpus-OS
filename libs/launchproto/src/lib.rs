@@ -27,6 +27,9 @@ pub mod exec;
 mod tests;
 
 pub mod apps;
+pub mod netgrant;
+#[cfg(test)]
+mod netgrant_tests;
 
 use alloc::string::String;
 use alloc::vec::Vec;
@@ -69,7 +72,12 @@ pub mod flags {
     /// ho drzi u programu ze shellu kvuli eskalaci tvrdeho odvolani
     /// (ukonceni celeho stromu procesu aplikace, docs/cs/odvolani.md).
     pub const RETURN_JOB: u32 = 1 << 3;
-    pub const ALL: u32 = ALLOW_FOREIGN | NET_NEEDS_MANIFEST | INITFS_ONLY | RETURN_JOB;
+    /// Volajici chce pro potomka sit podle jeho manifestu, ale sam relaci
+    /// site nema (nema co zuzit). launchd ji vyzada od initu, jen kdyz je
+    /// potomek stejna aplikace ([`super::netgrant`]); jinak spusteni
+    /// skonci `ACCESS_DENIED` (jako drive v `std` bez relace).
+    pub const NET_FROM_MANIFEST: u32 = 1 << 4;
+    pub const ALL: u32 = ALLOW_FOREIGN | NET_NEEDS_MANIFEST | INITFS_ONLY | RETURN_JOB | NET_FROM_MANIFEST;
 }
 
 /// Priznaky v datech odpovedi `LAUNCH` (co rekl manifest spusteneho

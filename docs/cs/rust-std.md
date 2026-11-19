@@ -316,6 +316,9 @@ i aarch64). Spouští je služba `launchd` (`user/launchd`, protokol
   ([Síť](sit.md#předání-socketu-limity-identity-a-odvolání)), stdio.
   launchd nemá kořenová práva; přidává jen to, co rodič sám neumí: najde
   program, uplatní manifest a dá potomkovi vlastní kanál ke launchd.
+  Výjimka je síť pro pomocný proces stejné aplikace (kapitola
+  [Síť potomka podle manifestu](#síť-potomka-podle-manifestu)): tu vydá
+  init.
 - **Manifest potomka** (vedle programu, `<program>.manifest.toml`):
   limity jobu a síť = relace rodiče zúžená manifestem (netd zužuje, nikdy
   nerozšíří); manifest bez `[network]` = žádná síť ani s
@@ -339,6 +342,40 @@ i aarch64). Spouští je služba `launchd` (`user/launchd`, protokol
   procesu zatím nesděluje).
 - Chyba spuštění nese popis od launchd (např. „svazek X není připojen“,
   kód `NOT_MOUNTED`).
+
+### Síť potomka podle manifestu
+
+**[ověřeno v QEMU]** x86_64 i aarch64 (sada `sit potomka`, programy
+`std-exec-app`, `std-exec-app-net`, `std-exec`, `std-exec-bez`).
+
+Aplikace, jejíž hlavní proces síť nemá (UI prohlížeče), spouští svůj
+pomocný proces se sítí (proces sítě). Potomek má dostat relaci podle
+**svého** `[network]`, ne zúžením relace rodiče (ta není). Pravidlo
+(rozhodnutí uživatele 2026-11-19):
+
+- jen **stejná aplikace**: id rodiče je tečkový prefix id potomka
+  (`org.magnumopus.browser` -> `org.magnumopus.browser.net`, ne
+  `org.magnumopus.browserx`) **a** oba jsou nainstalované spolu: oba
+  z obrazu systému (initfs, i programy z `--extra`), nebo je potomek
+  program uvnitř `/apps/<id rodiče>/`,
+- jinak platí dřívější pravidlo (relace rodiče zúžená manifestem
+  potomka; rodič bez sítě = potomek bez sítě). Aplikace bez sítě si tak
+  nemůže síť půjčit přes cizí program se sítí (zmatený zástupce).
+
+Průběh: `std` rodiče bez relace sítě pošle s `network(true)` příznak
+`NET_FROM_MANIFEST` (dřív hned `PermissionDenied`). launchd si u každého
+kanálu, který sám vyrobil pro spuštěný program s manifestem, pamatuje id
+aplikace a původ programu; když platí obě pravidla a manifest potomka má
+`[network]`, zeptá se initu kanálem z řídicí zprávy `netgrant`
+(`launchproto::netgrant`: id a původ rodiče, číslo jobu rodiče, původ
+potomka). Init nespoléhá na launchd: manifest potomka i rodiče si přečte
+sám (initfs, na disku jen soubor systému), pravidla ověří znovu a relaci
+vytvoří ze své kořenové relace zúženou `[network]` potomka. Identita
+aplikace v netd je **id potomka**, takže pravidla firewallu a dotaz `ask`
+platí pro něj; relace uživatele (odvolání) podle jobu rodiče. Odmítnutí =
+`ACCESS_DENIED` s důvodem (vrátí se volajícímu jako chyba spuštění)
+a řádek do logu initu. Obsluha běží ve vlákně initu, ne ve smyčce
+supervisoru.
 
 ### Vnější programy v obrazu (`--extra`)
 

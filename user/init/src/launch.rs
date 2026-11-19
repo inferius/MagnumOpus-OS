@@ -48,6 +48,19 @@ pub fn client() -> Result<Channel> {
     m.handles.into_iter().next().map(Channel::from_handle).ok_or(Error::Corrupted)
 }
 
+/// Ridici zprava `msg` s handly pro launchd (odpoved `ok`), napr. kanal
+/// pro sit potomka (`netgrant::start`).
+pub fn give(msg: &[u8], handles: Vec<libos::Handle>) -> Result<()> {
+    let guard = LAUNCH.lock();
+    let l = guard.as_ref().ok_or(Error::ServiceUnavailable)?;
+    l.ctl.write(msg, handles)?;
+    let m = l.ctl.read(Some(time::deadline_after(Duration::from_secs(5))))?;
+    if m.data != b"ok" {
+        return Err(Error::Corrupted);
+    }
+    Ok(())
+}
+
 /// Registr aplikaci z disku pro launchd (`appdisk::refresh`).
 pub fn set_apps(apps: &[launchproto::apps::DiskApp]) -> Result<()> {
     let guard = LAUNCH.lock();

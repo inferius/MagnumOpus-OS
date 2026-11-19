@@ -7,6 +7,10 @@
 //! - `std-exec cwd`: pracovni slozka,
 //! - `std-exec write <soubor>`: zapise `std-exec` do souboru (identita FS),
 //! - `std-exec tui`, `std-exec lines <n>`: surovy terminal (`tui.rs`).
+//! - `std-exec spawn-net <program>`: spusti `<program> net` se siti
+//!   (`CommandExt::network`) a vypise `potomek: <jeho radek>` nebo
+//!   `potomek: chyba <druh>` (sit potomka podle manifestu, sada
+//!   `sit potomka`).
 //!
 //! Pod jmenem `std-exec-vt` s manifestem `[app] terminal = "vt"`.
 
@@ -54,6 +58,15 @@ fn main() {
             }
             None => 2,
         },
+        Some("spawn-net") => {
+            use std::os::magnumopus::process::CommandExt;
+            let Some(prog) = args.get(1) else { return std::process::exit(2) };
+            match std::process::Command::new(prog).arg("net").network(true).output() {
+                Ok(o) => println!("potomek: {}", String::from_utf8_lossy(&o.stdout).trim()),
+                Err(e) => println!("potomek: chyba {:?}: {e}", e.kind()),
+            }
+            0
+        }
         Some("tui") => tui::tui(),
         Some("lines") => tui::lines(args.get(1).and_then(|s| s.parse().ok()).unwrap_or(1000)),
         _ => {

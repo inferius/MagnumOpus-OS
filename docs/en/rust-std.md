@@ -330,7 +330,10 @@ and aarch64). They are launched by the `launchd` service
   network ([Network](network.md#passing-sockets-identity-limits-and-revocation)), stdio.
   launchd has no root rights; it adds only what the parent cannot do
   itself: it finds the program, applies the manifest and gives the child
-  its own channel to launchd.
+  its own channel to launchd. The exception is network for a helper
+  process of the same application (chapter
+  [Child network by manifest](#child-network-by-manifest)): init issues
+  it.
 - **The child's manifest** (next to the program,
   `<program>.manifest.toml`): job limits, and network = the parent's
   session narrowed by the manifest (netd narrows, never widens); a
@@ -357,6 +360,43 @@ and aarch64). They are launched by the `launchd` service
   kernel does not report a process number yet).
 - A launch error carries a description from launchd (e.g. "volume X is
   not mounted", code `NOT_MOUNTED`).
+
+### Child network by manifest
+
+**[verified in QEMU]** x86_64 and aarch64 (suite `sit potomka`, programs
+`std-exec-app`, `std-exec-app-net`, `std-exec`, `std-exec-bez`).
+
+An application whose main process has no network (the browser UI) starts
+its helper process with network (the network process). The child is to
+get a session by **its own** `[network]`, not by narrowing the parent's
+session (there is none). Rule (user decision 2026-11-19):
+
+- only the **same application**: the parent's id is a dot prefix of the
+  child's id (`org.magnumopus.browser` -> `org.magnumopus.browser.net`, not
+  `org.magnumopus.browserx`) **and** both are installed together: both
+  from the system image (initfs, including programs from `--extra`), or
+  the child is a program inside `/apps/<parent id>/`,
+- otherwise the old rule applies (the parent's session narrowed by the
+  child's manifest; a parent without network = a child without network).
+  An application without network thus cannot borrow network through a
+  foreign program that has it (confused deputy).
+
+Flow: the `std` of a parent without a network session sends the
+`NET_FROM_MANIFEST` flag with `network(true)` (previously
+`PermissionDenied` straight away). For every channel launchd made for a
+program it started with a manifest, it remembers the application id and
+the program's origin; when both rules hold and the child's manifest has
+`[network]`, it asks init over the channel from the `netgrant` control
+message (`launchproto::netgrant`: parent id and origin, parent job number,
+child origin). Init does not rely on launchd: it reads the child's and the
+parent's manifests itself (initfs, on disk only a system-owned file),
+checks the rules again and creates the session from its root session
+narrowed by the child's `[network]`. The application identity in netd is
+**the child's id**, so firewall rules and the `ask` prompt apply to it; the
+user session (revocation) comes from the parent's job. A refusal =
+`ACCESS_DENIED` with a reason (returned to the caller as a launch error)
+and a line in init's log. It is served in an init thread, not in the
+supervisor loop.
 
 ### External programs in the image (`--extra`)
 

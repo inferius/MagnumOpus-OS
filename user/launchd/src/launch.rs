@@ -7,6 +7,7 @@ use alloc::vec::Vec;
 
 use fsproto::FsClient;
 use fsproto::v2::{access, share};
+use launchproto::netgrant::{self, Grant};
 use launchproto::{Command, Launch, Reader, Registry, Role, SYSTEM_BIN, Source, Writer, flags, is_bare_name};
 use libos::abi::bootstrap::kind;
 use libos::abi::params::{self, tag};
@@ -186,7 +187,7 @@ fn params_vmo(block: &[u8]) -> Result<Vmo, Fail> {
 
 /// `LAUNCH`: vraci handly odpovedi `[proces, kanal k potomkovi]` a data
 /// odpovedi (`launchproto::launched`).
-pub fn launch(d: &mut Launchd, r: &mut Reader, handles: Vec<Handle>) -> Result<(Vec<Handle>, Vec<u8>), Fail> {
+pub fn launch(d: &mut Launchd, slot: usize, r: &mut Reader, handles: Vec<Handle>) -> Result<(Vec<Handle>, Vec<u8>), Fail> {
     let req = Launch::decode(r).map_err(|e| fail(e, "neplatny pozadavek"))?;
     if handles.len() != req.roles.len() {
         return Err(fail(Error::InvalidArgs, "pocet handlu neodpovida rolim"));
@@ -294,6 +295,34 @@ pub fn launch(d: &mut Launchd, r: &mut Reader, handles: Vec<Handle>) -> Result<(
     if let Some(fs) = fs {
         start.push(StartHandle::tagged(tag::FS, fs.into_channel().into_handle()));
     }
+    // Potomek stejne aplikace s `[network]` (launchproto::netgrant): sit
+    // podle jeho manifestu od initu, relace rodice se nepouzije (napr. UI
+    // prohlizece bez site spousti proces site).
+    let grant = match (manifest.as_ref(), d.caller(slot)) {
+        (Some(m), Some(c)) if m.network.is_some() => {
+            let g = Grant { parent_app: c.app.clone(), parent: c.source.clone(), parent_job: 0, child: source.clone() };
+            netgrant::check(&g, &m.id).ok().map(|_| g)
+        }
+        _ => None,
+    };
+    let net = match grant {
+        Some(mut g) => {
+            g.parent_job = parent_job.info().map_err(|e| fail(e, "job volajiciho"))?.id;
+            drop(net);
+            Some(ask_init(d, &g)?.into_handle())
+        }
+        None => net,
+    };
+    if net.is_none() && req.flags & flags::NET_FROM_MANIFEST != 0 && manifest.as_ref().is_some_and(|m| m.network.is_some()) {
+        let why = match (d.caller(slot), manifest.as_ref()) {
+            (Some(c), Some(m)) => {
+                let g = Grant { parent_app: c.app.clone(), parent: c.source.clone(), parent_job: 0, child: source.clone() };
+                netgrant::check(&g, &m.id).err().unwrap_or_default()
+            }
+            _ => String::from("volajici neni program spusteny launchd s manifestem"),
+        };
+        return Err(fail(Error::AccessDenied, format!("{name}: volajici nema relaci site a sit podle manifestu nedostane: {why}")));
+    }
     if let Some(h) = net {
         let ch = Channel::from_handle(h);
         // Program s manifestem dostane jen prunik site rodice a manifestu
@@ -310,7 +339,7 @@ pub fn launch(d: &mut Launchd, r: &mut Reader, handles: Vec<Handle>) -> Result<(
             start.push(StartHandle::tagged(tag::NET, ch.into_handle()));
         }
     }
-    let own = d.new_client().map_err(|e| fail(e, "kanal ke launchd pro potomka"))?;
+    let (own_slot, own) = d.new_client_slot().map_err(|e| fail(e, "kanal ke launchd pro potomka"))?;
     start.push(StartHandle::tagged(tag::LAUNCH, own.into_handle()));
 
     let mut opts = Options::default();
@@ -332,6 +361,10 @@ pub fn launch(d: &mut Launchd, r: &mut Reader, handles: Vec<Handle>) -> Result<(
     }
     let (process, _, control) = libos::spawn::spawn_from(&job, &name, &image, start, opts, origin)
         .map_err(|e| fail(e, format!("{name}: spusteni")))?;
+    // Kdo je na kanalu potomka (rodic pro jeho dalsi spusteni).
+    if let Some(m) = manifest.as_ref() {
+        d.set_caller(own_slot, crate::Caller { app: m.id.clone(), source: source.clone() });
+    }
     let mut hs = alloc::vec![process.into_handle(), control.into_handle()];
     // Job zije s procesem (proces drzi svuj job); volajici ho dostane jen
     // na zadost (init: eskalace odvolani).
@@ -342,4 +375,23 @@ pub fn launch(d: &mut Launchd, r: &mut Reader, handles: Vec<Handle>) -> Result<(
     let mut data = alloc::vec![launched];
     data.extend_from_slice(app_id.as_bytes());
     Ok((hs, data))
+}
+
+/// Zada init o sit pro potomka stejne aplikace (`launchproto::netgrant`);
+/// odmitnuti initu (pravidla, manifest bez `[network]`) vrati jeho duvod.
+fn ask_init(d: &Launchd, g: &Grant) -> Result<Channel, Fail> {
+    let ch = d.netgrant.as_ref().ok_or_else(|| fail(Error::ServiceUnavailable, "init launchd nedal kanal pro sit potomku"))?;
+    while ch.try_read().is_ok() {}
+    ch.write(&g.encode(), Vec::new()).map_err(|e| fail(e, "zadost o sit u initu"))?;
+    let m = ch.read(Some(libos::time::deadline_after(core::time::Duration::from_secs(10)))).map_err(|e| fail(e, "odpoved initu na sit"))?;
+    match netgrant::decode_reply(&m.data).map_err(|e| fail(e, "odpoved initu na sit"))? {
+        Ok(()) => {
+            let mut hs = m.handles;
+            match (hs.pop(), hs.is_empty()) {
+                (Some(h), true) => Ok(Channel::from_handle(h)),
+                _ => Err(fail(Error::Corrupted, "odpoved initu bez relace site")),
+            }
+        }
+        Err((e, msg)) => Err(fail(e, format!("sit pro potomka: {msg}"))),
+    }
 }

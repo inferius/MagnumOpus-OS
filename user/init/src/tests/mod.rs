@@ -43,6 +43,7 @@ mod fs_recovery_media;
 mod gui;
 mod sdl;
 mod browser;
+mod netgrant;
 mod ssh;
 mod gui_gpu;
 mod gui_video;
@@ -178,6 +179,7 @@ const SUITES: &[(&str, Where)] = &[
     ("sdl", Where::Init(sdl::TESTS)),
     // Programy prohlizece jen s `--extra` (jinak se sada preskoci).
     ("prohlizec", Where::Init(browser::TESTS)),
+    ("sit potomka", Where::Init(netgrant::TESTS)),
     ("ssh", Where::Init(ssh::TESTS)),
     // Zvuk po padu: ridi hlavni supervisor (jako obnova fsd, pred ni).
     ("obnova zvuku", Where::Init(audio_recovery::TESTS)),
