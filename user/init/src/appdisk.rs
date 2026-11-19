@@ -138,10 +138,20 @@ pub fn all() -> Vec<DiskApp> {
 pub fn launcher_lines() -> String {
     let mut out = String::new();
     for a in APPS.lock().iter() {
-        let multi = conf::parse(&a.manifest).ok().and_then(|t| t.get_str("window.instances").map(|s| s == "multi")).unwrap_or(false);
-        out.push_str(&alloc::format!("\n{}\t{}\t{}", a.id, a.name, if multi { "multi" } else { "single" }));
+        out.push_str(&launcher_line(a));
     }
     out
+}
+
+/// Radek spoustece `\n<id>\t<jmeno>\tsingle|multi`; `[app] hidden` =
+/// prazdny (pomocny proces aplikace neni ve spousteci ani v palete).
+pub fn launcher_line(a: &DiskApp) -> String {
+    let t = conf::parse(&a.manifest).ok();
+    if t.as_ref().and_then(|t| t.get_bool("app.hidden")).unwrap_or(false) {
+        return String::new();
+    }
+    let multi = t.and_then(|t| t.get_str("window.instances").map(|s| s == "multi")).unwrap_or(false);
+    alloc::format!("\n{}\t{}\t{}", a.id, a.name, if multi { "multi" } else { "single" })
 }
 
 /// Recept relace okna (odznak duvery: jmeno z manifestu, nikdy "Systém").
@@ -171,6 +181,12 @@ pub fn launch(sup: &mut Supervisor, id: &str, args: Option<Vec<String>>, cwd: Op
     Ok(p)
 }
 
+/// Bezici aplikace relace (konec relace ji ukonci); i vnejsi programy.
+pub fn track(session: u64, p: &Process) -> Result<()> {
+    RUNNING.lock().push((session, Process::from_handle(p.handle().duplicate(None)?)));
+    Ok(())
+}
+
 /// Kde aplikace pobezi: job (rodic jejiho jobu), relace FS, uzivatel.
 pub struct Ctx {
     pub job: libos::job::Job,
@@ -184,10 +200,18 @@ pub struct Ctx {
 /// Jako [`launch`], ale s vlastnim kontextem (testy: job a FS initu).
 pub fn launch_with(sup: &mut Supervisor, id: &str, args: Option<Vec<String>>, cwd: Option<String>, ctx: Ctx) -> Result<Process> {
     let a = find(id).ok_or(Error::NotFound)?;
+    launch_app(sup, &a, &a.id, args, cwd, ctx)
+}
+
+/// Spusti aplikaci `a` pres launchd jmenem `launch_name` (aplikace z disku:
+/// id, vnejsi program z initfs: jmeno programu) s relaci okna, zvuku a siti
+/// podle manifestu.
+pub fn launch_app(sup: &mut Supervisor, a: &DiskApp, launch_name: &str, args: Option<Vec<String>>, cwd: Option<String>, ctx: Ctx) -> Result<Process> {
+    let id = a.id.as_str();
     let m = Manifest::parse(&a.manifest).map_err(|_| Error::Corrupted)?;
     let Ctx { job, fs: fsc, uid, home, session } = ctx;
     let cwd = cwd.or(home.clone()).unwrap_or_else(|| String::from("/"));
-    let (win, lease) = sup.session(crate::gui::NAME, recipe(&a, session)?.encode())?;
+    let (win, lease) = sup.session(crate::gui::NAME, recipe(a, session)?.encode())?;
     let mut roles = vec![Role::Job, Role::Fs, Role::Gui, Role::GuiLease];
     let mut handles = vec![job.duplicate(None)?.into_handle(), fsc.into_channel().into_handle(), win.into_handle(), lease.into_handle()];
     let audio = audioproto::session::Recipe {
@@ -223,7 +247,7 @@ pub fn launch_with(sup: &mut Supervisor, id: &str, args: Option<Vec<String>>, cw
         fds: Vec::new(),
     }
     .encode()?;
-    let req = Launch { program: a.id.clone(), flags: 0, roles, params }.encode(1)?;
+    let req = Launch { program: String::from(launch_name), flags: 0, roles, params }.encode(1)?;
     let launch = crate::launch::client()?;
     launch.write(&req, handles)?;
     let reply = launch.read(Some(time::deadline_after(LAUNCH_TIMEOUT)))?;

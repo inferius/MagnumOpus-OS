@@ -358,6 +358,55 @@ and aarch64). They are launched by the `launchd` service
 - A launch error carries a description from launchd (e.g. "volume X is
   not mounted", code `NOT_MOUNTED`).
 
+### External programs in the image (`--extra`)
+
+**[implemented]** (host tests `xtask/src/extra_tests.rs`; the QEMU test,
+suite `prohlizec` with the browser programs, is **[designed]**; without
+them it is skipped).
+
+`cargo xtask build|image|run|test --extra <directory>` (repeatable) adds
+finished std programs built outside the system repository to the image
+(MagnumOpus-Browser requirement 2, variant A). The directory looks like:
+
+```text
+<arch>/<program>              ELF (static, std for MagnumOpus)
+<arch>/sysroot-fingerprint    fingerprint of the sysroot it was linked against
+<program>.manifest.toml       manifest (required for every program)
+data/...                      program data (optional)
+```
+
+- Programs for the image architecture go into the initfs like
+  `STD_PROGRAMS` (name = file name, loadable segments only), the manifest
+  next to them. They can be started by name through launchd (terminal,
+  `std::process`, tests) and from the launcher as a session application
+  (window, audio, network by manifest); never with the "System" badge,
+  even if the manifest claims it.
+- `<arch>/sysroot-fingerprint` is compared with
+  `target/sysroot/<nightly>/lib/rustlib/<target>/lib/fingerprint`; a
+  mismatch = the error "program built against a different sysroot, run
+  `cargo xtask mo-build` in the browser again". Every std change (including
+  `libs/osrt`) changes the fingerprint.
+- A missing directory, a directory without programs for the architecture,
+  a program without a manifest, an invalid manifest, a file that is not
+  ELF64 and a name already in the image are errors too. Never a silent
+  image without the program.
+- **Data:** xtask writes the contents of `data/` on `run` and `test` to the
+  data disk under **`/extra/`** (e.g. `mob-browser /extra/zeleny-100.html`);
+  `build` and `image` only check them. **A USB image or an installation on
+  hardware has no data** (the data disk exists only for runs in QEMU).
+- A helper process that should not be in the launcher or the palette (the
+  browser content process) has `[app] hidden = true` in its manifest
+  ([Applications](applications.md#hidden-helper-processes)).
+
+Suite `prohlizec`: `mob-browser /extra/zeleny-100.html` through launchd
+with role Gui, an FS session and its own job; in the window content point
+(7, 50) white, (8, 8) and (107, 107) green, (108, 50) white. Without
+`--extra` the tests print `[preskoceno]` (skipped, not counted as
+failures). The second test of the requirement (kill the content process
+and wait for the window to turn grey) is still missing: a test has no
+way to get a handle of a grandchild process (the kernel cannot end a
+process by number).
+
 ### Command registry and application installation
 
 The registry interface (`launchproto::Registry`: command name -> program

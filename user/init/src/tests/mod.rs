@@ -42,6 +42,7 @@ mod fs_recovery;
 mod fs_recovery_media;
 mod gui;
 mod sdl;
+mod browser;
 mod ssh;
 mod gui_gpu;
 mod gui_video;
@@ -90,6 +91,16 @@ use alloc::vec::Vec;
 use libos::{Startup, println};
 
 pub type TestResult = Result<(), String>;
+
+/// Zacatek chyby testu, ktery nema co overit (chybi volitelna cast obrazu,
+/// napr. programy prohlizece bez `--extra`): beh vypise `[preskoceno]`
+/// a nepocita ho jako selhani ani uspech.
+pub const SKIP: &str = "preskoceno: ";
+
+/// Chyba "preskoceno" s duvodem (viz [`SKIP`]).
+pub fn skip(why: &str) -> String {
+    alloc::format!("{SKIP}{why}")
+}
 type Test = (&'static str, fn(&Startup) -> TestResult);
 
 /// Kde sada bezi: v initu, nebo v procesu `systest` (`systest.rs`,
@@ -165,6 +176,8 @@ const SUITES: &[(&str, Where)] = &[
     ("gui", Where::Init(gui::TESTS)),
     // Port SDL: okno kompozitoru (sdili ho se sadou gui, bezi-li).
     ("sdl", Where::Init(sdl::TESTS)),
+    // Programy prohlizece jen s `--extra` (jinak se sada preskoci).
+    ("prohlizec", Where::Init(browser::TESTS)),
     ("ssh", Where::Init(ssh::TESTS)),
     // Zvuk po padu: ridi hlavni supervisor (jako obnova fsd, pred ni).
     ("obnova zvuku", Where::Init(audio_recovery::TESTS)),
@@ -249,6 +262,9 @@ pub fn run_all(startup: &Startup) -> usize {
                             Ok(()) => {
                                 println!("[ok] {suite}: {name}");
                                 passed += 1;
+                            }
+                            Err(e) if e.starts_with(SKIP) => {
+                                println!("[preskoceno] {suite}: {name}: {}", &e[SKIP.len()..]);
                             }
                             Err(e) => {
                                 println!("[SELHAL] {suite}: {name}: {e}");

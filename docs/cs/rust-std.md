@@ -340,6 +340,51 @@ i aarch64). Spouští je služba `launchd` (`user/launchd`, protokol
 - Chyba spuštění nese popis od launchd (např. „svazek X není připojen“,
   kód `NOT_MOUNTED`).
 
+### Vnější programy v obrazu (`--extra`)
+
+**[implementováno]** (host testy `xtask/src/extra_tests.rs`; test
+v QEMU sada `prohlizec` s programy prohlížeče **[navrženo]**, bez nich se
+přeskočí).
+
+`cargo xtask build|image|run|test --extra <adresář>` (lze opakovat) přidá
+do obrazu hotové std programy sestavené mimo repozitář systému (požadavek
+MagnumOpus-Browser 2, varianta A). Adresář má tvar:
+
+```text
+<arch>/<program>              ELF (statický, std pro MagnumOpus)
+<arch>/sysroot-fingerprint    otisk sysrootu, proti kterému se linkovalo
+<program>.manifest.toml       manifest (povinný pro každý program)
+data/...                      data programů (volitelné)
+```
+
+- Programy pro architekturu obrazu jdou do initfs jako `STD_PROGRAMS`
+  (jméno = jméno souboru, jen nahrávané segmenty), manifest vedle nich.
+  Spustit je jde jménem přes launchd (terminál, `std::process`, testy)
+  a ze spouštěče jako aplikaci relace (okno, zvuk, síť podle manifestu);
+  odznak „Systém“ nikdy, ani když to manifest tvrdí.
+- Otisk `<arch>/sysroot-fingerprint` se porovná s
+  `target/sysroot/<nightly>/lib/rustlib/<cíl>/lib/fingerprint`; neshoda =
+  chyba „program sestaven proti jinému sysrootu, v prohlížeči spusťte
+  znovu `cargo xtask mo-build`“. Každá změna std (i `libs/osrt`) otisk
+  změní.
+- Chyba je i chybějící adresář, adresář bez programů pro architekturu,
+  program bez manifestu, neplatný manifest, soubor, který není ELF64,
+  a jméno, které už v obrazu je. Nikdy tichý obraz bez programu.
+- **Data:** obsah `data/` zapíše xtask při `run` a `test` na datový disk
+  do **`/extra/`** (např. `mob-browser /extra/zeleny-100.html`); `build`
+  a `image` data jen zkontrolují. **Obraz USB ani instalace na HW data
+  nemají** (datový disk vzniká jen pro běh v QEMU).
+- Pomocný proces, který nemá být ve spouštěči ani v paletě (proces obsahu
+  prohlížeče), má v manifestu `[app] hidden = true`
+  ([Aplikace](aplikace.md#skryté-pomocné-procesy)).
+
+Sada `prohlizec`: `mob-browser /extra/zeleny-100.html` přes launchd s rolí
+Gui, relací FS a vlastním jobem; v obsahu okna bod (7, 50) bílý, (8, 8)
+a (107, 107) zelené, (108, 50) bílý. Bez `--extra` se testy vypíšou jako
+`[preskoceno]` (nepočítají se jako selhání). Druhý test z požadavku
+(zabít proces obsahu a čekat zešednutí okna) zatím chybí: test nemá jak
+získat handle procesu vnuka (jádro neumí ukončit proces podle čísla).
+
 ### Registr příkazů a instalace aplikací
 
 Rozhraní registru (`launchproto::Registry`: jméno příkazu -> zdroj

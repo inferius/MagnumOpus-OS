@@ -31,6 +31,8 @@ accounts = { path = "../libs/accounts" }
 accountproto = { path = "../libs/accountproto", features = ["soft"] }
 # Manifesty ovladacu (stejny parser jako devmgr).
 driverkit = { path = "../libs/driverkit" }
+# Kontrola manifestu programu z `--extra`.
+manifest = { path = "../libs/manifest" }
 # Korenove certifikaty pro initfs (sada Mozilla pres CCADB).
 webpki-root-certs = "1"
 # Testovaci servery HTTPS (nezavisle na libs/tls a libs/httpc).

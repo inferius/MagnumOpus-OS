@@ -19,6 +19,7 @@ mod accounts;
 mod agent;
 mod appearance;
 mod appdisk;
+mod extra;
 mod apps;
 mod audio;
 mod certs;

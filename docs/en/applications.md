@@ -16,6 +16,7 @@ Network permissions from the manifest are described by the
 | system image | initfs (`gui::DESKTOP_APPS`, services, tools) | `<program>.manifest.toml` in initfs | **[verified in QEMU]** |
 | applications from disk | `/apps/<id>/` on the system FS | `/apps/<id>/app.manifest.toml` | **[verified in QEMU]** x86_64 and aarch64 (suite `gui`) |
 | a program from a file | any path with the execute right | `<path>.manifest.toml` next to the program | **[verified in QEMU]** (Wine, `std procesy`) |
+| external program (`--extra`) | initfs, built outside the repository (browser) | `<program>.manifest.toml` in initfs | **[implemented]** ([Rust std](rust-std.md#external-programs-in-the-image---extra)) |
 | package (signed archive) | — | in the package | **[designed]** |
 
 ## Applications from disk
@@ -91,6 +92,18 @@ A program name is resolved **only by launchd** (operations `LOOKUP` and
 
 The launcher, "open a path" and starting from the shell all use this one
 registry.
+
+## Hidden helper processes
+
+**[implemented]** (host test `cargo test -p manifest`).
+
+`[app] hidden = true` in the manifest: the program is not in the launcher
+or the palette (the launcher does not get it and init does not start it
+by id), launchd still starts it by name. For helper processes an
+application starts itself (the browser's content and network processes).
+It applies to applications from disk and to external programs from
+`--extra`; desktop applications from initfs are in the fixed list
+`gui::DESKTOP_APPS`.
 
 ## Tests
 

@@ -24,6 +24,9 @@ mod datadisk;
 mod devmode;
 mod dynlink;
 mod drivers;
+mod extra;
+#[cfg(test)]
+mod extra_tests;
 mod fuzz;
 mod docs;
 mod docs_books;
@@ -217,6 +220,9 @@ pub struct Options {
     test: bool,
     /// Dalsi soubory do initfs (konfigurace testu site).
     extra_initfs: Vec<(String, Vec<u8>)>,
+    /// `--extra <adresar>` (opakovatelne): hotove vnejsi std programy
+    /// (`extra.rs`).
+    extra: Vec<PathBuf>,
     /// `--only` (sady testu userspace) a `--repeat` (kolikrat).
     test_only: String,
     test_repeat: u32,
@@ -365,6 +371,7 @@ fn run_cli() -> Result<()> {
         arch: &arch::X86_64,
         test: false,
         extra_initfs: Vec::new(),
+        extra: Vec::new(),
         test_only: String::new(),
         test_repeat: 1,
         update_shots: false,
@@ -473,6 +480,13 @@ fn run_cli() -> Result<()> {
             }
             Some("--headless") => opts.headless = true,
             Some("--wine") => opts.wine = true,
+            Some("--extra") => {
+                let dir = PathBuf::from(args.next().ok_or("--extra ocekava adresar")?);
+                if !dir.is_dir() {
+                    return Err(format!("--extra: {} neni adresar", dir.display()).into());
+                }
+                opts.extra.push(dir);
+            }
             Some(flag @ ("--share" | "--share-rw")) => {
                 let rw = flag == "--share-rw";
                 let dir = PathBuf::from(args.next().ok_or_else(|| format!("{flag} ocekava slozku"))?);
@@ -1028,6 +1042,8 @@ pub struct Artifacts {
     kernel: PathBuf,
     loader: PathBuf,
     initfs: PathBuf,
+    /// Data z `--extra` (cesta v `data/`, soubor na hostiteli).
+    extra_data: Vec<(String, PathBuf)>,
 }
 
 /// Programy v userspace, ktere se pribali do initfs (jmeno crate = jmeno
@@ -1401,6 +1417,12 @@ fn build(opts: &Options) -> Result<Artifacts> {
         testcode::check_release("initfs bez testu", rust())?;
         testcode::check_names("initfs bez testu", files.iter().map(|(n, _)| n.as_str()))?;
     }
+    // Vnejsi std programy (`--extra`): otisk sysrootu, manifesty, kolize.
+    let extra = {
+        let taken: Vec<&str> = files.iter().map(|(n, _)| n.as_str()).collect();
+        extra::load(&opts.extra, a, &taken)?
+    };
+    files.extend(extra.files);
     files.extend(opts.extra_initfs.iter().cloned());
     let refs: Vec<(&str, &[u8])> = files
         .iter()
@@ -1415,6 +1437,7 @@ fn build(opts: &Options) -> Result<Artifacts> {
         kernel: target.join(a.kernel_target).join(profile).join("kernel"),
         loader: target.join(a.loader_target).join(profile).join("loader.efi"),
         initfs,
+        extra_data: extra.data,
     })
 }
 
