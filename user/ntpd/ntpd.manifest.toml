@@ -1,6 +1,8 @@
 # Klient NTP a NTS. Cile site urci init podle seznamu serveru v ntpd.toml
 # (TCP na NTS-KE, UDP na NTP); manifest dava jen prava.
 [app]
+# Sluzba systemu: neni prikaz terminalu, spoustec ani paleta (spousti init).
+hidden = true
 id = "org.magnumopus.ntpd"
 name = "Synchronizace casu"
 

@@ -148,6 +148,11 @@ impl Launchd {
                 Ok(data) => (reply(id, Ok(&data)), Vec::new()),
                 Err((e, msg)) => (reply(id, Err((e, &msg))), Vec::new()),
             },
+            op::LIST => {
+                let fs = handles.into_iter().next().map(|h| fsproto::FsClient::new(Channel::from_handle(h)));
+                let names = launch::list(self, fs.as_ref());
+                (reply(id, Ok(&launchproto::encode_names(&names))), Vec::new())
+            }
             op::CONNECT => match self.new_client() {
                 Ok(ch) => (reply(id, Ok(&[])), alloc::vec![ch.into_handle()]),
                 Err(e) => (reply(id, Err((e, "novy kanal"))), Vec::new()),

@@ -261,3 +261,36 @@ impl Running for Program {
         zeroize::Zeroize::zeroize(&mut t);
     }
 }
+
+/// Jmena programu pro zvyrazneni a doplnovani (`launchproto::exec::LIST`),
+/// platna [`PROGRAMS_TTL`]: instalace a aplikace z disku se projevi do par
+/// sekund bez dotazu pri kazde klavese.
+static PROGRAMS: spin::Mutex<Option<(u64, Vec<String>)>> = spin::Mutex::new(None);
+const PROGRAMS_TTL: u64 = 3_000_000_000;
+
+pub fn programs() -> Vec<String> {
+    let now = time::now();
+    if let Some((at, v)) = PROGRAMS.lock().as_ref()
+        && now.saturating_sub(*at) < PROGRAMS_TTL
+    {
+        return v.clone();
+    }
+    let v = fetch_programs().unwrap_or_default();
+    *PROGRAMS.lock() = Some((now, v.clone()));
+    v
+}
+
+fn fetch_programs() -> Option<Vec<String>> {
+    let guard = SERVICE.lock();
+    let svc = guard.as_ref()?;
+    let (back, back_t) = Channel::create().ok()?;
+    svc.write(&launchproto::exec::encode_list(), alloc::vec![back_t.into_handle()]).ok()?;
+    drop(guard);
+    let m = back.read(Some(time::deadline_after(Duration::from_secs(5)))).ok()?;
+    let mut r = launchproto::Reader::new(&m.data);
+    if r.i32().ok()? != 0 {
+        return None;
+    }
+    r.str().ok()?;
+    launchproto::decode_names(r.rest()).ok()
+}

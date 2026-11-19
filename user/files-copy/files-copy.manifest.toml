@@ -2,6 +2,8 @@
 # (prezije zavreni okna, je v prehledu uloh, po preruseni pokracuje).
 # Spousti ho init pro kazdou relaci uzivatele; s FS relace uzivatele.
 [app]
+# Sluzba systemu: neni prikaz terminalu, spoustec ani paleta (spousti init).
+hidden = true
 id = "org.magnumopus.files.copy"
 name = "Kopírování souborů"
 system = true

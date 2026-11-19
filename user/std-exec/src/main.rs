@@ -61,7 +61,7 @@ fn main() {
         },
         Some("spawn-net") => {
             use std::os::magnumopus::process::CommandExt;
-            let Some(prog) = args.get(1) else { return std::process::exit(2) };
+            let Some(prog) = args.get(1) else { std::process::exit(2) };
             match std::process::Command::new(prog).arg("net").network(true).output() {
                 Ok(o) => {
                     let line = String::from_utf8_lossy(&o.stdout).trim().to_string();

@@ -2,6 +2,8 @@
 # HTTPS) a DNS; jiny cil se odmitne bez dotazu (agent nesmi data poslat
 # jinam). Viz docs/cs/agent.md, kapitola Bezpecnost.
 [app]
+# Sluzba systemu: neni prikaz terminalu, spoustec ani paleta (spousti init).
+hidden = true
 id = "org.magnumopus.agentd"
 name = "Agent AI"
 

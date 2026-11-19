@@ -124,6 +124,8 @@ pub(crate) struct ThreadEnv {
     installer_queue: Vec<crate::session::InstallerMsg>,
     /// Falesny program ze shellu (`Env::exec_start`, tests_vt.rs).
     pub exec: Option<fn(&crate::program::Request) -> Box<dyn crate::program::Running>>,
+    /// Programy, ktere by prostredi spustilo (`Env::programs`).
+    pub programs: Vec<String>,
 }
 
 impl Env for ThreadEnv {
@@ -135,6 +137,9 @@ impl Env for ThreadEnv {
     }
     fn exec_start(&mut self, req: &crate::program::Request) -> Option<Result<Box<dyn crate::program::Running>, shlang::ShError>> {
         self.exec.map(|f| Ok(f(req)))
+    }
+    fn programs(&mut self) -> Vec<String> {
+        self.programs.clone()
     }
     fn spawn(&mut self, job: Box<dyn FnOnce() + Send>) -> Option<Box<dyn Joinable>> {
         if !self.threads {
@@ -191,7 +196,7 @@ impl Rig {
         let mut m = MemFs::new();
         m.put("/home/a.txt", b"alfa");
         let fs = SharedFs(Arc::new(Mutex::new(m)));
-        let env = ThreadEnv { fs: fs.clone(), notify: Arc::default(), threads, taskd, installer: None, installer_queue: Vec::new(), exec: None };
+        let env = ThreadEnv { fs: fs.clone(), notify: Arc::default(), threads, taskd, installer: None, installer_queue: Vec::new(), exec: None, programs: Vec::new() };
         let mut r = Rig { svc: Service::new("/home"), link: TestLink::default(), fs, env, session: 0 };
         r.handle(ClientMsg::Attach { session: 0 });
         r.session = r

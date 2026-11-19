@@ -1,6 +1,8 @@
 # Sluzba aktualizaci systemu (docs/cs/aktualizace.md). Cil site (server
 # z /system/config/aktualizace.toml) urci init; manifest dava jen prava.
 [app]
+# Sluzba systemu: neni prikaz terminalu, spoustec ani paleta (spousti init).
+hidden = true
 id = "org.magnumopus.updated"
 name = "Aktualizace systemu"
 

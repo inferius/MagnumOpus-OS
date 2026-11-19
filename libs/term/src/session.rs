@@ -78,6 +78,11 @@ pub trait Env {
     fn exec_start(&mut self, _req: &crate::program::Request) -> Option<Result<alloc::boxed::Box<dyn crate::program::Running>, ShError>> {
         None
     }
+    /// Jmena programu, ktera by [`Env::exec_start`] spustil (zvyrazneni
+    /// a doplnovani; jeden zdroj pravdy se spoustenim).
+    fn programs(&mut self) -> Vec<String> {
+        Vec::new()
+    }
     /// Spusti vlakno.
     fn spawn(&mut self, _job: Box<dyn FnOnce() + Send>) -> Option<Box<dyn Joinable>> {
         None
@@ -1057,11 +1062,14 @@ impl Service {
                     link.send(&ServerMsg::Fail { message: alloc::format!("relace {session} neexistuje") });
                     return;
                 };
+                let programs = env.programs();
                 let s = &self.sessions[i];
+                let mut fns = s.interp.fn_names();
+                fns.extend(programs);
                 let mut ctx = shlang::complete::Ctx {
                     sigs: &*s.interp.sigs,
                     vars: s.interp.var_names(),
-                    fns: s.interp.fn_names(),
+                    fns,
                     fs,
                     cwd: s.interp.cwd.clone(),
                     home: s.interp.home.clone(),
@@ -1087,9 +1095,11 @@ impl Service {
                     link.send(&ServerMsg::Fail { message: alloc::format!("relace {session} neexistuje") });
                     return;
                 };
+                let programs = env.programs();
                 let s = &self.sessions[i];
                 let vars = s.interp.var_names();
-                let commands = s.interp.fn_names();
+                let mut commands = s.interp.fn_names();
+                commands.extend(programs);
                 let ctx = shlang::highlight::Ctx { sigs: &*s.interp.sigs, vars: &vars, commands: &commands };
                 let h = shlang::highlight::highlight(&line, Some(&ctx));
                 link.send(&highlighted(seq, &h));

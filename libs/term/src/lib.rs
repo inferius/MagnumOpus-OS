@@ -83,3 +83,5 @@ mod tests_vtkeys;
 mod tests_vt;
 #[cfg(test)]
 mod tests_prompt;
+#[cfg(test)]
+mod tests_programs;

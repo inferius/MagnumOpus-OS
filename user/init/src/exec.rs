@@ -103,6 +103,13 @@ fn serve(session: u64, ch: Channel) {
         };
         let mut hs = m.handles.into_iter();
         let Some(back) = hs.next().map(Channel::from_handle) else { continue };
+        if launchproto::exec::is_list(&m.data) {
+            let _ = match list(session, &mut launchd) {
+                Ok(data) => back.write(&launchproto::exec::list_reply(&data), Vec::new()),
+                Err((e, msg)) => back.write(&reply(Err((e, &msg))), Vec::new()),
+            };
+            continue;
+        }
         let stdio: Vec<Handle> = hs.by_ref().take(3).collect();
         let (tty, prompt) = (hs.next(), hs.next().map(Channel::from_handle));
         let r = match Exec::decode(&m.data) {
@@ -122,6 +129,28 @@ type Fail = (Error, String);
 
 fn err(e: Error, msg: impl Into<String>) -> Fail {
     (e, msg.into())
+}
+
+/// Jmena programu, ktera by relace spustila (`launchproto::exec::LIST`):
+/// launchd je zna, `/system/bin` prohleda relaci FS uzivatele (jako pri
+/// spusteni).
+fn list(session: u64, launchd: &mut Option<Channel>) -> core::result::Result<Vec<u8>, Fail> {
+    let uid = crate::session::uid(session).ok_or_else(|| err(Error::NotFound, "relace skoncila"))?;
+    let fs = session_fs(session, uid, &[]).map_err(|e| err(e, "relace FS"))?;
+    let mut w = launchproto::Writer::new();
+    w.u32(launchproto::op::LIST).u32(1);
+    let msg = w.finish();
+    let ch = match launchd.take() {
+        Some(c) => c,
+        None => crate::launch::client().map_err(|e| err(e, "spousteci sluzba nebezi"))?,
+    };
+    ch.write(&msg, alloc::vec![fs.into_channel().into_handle()]).map_err(|e| err(e, "spousteci sluzba"))?;
+    let m = ch.read(Some(time::deadline_after(Duration::from_secs(10)))).map_err(|e| err(e, "spousteci sluzba neodpovida"))?;
+    *launchd = Some(ch);
+    match parse_reply(&m.data).map_err(|e| err(e, "odpoved spousteci sluzby"))? {
+        (_, Ok(data)) => Ok(data),
+        (_, Err((e, msg))) => Err((e, msg)),
+    }
 }
 
 /// Spusti program; vraci handly pro shell `[proces, kanal k potomkovi]`.

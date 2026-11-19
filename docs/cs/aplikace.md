@@ -97,7 +97,9 @@ v paletě (spouštěč ho nedostane a init ho podle id nespustí), launchd ho
 jménem spustí dál. Pro pomocné procesy aplikace, které spouští jen ona
 sama (proces obsahu a proces sítě prohlížeče). Platí pro aplikace
 z disku i vnější programy z `--extra`; aplikace plochy z initfs jsou
-v pevném seznamu `gui::DESKTOP_APPS`. Síť pomocného procesu se řídí jeho
+v pevném seznamu `gui::DESKTOP_APPS`. Služby systému s manifestem (`netd`,
+`sshd`, `mediad`, ...) mají `hidden = true` také: nejsou příkaz terminálu
+(zvýraznění a doplňování shellu, `LIST` launchd). Síť pomocného procesu se řídí jeho
 manifestem ([Rust std](rust-std.md#síť-potomka-podle-manifestu)).
 
 ## Testy

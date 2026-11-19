@@ -1,4 +1,6 @@
 [app]
+# Sluzba systemu: neni prikaz terminalu, spoustec ani paleta (spousti init).
+hidden = true
 id = "org.magnumopus.mediad"
 name = "Služba médií"
 system = true

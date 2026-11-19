@@ -1,6 +1,8 @@
 # Sluzba site. Rozpocet jobu: buffery socketu a pamet stacku (korenova
 # relace dostane 3/4 uzivatelske pameti, zbytek je pro sluzbu samotnou).
 [app]
+# Sluzba systemu: neni prikaz terminalu, spoustec ani paleta (spousti init).
+hidden = true
 id = "org.magnumopus.netd"
 name = "Sluzba site"
 

@@ -1,6 +1,8 @@
 # Klient HTTP(S): stahne adresu. Smi jen TCP na webove porty a DNS;
 # jiny port nebo protokol = dotaz uzivateli.
 [app]
+# Sluzba systemu: neni prikaz terminalu, spoustec ani paleta (spousti init).
+hidden = true
 id = "org.magnumopus.fetch"
 name = "Stahovani z webu"
 

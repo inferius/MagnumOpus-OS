@@ -47,3 +47,19 @@ fn grant_roundtrip_and_check() {
     let r = decode_reply(&encode_reply(Err((abi::Error::AccessDenied, "ne")))).unwrap();
     assert_eq!(r, Err((abi::Error::AccessDenied, String::from("ne"))));
 }
+
+#[test]
+fn names_roundtrip_and_exec_list() {
+    let names = alloc::vec![String::from("mo-browser"), String::from("ping")];
+    assert_eq!(crate::decode_names(&crate::encode_names(&names)).unwrap(), names);
+    let mut bad = crate::encode_names(&names);
+    bad.push(0);
+    assert!(crate::decode_names(&bad).is_err());
+    assert!(crate::exec::is_list(&crate::exec::encode_list()));
+    // Odpoved sluzby exec: status, popis, seznam.
+    let r = crate::exec::list_reply(&crate::encode_names(&names));
+    let mut rd = crate::Reader::new(&r);
+    assert_eq!(rd.i32().unwrap(), 0);
+    assert_eq!(rd.str().unwrap(), "");
+    assert_eq!(crate::decode_names(rd.rest()).unwrap(), names);
+}

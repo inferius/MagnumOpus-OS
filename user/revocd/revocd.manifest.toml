@@ -1,6 +1,8 @@
 # Sluzba odvolani certifikatu: stahuje CRL z adres v certifikatech
 # (vetsinou http://, port 80) a seznam odvolanych CA (OneCRL, https).
 [app]
+# Sluzba systemu: neni prikaz terminalu, spoustec ani paleta (spousti init).
+hidden = true
 id = "org.magnumopus.revocd"
 name = "Kontrola odvolani certifikatu"
 
