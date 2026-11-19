@@ -72,7 +72,49 @@ pub fn program(arch: &Arch, sysroot: &Path, work: &Path, prog: &Prog, extra: &[S
     Ok((String::from(prog.name), exe))
 }
 
-pub fn build(arch: &Arch, sysroot: &Path, src: &Path, work: &Path, lib: &[&str], defines: &[&str], programs: &[Prog]) -> Result<Vec<(String, PathBuf)>> {
+/// Staticky archiv objektu knihovny a hlavicky do predpony `pfx`
+/// ([`super::Install`]). Archiv se sklada znovu jen pri zmene objektu
+/// (jmena objektu nesou otisk zdroje a priznaku).
+fn install(clang: &Path, objs: &[PathBuf], src: &Path, inst: &super::Install, pfx: &Path) -> Result<()> {
+    let lib = pfx.join("lib");
+    let inc = pfx.join("include");
+    std::fs::create_dir_all(&lib)?;
+    std::fs::create_dir_all(&inc)?;
+    let archive = lib.join(inst.archive);
+    let stamp = lib.join(format!("{}.objekty", inst.archive));
+    let list: Vec<String> = objs.iter().map(|o| o.display().to_string()).collect();
+    let want = list.join("\n");
+    if !archive.exists() || std::fs::read_to_string(&stamp).ok().as_deref() != Some(want.as_str()) {
+        let _ = std::fs::remove_file(&archive);
+        let ar = super::cmake::llvm_tool(clang, "llvm-ar");
+        let out = Command::new(&ar).arg("rcs").arg(&archive).args(objs).output()?;
+        if !out.status.success() {
+            return Err(format!("{} selhal:\n{}", inst.archive, String::from_utf8_lossy(&out.stderr)).into());
+        }
+        std::fs::write(&stamp, &want)?;
+    }
+    for h in inst.headers {
+        let data = std::fs::read(src.join(h)).map_err(|e| format!("hlavicka {h}: {e}"))?;
+        let dst = inc.join(h);
+        if std::fs::read(&dst).ok().as_deref() != Some(data.as_slice()) {
+            std::fs::write(&dst, &data)?;
+        }
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn build(
+    arch: &Arch,
+    sysroot: &Path,
+    src: &Path,
+    work: &Path,
+    lib: &[&str],
+    defines: &[&str],
+    programs: &[Prog],
+    inst: Option<&super::Install>,
+    pfx: &Path,
+) -> Result<Vec<(String, PathBuf)>> {
     let clang = cbuild::find_clang()?;
     let clangxx = super::cmake::llvm_tool(&clang, "clang++");
     let common: Vec<String> =
@@ -86,6 +128,9 @@ pub fn build(arch: &Arch, sysroot: &Path, src: &Path, work: &Path, lib: &[&str],
     };
     let lib_cxx = lib.iter().any(|s| is_cxx(s));
     let lib: Vec<PathBuf> = lib.iter().map(|s| obj(s)).collect::<Result<_>>()?;
+    if let Some(i) = inst {
+        install(&clang, &lib, src, i, pfx)?;
+    }
     let mut out = Vec::new();
     for prog in programs {
         let mut objs = lib.clone();

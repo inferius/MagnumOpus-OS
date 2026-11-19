@@ -35,6 +35,15 @@ use std::path::{Path, PathBuf};
 use crate::arch::Arch;
 use crate::{Result, target_dir};
 
+/// Instalace knihovny portu `Sources` do predpony
+/// `target/c-ports/<arch>/prefix`: `lib/<archive>` (jen objekty `lib`, bez
+/// `libc.a`; funkce C dodava program, napr. crate `libs/cstd` nad std)
+/// a hlavicky ze zdroje do `include/`.
+pub struct Install {
+    pub archive: &'static str,
+    pub headers: &'static [&'static str],
+}
+
 /// Program portu (zpusob `Sources`).
 pub struct Prog {
     /// Jmeno v initfs.
@@ -49,6 +58,9 @@ pub enum Build {
         lib: &'static [&'static str],
         defines: &'static [&'static str],
         programs: &'static [Prog],
+        /// Knihovna do predpony pro jine sestaveni (std aplikace v Rustu,
+        /// vnejsi repozitare): staticky archiv objektu `lib` a hlavicky.
+        install: Option<Install>,
     },
     CMake {
         /// `-D...` volby konfigurace.
@@ -132,6 +144,7 @@ const PORTS: &[CPort] = &[
                 Prog { name: "zlib-example", sources: &["test/example.c"] },
                 Prog { name: "minigzip", sources: &["test/minigzip.c"] },
             ],
+            install: None,
         },
     },
     CPort {
@@ -160,6 +173,9 @@ const PORTS: &[CPort] = &[
                 Prog { name: "sqlite3", sources: &["shell.c"] },
                 Prog { name: "sqltest", sources: &["ws:user/ctest/c/sqltest.c"] },
             ],
+            // Pro std aplikace (prohlizec: libsqlite3-sys se SQLITE3_LIB_DIR
+            // a SQLITE3_STATIC=1); stejne -D jako programy vyse.
+            install: Some(Install { archive: "libsqlite3.a", headers: &["sqlite3.h", "sqlite3ext.h"] }),
         },
     },
     CPort {
@@ -177,6 +193,7 @@ const PORTS: &[CPort] = &[
             lib: &["src/harfbuzz.cc"],
             defines: &["-DHAVE_PTHREAD=1", "-fno-exceptions", "-fno-rtti", "-Isrc"],
             programs: &[Prog { name: "hbtest", sources: &["ws:user/cpptest/hbtest.c"] }],
+            install: None,
         },
     },
     CPort {
@@ -507,7 +524,9 @@ pub fn build(arch: &Arch, sysroot: &Path, dynamic: bool) -> Result<Vec<Output>> 
         std::fs::create_dir_all(&work)?;
         println!("xtask: port C {} ({})", p.name, arch.name);
         let (progs, libs) = match &p.build {
-            Build::Sources { lib, defines, programs } => (sources::build(arch, sysroot, &src, &work, lib, defines, programs)?, Vec::new()),
+            Build::Sources { lib, defines, programs, install } => {
+                (sources::build(arch, sysroot, &src, &work, lib, defines, programs, install.as_ref(), &prefix(arch))?, Vec::new())
+            }
             Build::CMake { options, programs, libraries, tests, test_flags } => {
                 let mut progs = cmake::build(arch, sysroot, p, &src, &work, options, programs, false)?;
                 let libs = if libraries.is_empty() {

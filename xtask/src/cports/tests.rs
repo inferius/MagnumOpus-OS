@@ -127,3 +127,13 @@ fn shared_library_flags() {
     // Ovladac clangu pro *-none-elf `-shared` linkeru nepreda.
     assert!(f.contains(&String::from("-Wl,-shared")));
 }
+
+#[test]
+fn sqlite_installs_library_for_std_apps() {
+    // Pozadavek prohlizece 24: libsqlite3.a a hlavicky v predpone, bez WAL.
+    let p = PORTS.iter().find(|p| p.name == "sqlite").expect("port sqlite");
+    let Build::Sources { install: Some(i), defines, .. } = &p.build else { panic!("sqlite bez instalace") };
+    assert_eq!(i.archive, "libsqlite3.a");
+    assert_eq!(i.headers, &["sqlite3.h", "sqlite3ext.h"][..]);
+    assert!(defines.contains(&"-DSQLITE_OMIT_WAL"));
+}

@@ -64,7 +64,15 @@ a vzory `--exclude`), tak to dělá [běh C++](cpp.md) s `llvm-project`.
 
 - **`Sources`:** zdroje `.cc`, `.cpp` a `.cxx` překládá clang++ proti
   hlavičkám libc++ ([běh C++](cpp.md)); program s takovým objektem se
-  linkuje s `libc++.a`, `libc++abi.a` a `libunwind.a`.
+  linkuje s `libc++.a`, `libc++abi.a` a `libunwind.a`. S `install` port
+  navíc nainstaluje knihovnu pro jiná sestavení: statický archiv objektů
+  `lib` do `prefix/lib/<archiv>` (bez `libc.a`, funkce C dodá program)
+  a hlavičky do `prefix/include/` **[implementováno]**. Dnes sqlite:
+  `libsqlite3.a`, `sqlite3.h`, `sqlite3ext.h` pro std aplikace v Rustu
+  (prohlížeč přes `libsqlite3-sys` s `SQLITE3_LIB_DIR` a
+  `SQLITE3_STATIC=1`, funkce C z crate `libs/cstd`); stejné `-D` jako
+  programy portu, tedy bez WAL a bez mmap (sdílená paměť souboru zatím
+  není).
 - **`CMake`:** xtask vygeneruje `target/c-ports/<arch>/cmake/toolchain.cmake`
   a modul platformy `Platform/MagnumOpus.cmake` (`UNIX`, `MAGNUMOPUS`, jen
   statické knihovny). Příznaky jsou stejné jako v `clang.cfg` sysrootu
@@ -135,7 +143,7 @@ v otevřeném terminálu obnovit).
 | Port | Verze | Licence | Způsob | Programy |
 |---|---|---|---|---|
 | zlib | 1.3.1 | zlib | `Sources` | `zlib-example`, `minigzip` |
-| sqlite | 3.46.1 | public domain | `Sources` | `sqlite3`, `sqltest` |
+| sqlite | 3.46.1 | public domain | `Sources` | `sqlite3`, `sqltest`; `prefix/lib/libsqlite3.a` a hlavičky (std aplikace) |
 | HarfBuzz | 14.2.0 | Old MIT | `Sources` (C++) | `hbtest` ([běh C++](cpp.md)) |
 | FreeType | 2.15.0 | FTL (z dvojí licence FTL/GPLv2 jen FTL) | `CMake` (statická i sdílená) | `fttest`; `/system/lib/libfreetype.so` (písma GDI ve [Wine](windows-vrstva.md#okna-programů-windows-w3)) |
 | SDL | 3.4.20 | zlib | `CMake` | `snake`, `woodeneye`, `testsprite`, `testaudio`, `testkeys`, `checkkeys`, `testmagnumopus` ([SDL](sdl.md)) |

@@ -27,7 +27,7 @@ pub const PUTTY: CPort = CPort {
     sha256: "13fd4db2936d03b73812a7bcc2a658e4dd29cc776a56c3670a7fc6f1a0ee8af8",
     top: "putty-0.85",
     patches: &[],
-    build: Build::Sources { lib: &[], defines: &[], programs: &[] },
+    build: Build::Sources { lib: &[], defines: &[], programs: &[], install: None },
     data: &[],
     dynamic: false,
 };
