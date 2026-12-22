@@ -148,7 +148,7 @@ napájení, release, záznamu pádu); `cargo xtask image`, `run`, živé USB,
   ve vlastním startu QEMU (nový obraz i datový disk): `zaklad` (jádro
   procesů, ovladače, FS, účty, zařízení a média, „vykon FS“), `sit` (síť,
   std/cstd/cpp, supervisor, obnova služeb, shell), `gui` (vulkan,
-  displej, agent AI, gui, sdl), `konec` (ssh, obnova zvuku, obnova fsd).
+  displej, agent AI, gui, sdl, prohlizec), `konec` (sit potomka, ssh, obnova zvuku, obnova fsd).
   Selhaná skupina nezastaví další; na konci řádek
   `xtask: skupina <x>: proslo|SELHALO (s)` a chyba s příkazem
   `cargo xtask test --arch <a> --group <selhané>`. Sady, které závisí na

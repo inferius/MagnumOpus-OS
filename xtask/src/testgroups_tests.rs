@@ -82,6 +82,6 @@ fn limits_name_real_suites() {
 
 #[test]
 fn suites_of_groups() {
-    assert_eq!(suites_of("gui").unwrap(), vec!["vulkan", "displej", "agent AI", "gui", "sdl"]);
+    assert_eq!(suites_of("gui").unwrap(), vec!["vulkan", "displej", "agent AI", "gui", "sdl", "prohlizec"]);
     assert!(suites_of("neni").unwrap_err().contains("zaklad, sit, gui, konec"));
 }

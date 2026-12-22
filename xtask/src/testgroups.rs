@@ -89,13 +89,15 @@ pub const GROUPS: &[Group] = &[
     Group {
         name: "gui",
         // Vulkan a displej pred GUI (render uzel, nastaveni obrazu), SDL
-        // sdili okno kompozitoru se sadou gui.
-        suites: &["vulkan", "displej", "agent AI", "gui", "sdl"],
+        // sdili okno kompozitoru se sadou gui. Prohlizec (okno, jen s
+        // `--extra`, jinak se preskoci) za nimi.
+        suites: &["vulkan", "displej", "agent AI", "gui", "sdl", "prohlizec"],
     },
     Group {
         name: "konec",
-        // SSH, obnova zvuku a posledni "obnova fsd" (zabije hlavni fsd).
-        suites: &["ssh", "obnova zvuku", "obnova fsd"],
+        // Sit potomka stejne aplikace, SSH, obnova zvuku a posledni
+        // "obnova fsd" (zabije hlavni fsd).
+        suites: &["sit potomka", "ssh", "obnova zvuku", "obnova fsd"],
     },
 ];
 
