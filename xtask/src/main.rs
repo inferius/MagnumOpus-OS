@@ -52,6 +52,9 @@ mod sshtest;
 mod symbolize;
 mod testcode;
 mod testdisks;
+mod testgroups;
+mod testrun;
+mod testwatch;
 mod unicode;
 mod update;
 mod updatetest;
@@ -158,6 +161,8 @@ prepinace:
                    carkou, napr. sit,firewall; jmena jako v logu);
                    --only release = jen start v release profilu (test
                    po hlavnim behu, hlida chyby, ktere debug neukaze)
+  --group <skup>   (test) jen tyto skupiny sad (zaklad, sit, gui, konec;
+                   plny beh je pousti postupne, kazdou ve vlastnim QEMU)
   --repeat <n>     (test) vybrane sady n krat za sebou (nestabilni testy)
   --update-shots   (test) jen prepise referencni snimky vzhledu libs/ui
                    (tests/shots/*.png) a skonci; nikdy automaticky
@@ -226,6 +231,9 @@ pub struct Options {
     /// `--only` (sady testu userspace) a `--repeat` (kolikrat).
     test_only: String,
     test_repeat: u32,
+    /// Sady prave spousteneho behu QEMU (hlidani postupu `testwatch.rs`;
+    /// prazdne = beh bez sad, napr. test padu nebo napajeni).
+    test_suites: Vec<String>,
     /// `--update-shots`: prepsat referencni snimky vzhledu `libs/ui`.
     update_shots: bool,
     /// `--ssh` (run): presmerovani 2222 hostitele na port 22 hosta.
@@ -374,6 +382,7 @@ fn run_cli() -> Result<()> {
         extra: Vec::new(),
         test_only: String::new(),
         test_repeat: 1,
+        test_suites: Vec::new(),
         update_shots: false,
         net_online: false,
         ssh_forward: false,
@@ -443,6 +452,11 @@ fn run_cli() -> Result<()> {
             Some("--only") => {
                 let value = args.next().ok_or("--only ocekava jmena sad oddelena carkou")?;
                 opts.test_only = value.to_string_lossy().into_owned();
+            }
+            Some("--group") => {
+                let value = args.next().ok_or("--group ocekava jmena skupin oddelena carkou")?;
+                // Skupina = jeji sady (jako --only); beh bez ostatnich kroku.
+                opts.test_only = testgroups::suites_of(&value.to_string_lossy())?.join(",");
             }
             Some("--repeat") => {
                 let value = args.next().ok_or("--repeat ocekava pocet")?;
@@ -627,12 +641,6 @@ fn run_cli() -> Result<()> {
             let install_gui_selected = only.iter().any(|s| s == "instalace-gui");
             let suites: Vec<String> =
                 only.iter().filter(|s| !["zive-usb", "instalace", "instalace-gui"].contains(&s.as_str())).cloned().collect();
-            if !opts.test_only.is_empty() || opts.test_repeat > 1 {
-                let filter = format!("suites = {}
-repeat = {}
-", suites.join(","), opts.test_repeat);
-                opts.extra_initfs.push((String::from("test-filter"), filter.into_bytes()));
-            }
             opts.extra_initfs
                 .push((String::from("net-test-ca.pem"), web.ca_pem.into_bytes()));
             opts.extra_initfs
@@ -647,69 +655,58 @@ repeat = {}
             let release_only = opts.test_only == "release";
             let reboot_only = opts.test_only == "opakovany-start";
             let update_only = opts.test_only == "aktualizace";
+            // Kazdy beh QEMU je krok: selhani nezastavi dalsi, souhrn na
+            // konci rekne, co pustit znovu (`testrun.rs`).
+            let mut steps = testrun::Steps::default();
+            let all = opts.test_only.is_empty();
             if !power_only && !usb_only && !release_only && !reboot_only && !update_only && opts.test_only != "zaznam-padu" {
-                let artifacts = build(&opts)?;
-                let image = image_for(&artifacts, &opts)?;
-                qemu::run(&image, &artifacts, &opts)?;
+                testrun::userspace(&mut opts, &mut steps, &suites)?;
             }
             // Vypnuti a restart pres ACPI: vlastni kratke behy QEMU (konec
             // behu = vypnuti, nejde to spojit s hlavnim behem testu).
-            if !no_power && (opts.test_only.is_empty() || power_only) {
-                powertest::run_all(&mut opts)?;
+            if !no_power && (all || power_only) {
+                steps.run(&mut opts, "napajeni", testrun::Rerun::Only("napajeni"), powertest::run_all);
             }
             // Start v release profilu (jine optimalizace a casovani nez
             // debug): jadro, init, sluzby a ACPI az po restart. Hlida chyby,
             // ktere se v debug neprojevi (`--only release` jen tento beh).
-            if !opts.release && (opts.test_only.is_empty() || release_only) {
-                powertest::run_release(&mut opts)?;
+            if !opts.release && (all || release_only) {
+                steps.run(&mut opts, "release", testrun::Rerun::Only("release"), powertest::run_release);
             }
             // Vic startu po sobe na jednom datovem disku (`--only
             // opakovany-start` jen tento beh): chyby "prvni start vs. dalsi".
-            if opts.test_only.is_empty() || reboot_only {
-                boottest::run(&mut opts)?;
+            if all || reboot_only {
+                steps.run(&mut opts, "opakovany-start", testrun::Rerun::Only("opakovany-start"), boottest::run);
             }
             // Aktualizace A/B: vic startu nad diskem se sloty, pomocny server
             // balicku (`--only aktualizace` jen tento beh).
-            if opts.test_only.is_empty() || update_only {
-                updatetest::run(&mut opts)?;
+            if all || update_only {
+                steps.run(&mut opts, "aktualizace", testrun::Rerun::Only("aktualizace"), updatetest::run);
             }
             // Zaznam padu jadra prezije restart (`--only zaznam-padu` jen ten).
-            if opts.test_only.is_empty() || opts.test_only == "zaznam-padu" {
-                crashtest::run(&mut opts)?;
+            if all || opts.test_only == "zaznam-padu" {
+                steps.run(&mut opts, "zaznam-padu", testrun::Rerun::Only("zaznam-padu"), crashtest::run);
             }
             // Zive USB: obraz s beznym jadrem (ne testovacim) nastartuje
             // z flash disku USB az do plochy s terminalem (vyvojovy profil);
             // obraz bez `accounts-dev` (jako obraz pro uzivatele) jen do
             // prihlasovaci obrazovky.
-            if opts.test_only.is_empty() || usb_selected {
-                opts.test = false;
-                let extra = std::mem::take(&mut opts.extra_initfs);
-                let r = usb::test_run(&mut opts);
-                opts.extra_initfs = extra;
-                opts.test = true;
-                r?;
+            if all || usb_selected {
+                steps.run(&mut opts, "zive-usb", testrun::Rerun::Only("zive-usb"), |o| without_test(o, usb::test_run));
             }
             // Instalator: zive USB -> prazdny disk -> start z nej; vedle
             // Windows (`--only instalace` jen tyto behy).
-            if opts.test_only.is_empty() || install_selected {
-                opts.test = false;
-                let extra = std::mem::take(&mut opts.extra_initfs);
-                let r = usb::install_test::run(&mut opts);
-                opts.extra_initfs = extra;
-                opts.test = true;
-                r?;
+            if all || install_selected {
+                steps.run(&mut opts, "instalace", testrun::Rerun::Only("instalace"), |o| without_test(o, usb::install_test::run));
             }
             // Graficky instalator: stejna instalace pres okno se snimky
             // kroku (`--only instalace-gui` jen tento beh).
-            if opts.test_only.is_empty() || install_gui_selected {
-                opts.test = false;
-                let extra = std::mem::take(&mut opts.extra_initfs);
-                let r = usb::install_test::run_gui(&mut opts);
-                opts.extra_initfs = extra;
-                opts.test = true;
-                r?;
+            if all || install_gui_selected {
+                steps.run(&mut opts, "instalace-gui", testrun::Rerun::Only("instalace-gui"), |o| {
+                    without_test(o, usb::install_test::run_gui)
+                });
             }
-            Ok(())
+            steps.finish(opts.arch.name)
         }
         Some("check") => check_kernel(opts.arch, &opts),
         Some("usb") => usb::command(&mut opts, usb_args.as_ref().unwrap()),
@@ -1442,6 +1439,17 @@ fn build(opts: &Options) -> Result<Artifacts> {
         initfs,
         extra_data: extra.data,
     })
+}
+
+/// Krok bez testovaciho jadra a bez souboru testu v initfs (zive USB,
+/// instalace: obraz jako pro uzivatele).
+fn without_test(opts: &mut Options, f: impl FnOnce(&mut Options) -> Result<()>) -> Result<()> {
+    opts.test = false;
+    let extra = std::mem::take(&mut opts.extra_initfs);
+    let r = f(opts);
+    opts.extra_initfs = extra;
+    opts.test = true;
+    r
 }
 
 fn image_for(artifacts: &Artifacts, opts: &Options) -> Result<PathBuf> {

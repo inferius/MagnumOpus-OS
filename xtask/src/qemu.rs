@@ -634,6 +634,20 @@ fn run_test(mut cmd: Command, opts: &Options, serial_log: &Path) -> std::result:
     });
     let start = Instant::now();
     let mut watch = crate::bootwatch::Watch::new(opts.crash_test, start);
+    // Beh sad testu userspace: limit podle postupu (sada, start, mezi
+    // sadami) a celkovy strop ze souctu limitu sad; ostatni behy (pad,
+    // napajeni) pevny limit.
+    let mut suites = (!opts.test_suites.is_empty() && opts.power_test.is_none() && !opts.crash_test)
+        .then(|| crate::testwatch::SuiteWatch::new(&opts.test_suites, opts.test_repeat as usize, start));
+    let timeout = match &suites {
+        Some(s) => s.total() + if opts.wine { Duration::from_secs(900) } else { Duration::ZERO },
+        None => timeout,
+    };
+    let report = |s: &Option<crate::testwatch::SuiteWatch>| {
+        if let Some(s) = s {
+            s.report(opts.arch.name);
+        }
+    };
     let status = loop {
         if let Some(status) = child.try_wait()? {
             break status;
@@ -643,9 +657,16 @@ fn run_test(mut cmd: Command, opts: &Options, serial_log: &Path) -> std::result:
             child.wait()?;
             return Err(TestError::FirmwareStuck(e));
         }
+        if let Some(e) = suites.as_mut().and_then(|s| s.poll(serial_log, Instant::now())) {
+            child.kill()?;
+            child.wait()?;
+            report(&suites);
+            return Err(TestError::Other(e.into()));
+        }
         if start.elapsed() > timeout {
             child.kill()?;
             child.wait()?;
+            report(&suites);
             return Err(TestError::Other(format!("testy nedobehly do {} s", timeout.as_secs()).into()));
         }
         std::thread::sleep(Duration::from_millis(100));
@@ -653,6 +674,11 @@ fn run_test(mut cmd: Command, opts: &Options, serial_log: &Path) -> std::result:
     if let Some(t) = copier {
         let _ = t.join();
     }
+    if let Some(s) = suites.as_mut() {
+        // Docist konec logu (posledni sady) a vypsat casy.
+        let _ = s.poll(serial_log, Instant::now() + Duration::from_secs(1));
+    }
+    report(&suites);
     if let Some(mode) = opts.power_test {
         // Uspech = QEMU skoncilo samo (vypnuti/restart ACPI), kod 0, a log
         // ma znacky celeho postupu.

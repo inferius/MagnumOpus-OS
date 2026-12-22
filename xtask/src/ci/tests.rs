@@ -16,6 +16,12 @@ xtask: souhrn:   firmware/QEMU nenabehl po restartu v QEMU: ...; log J:\\x.log
 xtask: cas faze host testy: 200 s
 xtask: cas faze check: 40 s
 xtask: cas faze docs: 20 s
+xtask: cas sady gui: 251900 ms
+xtask: cas sady zaklad: 3400 ms
+xtask: cas sady gui: 100 ms
+xtask: krok skupina sit selhal: testy selhaly
+xtask: krok skupina sit: SELHALO (85 s)
+xtask: krok napajeni: proslo (40 s)
 ";
 
 #[test]
@@ -83,6 +89,24 @@ fn json_escapes_and_carries_counts() {
     assert!(j.contains("\"firmware_stuck\":1"), "{j}");
     assert!(j.contains("\"flaky\":true"), "{j}");
     assert!(j.contains("\"line\":3"), "{j}");
+}
+
+#[test]
+fn suite_times_summed_and_reported() {
+    let p = parse(LOG);
+    assert_eq!(p.suite_times, vec![(String::from("gui"), 252_000), (String::from("zaklad"), 3400)]);
+    let md = markdown(&run_with(true, false));
+    assert!(md.contains("## Casy sad") && md.contains("gui 252.0 s, zaklad 3.4 s"), "{md}");
+    assert!(json(&run_with(true, false)).contains("{\"suite\":\"gui\",\"ms\":252000}"));
+}
+
+#[test]
+fn qemu_steps_listed_like_groups() {
+    let p = parse(LOG);
+    assert_eq!(p.test_steps, vec![(String::from("skupina sit"), false, 85), (String::from("napajeni"), true, 40)]);
+    let md = markdown(&run_with(false, false));
+    assert!(md.contains("skupina sit SELHALO 0:01:25, napajeni proslo 0:00:40"), "{md}");
+    assert!(json(&run_with(false, false)).contains("{\"name\":\"napajeni\",\"ok\":true,\"secs\":40}"));
 }
 
 #[test]

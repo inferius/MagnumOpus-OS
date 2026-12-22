@@ -62,7 +62,8 @@ a `AARCH64_FW_CODE`/`AARCH64_FW_VARS`.
 | `cargo xtask image` | build + obraz disku `target/os-<arch>-<profil>.img` (GPT, ESP FAT32) |
 | `cargo xtask run` | image + QEMU s oknem; sériová linka v terminálu. Init testy nespouští a běží jako supervisor ([Init](init.md)). Bez `--gpu` GUI kreslí přes framebuffer firmwaru (`--gpu none`, [GUI](gui.md)), aby bylo vidět v okně. Konzoli Windows xtask přepne na UTF-8 |
 | `cargo xtask test` | testy knihoven na hostiteli (`abi`, `initfs`, `fs`), kontrola překladu jádra pro ostatní architektury, dokumentace, pak jádro a userspace v QEMU bez okna |
-| `cargo xtask test --only sit --repeat 20` | jen vybrané sady testů userspace (jména jako v logu, oddělená čárkou), n-krát za sebou – hledání nestabilních testů; každé další kolo přidá 60 s k limitu běhu. Vstup přes QMP (klávesy, myš, snímky) xtask posílá v každém kole znovu: značky testů hledá v logu jen za poslední nalezenou. Test delší než 20 s se v logu označí `[pomaly]` |
+| `cargo xtask test --group sit` | jen skupina sad (`zaklad`, `sit`, `gui`, `konec`; víc oddělených čárkou) v jednom startu QEMU, bez dalších kroků plného běhu; tak se po červeném běhu pustí jen to, co selhalo (viz [Skupiny a limity](#skupiny-sad-a-limity-testů)) |
+| `cargo xtask test --only sit --repeat 20` | jen vybrané sady testů userspace (jména jako v logu, oddělená čárkou), n-krát za sebou – hledání nestabilních testů; limit platí pro každé kolo sady zvlášť. Vstup přes QMP (klávesy, myš, snímky) xtask posílá v každém kole znovu: značky testů hledá v logu jen za poslední nalezenou. Test delší než 20 s se v logu označí `[pomaly]` |
 | `cargo xtask test --only napajeni` | jen zvláštní běhy testu napájení (vypnutí tlačítkem přes ACPI, restart; po hlavním běhu se spouští vždy, vypne je `--no-power`), viz [ACPI](acpi.md#testy) |
 | `cargo xtask test --net-online` | navíc testy proti skutečné síti hostitele (resolver hostitele přes slirp); bez volby se přeskočí |
 | `cargo xtask usb` | živé USB: obraz `target/usb-<arch>-<profil>.img`; `--list`, `--write <disk>`, `--run`, `--test`, `--size <MiB>`, `--out <soubor>`, viz [Živé USB](zive-usb.md) |
@@ -138,6 +139,53 @@ napájení, release, záznamu pádu); `cargo xtask image`, `run`, živé USB,
 - `cargo xtask test` přepíná mezi sestavením s testy a bez nich (živé USB,
   instalace): po změně initu se init přeloží v obou variantách.
 
+## Skupiny sad a limity testů
+
+**[implementováno]** (`xtask/src/testgroups.rs`, `xtask/src/testwatch.rs`,
+`xtask/src/testrun.rs`).
+
+- **Skupiny:** plný běh pustí sady testů userspace po skupinách, každou
+  ve vlastním startu QEMU (nový obraz i datový disk): `zaklad` (jádro
+  procesů, ovladače, FS, účty, zařízení a média, „vykon FS“), `sit` (síť,
+  std/cstd/cpp, supervisor, obnova služeb, shell), `gui` (vulkan,
+  displej, agent AI, gui, sdl), `konec` (ssh, obnova zvuku, obnova fsd).
+  Selhaná skupina nezastaví další; na konci řádek
+  `xtask: skupina <x>: proslo|SELHALO (s)` a chyba s příkazem
+  `cargo xtask test --arch <a> --group <selhané>`. Sady, které závisí na
+  stavu z dřívější sady stejného startu, musí být ve stejné skupině; host
+  test (`testgroups_tests.rs`) hlídá, že každá sada ze `SUITES` initu je
+  právě v jedné skupině (kromě sad na vyžádání, `wine`) a pořadí odpovídá
+  `SUITES`. Nová sada = zapsat i do skupiny.
+- **`--only`** vybere starty sám: sady rozdělí podle skupin (jen
+  skupiny, ve kterých vybrané sady jsou, a jen ty sady) a sady na
+  vyžádání (`wine`) pustí jako další start. Neznámé jméno sady = chyba
+  se seznamem skupin.
+- **Kroky:** každý běh QEMU je krok - skupiny sad i zvláštní běhy
+  (`napajeni`, `release`, `opakovany-start`, `aktualizace`,
+  `zaznam-padu`, `zive-usb`, `instalace`, `instalace-gui`). Selhání kroku
+  nezastaví další; na konci `xtask: souhrn kroku` s řádky
+  `xtask: krok <x>: proslo|SELHALO (<s> s)` a chyba s příkazy, které
+  pustí znovu jen selhané (`--group`, `--only`). `cargo xtask ci` je dá
+  do souhrnu (`## Behy QEMU`, `test_steps` v JSON).
+- **Limit podle postupu**, ne pevný limit celého běhu: init vypíše
+  `init: sada <x> zacatek` a `init: sada <x> konec <ms> ms`, xtask čte
+  sériovou linku. Start QEMU -> první sada nejvýš 300 s, každá sada svůj
+  limit (výchozí 300 s, `gui` 1200 s, `sdl` a `vymenna media` 600 s,
+  `wine` 1800 s; tabulka s důvody v `testgroups.rs`), mezi sadami a po
+  poslední 120 s, celkový strop = start + součet limitů vybraných sad.
+  Vypršení ohlásí, **která sada běžela**, jak dlouho a poslední hotový
+  test (`testy se zasekly: sada 'ssh' bezi 301 s (limit 300 s); posledni
+  hotovy test: ...`).
+- **Časy sad:** po každém startu xtask vypíše
+  `xtask: cas sady <x>: <ms> ms` od nejdelší; `cargo xtask ci` je dá do
+  souhrnu (`## Casy sad`, `suite_times` v JSON) pro každou architekturu.
+  Měření aarch64 pod TCG (17. 11., zatížený hostitel): `gui` 252 s,
+  `vymenna media` 38 s, `sdl` 35 s, `ucty` 24 s, ostatní sady pod 20 s;
+  celý hlavní běh ~510 s, proto dřívější pevných 600 s nestačilo.
+- Skupiny běží za sebou. Souběh dvou skupin by potřeboval oddělené porty
+  pomocných serverů a QMP v jednom xtasku **[navrženo]**: nejdřív změřit
+  cenu startu skupiny a zátěž hostitele.
+
 ## Automatický běh (`cargo xtask ci`)
 
 **[implementováno]** (`xtask/src/ci/`). Plná sada nad čistou revizí, bez
@@ -162,13 +210,14 @@ vlivu na pracovní kopie a bez souběhu:
   mezipaměť, 2026-11-16): host testy 31 s, check 0 s, docs 1 s. Žádné opakování
   „do zelena“. `--repeat-failed 1` je jen rozbor: selhané sady se pustí
   ještě jednou samostatně (`--only`), prošlé se zapíšou jako
-  **nestabilní** vedle selhání a běh zůstane červený.
+  **nestabilní** vedle selhání a běh zůstane červený. Krok QEMU běží po
+  skupinách ([Skupiny sad a limity](#skupiny-sad-a-limity-testů)).
 - **Souhrn** `souhrn.md` a `souhrn.json` se dají přečíst bez logů.
   Obsahují revizi (`git describe`, předmět), začátek a dobu, zátěž
   hostitele na začátku (cizí QEMU, procenta CPU, s varováním), kroky
   s počty testů, selhání s cestou k logu a řádkem, nestabilní sady
-  zvlášť, zaseknutí firmwaru (`bootwatch.rs`), pomalé testy a velikost
-  `MO_CI_DIR`. Návratový kód je 0 jen pro zelenou.
+  zvlášť, zaseknutí firmwaru (`bootwatch.rs`), pomalé testy, časy sad
+  (nejdelší, pro každou architekturu) a velikost `MO_CI_DIR`. Návratový kód je 0 jen pro zelenou.
 - **Úklid:** u zeleného běhu se logy smažou a zůstane souhrn, u červeného
   zůstanou logy kroků i sériové linky (přesunuté z targetu). Drží se
   posledních 20 běhů (`--keep`, `MO_CI_KEEP`).

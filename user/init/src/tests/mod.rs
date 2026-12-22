@@ -251,6 +251,10 @@ pub fn run_all(startup: &Startup) -> usize {
             if !selected(suite) {
                 continue;
             }
+            // Znacky pro xtask (`xtask/src/testwatch.rs`): limit na sadu,
+            // ktera sada bezela pri vyprseni, casy sad v souhrnu.
+            let suite_start = libos::time::now();
+            println!("init: sada {suite} zacatek");
             let before = state::take();
             match place {
                 Where::Systest => {
@@ -293,6 +297,7 @@ pub fn run_all(startup: &Startup) -> usize {
             if !removed.is_empty() {
                 println!("init: uklid po sade {suite}: smazano {removed:?}");
             }
+            println!("init: sada {suite} konec {} ms", (libos::time::now() - suite_start) / 1_000_000);
             // Pamet po sade (job initu = cely system): unik se pozna podle
             // toho, ktera sada pamet nevrati.
             if let Ok(i) = libos::job::current().and_then(|j| j.info()) {

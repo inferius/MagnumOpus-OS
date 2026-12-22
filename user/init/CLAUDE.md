@@ -49,12 +49,13 @@ První proces v userspace: spouští služby (`timed`, `acpid`, `devmgr`, `fsd`,
 ## Testy
 
 - Testy userspace jsou v QEMU, ne na hostiteli: `cargo xtask test --only <sada>[,<sada>]` (jména sad viz `SUITES`, např. `gui`, `sit`, `firewall`, `shell`, `supervisor`, `obnova sluzeb`). `--repeat N` hledá nestabilní testy.
-- Nový test: funkce v `src/tests/<oblast>.rs`, zapsat do `TESTS` oblasti a do `SUITES`. Selhání vrací `Err(String)`, nepanikaří.
+- Nový test: funkce v `src/tests/<oblast>.rs`, zapsat do `TESTS` oblasti a do `SUITES`. Nová sada patří i do skupiny v `xtask/src/testgroups.rs` (plný běh = skupiny ve vlastních startech QEMU; sada závislá na stavu dřívější sady do stejné skupiny). Selhání vrací `Err(String)`, nepanikaří.
+- Značky `init: sada <x> zacatek` a `init: sada <x> konec <ms> ms` čte xtask (limit sady, časy sad, `xtask/src/testwatch.rs`): neměnit jejich tvar.
 - Plný běh (všechny sady, obě architektury) pouští koordinátor. Sady v `ON_REQUEST` (`tests/mod.rs`, např. `wine` s diskem z `--wine`) běží jen s `--only`.
 
 ## Pasti
 
-- Test delší než 20 s se v logu označí `[pomaly]`; každé další kolo `--repeat` přidá 60 s k limitu.
+- Test delší než 20 s se v logu označí `[pomaly]`. Sada delší než její limit (`xtask/src/testgroups.rs`, výchozí 300 s) shodí běh s hláškou, která sada běžela; limit platí pro každé kolo `--repeat` zvlášť.
 - Globální stav FS (popis oprávnění `/`, `/home`, zákaz spouštění) mění test jen přes `tests/restore.rs` (`Restore`: vrátí původní hodnoty při dropu, i po chybě); jinak změna prosákne do dalších sad (`ucty`: výpis `/home`). Velká data v testech generovat a ověřovat po částech: heap initu se nezmenšuje.
 - Po každé sadě `tests/state.rs` porovná stav (`/`, `/tmp`, ACL `/` a `/home`, běžící procesy, média). Rozdíl mimo `state::EXCEPTIONS` (sada, položka, důvod) je **selhání sady** (`[SELHAL] <sada>: stav po sade: ...`). Soubory a datasety, které sada založila v `/` a `/tmp`, se pak pojistkou smažou, aby chyba nestrhla další sady. Sada uklízí sama: `Restore`/`Reap` (`restore.rs`) a poslední test sady `uklid` (`restore::remove_paths`) s jejími pracovními cestami. Nová výjimka jen s důvodem.
 - Žádné pevné časování bez termínu: testy čekají s deadlinem, jinak visí celý běh. Souběh/pořadí ověřovat stavem (překryv intervalů, pořadí událostí), ne celkovou dobou běhu - pod zatíženým TCG se doba natáhne (shell `await all`).
