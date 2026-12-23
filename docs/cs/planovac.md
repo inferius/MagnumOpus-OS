@@ -325,12 +325,32 @@ startu, dvě kola s podpisem z CI) ukázaly:
   90-96 % součtu zpoždění; v hostu přitom neběží žádné čekání se
   zakázaným přerušením delší než 0,5 ms ani `TLBI ... IS`.
 
-Příčina je tedy mimo jádro (QEMU zastavuje celý stroj, na Windows
-hostiteli zřejmě s granularitou jeho časovače ~15,6 ms); vyloučené
-hypotézy (vlákno zůstane sesazené, obnova se mine se spánkem,
-probuzení bez přeplánování) hlídají host testy
+Příčina je tedy mimo jádro: QEMU doručuje přerušení časovače pozdě
+a na aarch64 přitom stojí celý stroj. Vyloučené hypotézy (vlákno
+zůstane sesazené, obnova se mine se spánkem, probuzení bez
+přeplánování) hlídají host testy
 `libs/schedcore/src/runqueue_tests.rs` (`periodic_realtime_*`,
 `exhausted_realtime_*`). **[ověřeno v QEMU]**
+
+Souvislost s tikem časovače Windows (15,6 ms) **není prokázaná**.
+QEMU si samo žádá jemný časovač (`timeBeginPeriod` v `os-win32.c`)
+a Windows 11 smí takový požadavek procesu, který není vidět, ignorovat.
+Pokus 2026-12-23/24 (x86_64, TCG, `-display none`, celosystémové
+rozlišení hostitele po celou dobu 1 ms, 20-21 měření v každém startu)
+střídal starty bez zásahu (A) a se zásahem, kdy xtask procesu QEMU
+vypne ignorování požadavku na časovač
+(`PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION`, B):
+
+- A: režim 14 ms ve 2 z 12 startů, pokaždé po celý start (všechna
+  měření s mediánem 13,5-15,2 ms); doručení přerušení medián 13,5-14,7 ms,
+  jádro 120-363 µs; celý stroj stál jen 15-30 % zpoždění (na aarch64
+  90-96 %),
+- B: režim 14 ms v 0 z 12 startů.
+
+Dva výskyty jsou na průkaz málo: že oba padnou do A, se náhodou stane
+s pravděpodobností asi 24 %. Režim zasahuje vždy celý běh procesu
+QEMU, takže se rozhoduje při startu procesu, ne během měření. Zásah
+do xtask proto zatím přidaný není. **[navrženo]**
 
 **Oprava měření (2026-12-23).** Do té doby se zpoždění měřilo proti
 pevné mřížce period. Jedno dlouhé zastavení (CI 2026-12-23: maximum
