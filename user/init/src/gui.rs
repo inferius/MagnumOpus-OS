@@ -778,13 +778,6 @@ fn connect_launcher(gui: &Gui, startup: &Startup) {
     }
 }
 
-/// Seznam aplikaci pro listu znovu (zmena registru aplikaci z disku).
-pub fn apps_changed(startup: &Startup) {
-    if let Some(g) = GUI.lock().as_ref() {
-        send_app_list(g, startup);
-    }
-}
-
 /// Seznam aplikaci (initfs + disk) kompozitoru.
 fn send_app_list(gui: &Gui, startup: &Startup) {
     let mut list = String::from(control::APPS);

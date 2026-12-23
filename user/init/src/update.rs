@@ -140,7 +140,10 @@ pub fn start(devices: &Devices, sup: &mut Supervisor) {
 /// Spusti `updated` (`sup` = `None`: testovaci beh bez supervisoru, sluzba
 /// dostane misto relace FS zavrene kanaly a nejvyssi verzi drzi jen ESP).
 pub(crate) fn spawn(devices: &Devices, mut sup: Option<&mut Supervisor>, slot: &SlotInfo, on: bool, server: &str) -> Result<()> {
-    let fs = devices.fs.as_ref().ok_or(Error::NotFound)?;
+    // Bez souborove sluzby neni kam ukladat (drive, nez se zavrou kanaly ESP).
+    if devices.fs.is_none() {
+        return Err(Error::NotFound);
+    }
     // ESP, ze ktere se startovalo (ostatni nase ESP se zavrou).
     let esp = {
         let mut all = devices.boot_esp.lock();

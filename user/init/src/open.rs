@@ -104,12 +104,14 @@ pub fn origin_text(path: &str, origin: &[u8]) -> String {
 }
 
 /// (Testy) Kanal dialogu kompozitoru testu.
+#[cfg(feature = "tests")]
 pub fn set_dialog(c: Channel) {
     OPEN.lock().dialog = Some(Arc::new(c));
 }
 
-/// Asociace `[[run]]` pro soubor `path`: (id aplikace, argumenty, pracovni
+/// (Testy) Asociace `[[run]]` pro soubor `path`: (id aplikace, argumenty, pracovni
 /// adresar, `warn_origin`); `None` = soubor se otevira jinak.
+#[cfg(feature = "tests")]
 pub fn run_target(path: &str) -> Option<(String, Vec<String>, String, bool)> {
     let mut s = OPEN.lock();
     if s.registry.is_none() {
