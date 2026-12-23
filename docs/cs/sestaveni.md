@@ -139,6 +139,12 @@ napájení, release, záznamu pádu); `cargo xtask image`, `run`, živé USB,
 - `cargo xtask test` přepíná mezi sestavením s testy a bez nich (živé USB,
   instalace): po změně initu se init přeloží v obou variantách.
 
+**Jeden xtask na `target`** **[implementováno]** (`xtask/src/runlock.rs`):
+příkazy, které v `target` staví nebo spouštějí QEMU, drží zámek
+`target/xtask.lock`. Druhý `cargo xtask` ve stejném worktree skončí hned
+s hláškou (pid a příkaz běžícího): dva běhy by si přepsaly jádro a obrazy.
+Jiný worktree nebo `CARGO_TARGET_DIR` (i `xtask ci`) má vlastní zámek.
+
 ## Skupiny sad a limity testů
 
 **[implementováno]** (`xtask/src/testgroups.rs`, `xtask/src/testwatch.rs`,

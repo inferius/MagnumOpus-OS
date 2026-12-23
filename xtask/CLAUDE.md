@@ -49,6 +49,7 @@
 - `libc.so` a dynamická část sysrootu (`add_dynamic`) se staví před porty (sdílené knihovny portů, `libc++.so`).
 - `git apply` záplat portů běží v `target/` uvnitř repozitáře: bez `GIT_CEILING_DIRECTORIES` by git našel náš repozitář a záplatu tiše přeskočil (`cports/fetch.rs`).
 - Běžící `cargo xtask run` zamyká `xtask.exe`; jiný xtask se nepřeloží, nejdřív zavři QEMU.
+- Jeden xtask na `target` (`src/runlock.rs`, zámek `target/xtask.lock`): druhý běh ve stejném worktree skončí hned s hláškou, kdo zámek drží (dřív `check` druhého běhu přepsal jádro s `qemu-test` a skupina prvního vypršela). Bez zámku jen příkazy mimo `target` (`ci`, `idl`, `symbolize`, ...).
 - Restart v okně QEMU s WHPX se zasekne (chyba QEMU/WHPX).
 - Porty USB na `xhci.0` přiděluje jen `src/usbports.rs` (řadič 8 portů: 1..4 test usb a klávesnice, 5..8 média); nové zařízení testu dostane pevný port odtud, jinak zabere port, který test připojuje za běhu (`usb port N not found`). Po `device_del` injektor čeká na `DEVICE_DELETED`; chyba QMP v úseku přeskočí jen ten úsek.
 - Hlídač startu (`src/bootwatch.rs`): každý start (začátek běhu, každá `KERNEL PANIC` v testu pádu) musí do 150 s vypsat řádek loaderu, jinak `qemu::run` ohlásí „FIRMWARE/QEMU NENABEHL“ (chyba prostředí, ne testu), log uloží jako `*.firmware-zaseknuti-<n>.log` (nemaže se), krok jednou zopakuje a počet zaseknutí vypíše v závěrečném souhrnu `main`. Viděno na aarch64 edk2 po restartu v testu pádu (zaseknutí v BDS před `Boot0001`). Změna řádku `loader: os loader` v loaderu = upravit `LOADER_LINE`.
