@@ -32,6 +32,7 @@ pub const TESTS: &[Test] = &[
     ("scan kod plati jen pro klavesu hned za nim", scan_codes),
     ("plna fronta klienta: Dropped", full_queue),
     ("neplatne prikazy a zpravy", bad_commands),
+    ("rozlozeni zpet podle system.toml", layout_restore),
     // Posledni: dalsi sady (USB, GUI) bezi uz nad novou instanci.
     ("zabij inputd uprostred prace", super::input_recovery::kill_inputd),
 ];
@@ -139,8 +140,13 @@ fn service_status(_: &Startup) -> TestResult {
     let st = input()?.status().map_err(|e| fail("status", e))?;
     check!(st.keyboards >= 1, "sluzba nevidi klavesnici virtio");
     check!(st.pointers >= 1, "sluzba nevidi mys virtio");
-    check_eq!(st.layout_name(), "us", "vychozi rozlozeni");
+    // Vychozi systemu (init poslal system.toml, chybel-li, vznikl).
+    let want = crate::install::load_settings().keyboards.first().cloned().unwrap_or_default();
+    check_eq!(st.layout_name(), want.as_str(), "rozlozeni podle system.toml");
     check!(!st.secure, "sluzba je v bezpecnem rezimu");
+    // Testy sady pisou znaky v US (`!`, `@`); na konci zpet podle
+    // system.toml (`layout_restore`).
+    input()?.set_layout("us").map_err(|e| fail("layout us", e))?;
     Ok(())
 }
 
@@ -368,6 +374,16 @@ fn layout_cz(_: &Startup) -> TestResult {
     })();
     inp.set_layout("us").map_err(|e| fail("layout us", e))?;
     r
+}
+
+/// Rozlozeni zpet podle system.toml (testy sady pisou v US).
+fn layout_restore(_: &Startup) -> TestResult {
+    let d = devices().ok_or("zarizeni")?;
+    crate::install::apply_settings(d);
+    let want = crate::install::load_settings().keyboards.first().cloned().unwrap_or_default();
+    let st = input()?.status().map_err(|e| fail("status", e))?;
+    check_eq!(st.layout_name(), want.as_str(), "rozlozeni po sade");
+    Ok(())
 }
 
 fn mouse_events(_: &Startup) -> TestResult {

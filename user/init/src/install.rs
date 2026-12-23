@@ -1,6 +1,12 @@
 //! Instalator: start sluzby `installd` na prvni zadost pruvodce (`install`
 //! v shellu) a kanaly pro pruvodce; nastaveni systemu z
 //! `/system/config/system.toml` pri startu (pasmo, rozlozeni klavesnice).
+//! Soubor je jediny zdroj pravdy: chybi-li (QEMU bez instalace, zive USB),
+//! init ho pri startu zapise s vychozimi hodnotami
+//! (`installplan::config::Settings::default`, klavesnice
+//! `keymap::LayoutId::DEFAULT`). Kdyz zapsat nejde (medium jen pro cteni),
+//! plati tytez vychozi hodnoty. Existujici soubor (i poskozeny) init nikdy
+//! neprepisuje.
 //!
 //! installd dostane raw kanaly vsech disku (zapis do cizich oddilu odmita
 //! ovladac, `diskguard::install`). Init je predava jen jemu a jen jednou.
@@ -71,7 +77,45 @@ fn start() -> Result<Installd> {
 
 /// Vychozi nastaveni systemu (bez `system.toml`).
 pub fn default_settings() -> Settings {
-    Settings::parse("")
+    Settings::default()
+}
+
+/// Nastaveni pri startu: `system.toml`, a kdyz chybi, zapise ho
+/// s vychozimi hodnotami. Existujici soubor jen precte (poskozeny = co jde
+/// rozebrat, zbytek vychozi) a nemeni. Bez FS, pri chybe cteni nebo zapisu
+/// plati vychozi hodnoty (stejne, jake by soubor dostal).
+pub fn ensure_settings(fs: Option<&fsproto::FsClient>) -> Settings {
+    let Some(fs) = fs else {
+        println!("init: nastaveni systemu: bez souborove sluzby, plati vychozi");
+        return default_settings();
+    };
+    match crate::certs::load(fs, config::PATH) {
+        Ok(Some((data, _))) => Settings::parse(&String::from_utf8_lossy(&data)),
+        Ok(None) => {
+            let s = default_settings();
+            match create_settings(fs, &s) {
+                Ok(()) => println!("init: nastaveni systemu: {} chybel, zapsan s vychozimi hodnotami", config::PATH),
+                Err(e) => println!("init: nastaveni systemu: {} nejde zapsat ({e}), plati vychozi", config::PATH),
+            }
+            s
+        }
+        Err(e) => {
+            println!("init: nastaveni systemu: {} nejde cist ({e}), plati vychozi, soubor nemenim", config::PATH);
+            default_settings()
+        }
+    }
+}
+
+/// Novy `system.toml` (adresare podle potreby); existujici soubor zustane
+/// (`save_if` bez revize = soubor nesmi existovat -> `CONFLICT`).
+fn create_settings(fs: &fsproto::FsClient, s: &Settings) -> Result<()> {
+    for dir in ["/system", "/system/config"] {
+        match fs.create(dir, fsproto::kind::DIR) {
+            Ok(()) | Err(Error::AlreadyExists) => {}
+            Err(e) => return Err(e),
+        }
+    }
+    fs.save_if(config::PATH, None, s.to_toml().as_bytes()).map(|_| ())
 }
 
 /// `/system/config/system.toml` (zapsal instalator, meni sluzba nastaveni);
@@ -90,14 +134,12 @@ pub fn store_settings(s: &Settings) -> Result<()> {
     crate::certs::store(fs, config::PATH, s.to_toml().as_bytes()).map(|_| ())
 }
 
-/// Nastaveni z `/system/config/system.toml` (zapsal instalator): pasmo
-/// a hodiny pro sluzbu casu, rozlozeni klavesnice pro sluzbu vstupu.
-/// Chybi-li soubor (zive USB, starsi instalace), plati vychozi.
+/// Nastaveni z `/system/config/system.toml` ([`ensure_settings`]: chybi-li,
+/// vznikne s vychozimi): pasmo a hodiny pro sluzbu casu, rozlozeni
+/// klavesnice pro sluzbu vstupu. Posila se vzdy, i vychozi - jinak by sluzby
+/// mely vlastni vychozi stav.
 pub fn apply_settings(devices: &crate::system::Devices) {
-    let Some(fs) = devices.fs.as_ref() else { return };
-    let Ok(st) = fs.stat(config::PATH) else { return };
-    let Ok(data) = fs.read(config::PATH, 0, st.size.min(16 << 10) as usize) else { return };
-    let s = Settings::parse(&String::from_utf8_lossy(&data));
+    let s = ensure_settings(devices.fs.as_ref());
     // Pamatovat pro restart sluzby casu, hodiny v liste a `TZ` aplikaci.
     crate::system::set_time_settings(s.time_settings());
     if let Some(t) = crate::system::TIME.lock().as_ref() {

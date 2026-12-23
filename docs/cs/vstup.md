@@ -382,6 +382,10 @@ pozná jen na zdroji, který není `inject`.
 | 1 | `cz` | české QWERTZ jako „Czech“ ve Windows; pravý Alt je AltGr |
 
 Rozložení přepíná příkaz `layout`. Služba pak pošle `Layout(id)`.
+Výchozí rozložení systému je jen jedno, `keymap::LayoutId::DEFAULT` (`cz`):
+s ním `inputd` startuje a z něj je výchozí `system.toml`, takže služba
+vstupu, Nastavení i init hlásí totéž i dřív, než init pošle `layouts`
+([Nastavení systému](instalace.md#nastavení-systému)).
 
 **České rozložení:**
 
