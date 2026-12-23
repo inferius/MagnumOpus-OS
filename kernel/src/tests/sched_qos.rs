@@ -437,7 +437,8 @@ fn realtime() {
     // mezi ctenimi hodin jsou cas, kdy hostitel nedal vCPU bezet.
     let busy_ns = Arc::new(AtomicU64::new(0));
     let stolen_ns = Arc::new(AtomicU64::new(0));
-    let (b, s) = (busy_ns.clone(), stolen_ns.clone());
+    let missed = Arc::new(AtomicU64::new(0));
+    let (b, s, m) = (busy_ns.clone(), stolen_ns.clone(), missed.clone());
     let audio = spawn_realtime("zvuk", MS, 4 * MS, move || {
         let mut next = arch::now_ns() + 2 * MS;
         for _ in 0..100 {
@@ -447,19 +448,39 @@ fn realtime() {
             b.fetch_add(wall, Ordering::Relaxed);
             s.fetch_add(stolen, Ordering::Relaxed);
             next += 2 * MS;
+            // Zmeskane periody preskocit (jako vlakno zvuku: buffer, ktery
+            // uz nestihne, zahodi). Bez toho se jedno dlouhe zastaveni
+            // (hostitel nedal vCPU bezet desitky ms) propsalo do desitek
+            // dalsich vzorku: vlakno dohani mrizku davkami po 300 us,
+            // rozpocet 1 ms / 4 ms ho pri dohaneni sesadi do Interactive
+            // a median pak meril dohaneni, ne zpozdeni probuzeni
+            // (CI 2026-12-23: max 95 ms, median 15,6 ms, beh o 28 ms delsi).
+            let now = arch::now_ns();
+            while next <= now {
+                next += 2 * MS;
+                m.fetch_add(1, Ordering::Relaxed);
+            }
         }
     })
     .expect("Realtime vlakno neprijato");
     join(&audio, Duration::from_secs(20), "zvuk");
     inter.finish();
     let mut v = core::mem::take(&mut *lat.lock());
+    let series = v.clone();
     let (median, max) = stats(&mut v);
+    let missed = missed.load(Ordering::Relaxed);
     let stolen_permille = stolen_ns.load(Ordering::Relaxed) * 1000 / busy_ns.load(Ordering::Relaxed).max(1);
     log::info!(
-        "planovac: zpozdeni Realtime periody pod zatezi: median {} us, max {} us (hostitel vzal {stolen_permille} promile prace)",
+        "planovac: zpozdeni Realtime periody pod zatezi: median {} us, max {} us, zmeskanych period {missed} (hostitel vzal {stolen_permille} promile prace)",
         median / US,
         max / US
     );
+    // Prubeh vzorku pri velkem zpozdeni: odlisi jedno zastaveni (jeden
+    // vysoky vzorek) od trvale pozdniho buzeni (planovac).
+    if max >= 10 * MS {
+        let us: Vec<u64> = series.iter().map(|n| n / US).collect();
+        log::warn!("planovac: zpozdeni Realtime po probuzenich (us): {us:?}");
+    }
     // Hranice 10 ms plati pro vCPU, ktere bezi cely cas. Kdyz hostitel
     // bere vCPU cast `f` casu (soubezna QEMU), zpozdeni periody meri hlavne
     // jeho planovani: hranice se natahne na 10 ms / (1 - f), nejvys 100 ms
