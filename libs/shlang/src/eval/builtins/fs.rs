@@ -39,10 +39,7 @@ pub(super) fn call(it: &mut Interp, host: &mut dyn Host, name: &str, a: Args, in
                 Some(v) => it.paths(v)?.into_iter().next().unwrap_or_else(|| it.home.clone()),
                 None => it.home.clone(),
             };
-            let m = it.fs_stat(host, &p)?;
-            if m.kind != NodeKind::Dir {
-                return Err(a.err(abi::Error::NotADirectory.name(), alloc::format!("{p} není složka")));
-            }
+            let p = enter_dir(it, host, &a, &p)?;
             if p != it.cwd {
                 let old = core::mem::replace(&mut it.cwd, p);
                 it.dirs_back.retain(|d| *d != old);
@@ -227,6 +224,18 @@ fn list_dir(it: &mut Interp, host: &mut dyn Host, dir: &str, all: bool, rec: boo
     Ok(())
 }
 
+/// Nova pracovni slozka (`cd`, `cd -N`, `cd +`): musi existovat a byt
+/// slozkou; vrati cestu se jmeny, jak jsou ulozena ve FS (`cd stazene` ->
+/// `/home/x/Stazene`). Jedine misto, odkud bere cwd vyzva, `pwd`, programy
+/// i ulohy - jinak by ukazaly napsany tvar misto ulozeneho.
+fn enter_dir(it: &mut Interp, host: &mut dyn Host, a: &Args, p: &str) -> R<alloc::string::String> {
+    let m = it.fs_stat(host, p)?;
+    if m.kind != NodeKind::Dir {
+        return Err(a.err(abi::Error::NotADirectory.name(), alloc::format!("{p} není složka")));
+    }
+    Ok(it.stored_path(host, p))
+}
+
 /// Nejvic slozek v historii relace.
 const DIRS_MAX: usize = 50;
 
@@ -238,10 +247,7 @@ fn cd_nav(it: &mut Interp, host: &mut dyn Host, a: &Args, n: i64) -> R<Value> {
         return Err(a.err(code::ARGS, alloc::format!("v historii složek není kam jít {what} ({} složek)", from.len())));
     }
     let target = from[from.len() - k].clone();
-    let m = it.fs_stat(host, &target)?;
-    if m.kind != NodeKind::Dir {
-        return Err(a.err(abi::Error::NotADirectory.name(), alloc::format!("{target} není složka")));
-    }
+    let target = enter_dir(it, host, a, &target)?;
     // Presun: aktualni a preskocene slozky na druhou stranu historie.
     let cur = core::mem::replace(&mut it.cwd, target);
     let (from, to) = if n < 0 { (&mut it.dirs_back, &mut it.dirs_fwd) } else { (&mut it.dirs_fwd, &mut it.dirs_back) };

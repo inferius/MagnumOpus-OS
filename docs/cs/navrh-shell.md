@@ -785,6 +785,18 @@ je přehled po skupinách (jméno a popis), podrobnosti v `help <příkaz>`;
   a funkcí, za `-` přepínače z podpisu, za `$` proměnné, v podmínce `where`
   a u `sort`/`select`/`group`/`sum` pole vstupu (schéma z podpisu
   předchozího příkazu), jinde cesty ze souborového systému.
+- **Jména cest tak, jak jsou uložená** **[ověřeno v QEMU]**: souborový
+  systém nerozlišuje velikost písmen, ale shell ukazuje uložený tvar.
+  `cd stažené` přejde do `Stažené` a výzva, `pwd`, programy i úlohy dostanou
+  `~/Stažené` (všechny složky cesty, i přes `..`, `~` a absolutní cesty;
+  jediné místo je `enter_dir` v `eval/builtins/fs.rs` nad
+  `vfs::path::stored`). Doplňování Tabem hledá bez ohledu na velikost písmen
+  a napsaný text nahradí uloženým jménem (`st` + Tab -> `Stažené/`, i složky
+  před ním; s `.` nebo `..` v cestě zůstanou napsané). Diakritika se
+  nesrovnává, stejně jako ve FS: `stazene` složku `Stažené` nenajde. Složka,
+  kterou nejde vypsat (jen právo průchodu), zůstane od toho místa, jak byla
+  napsaná. Testy: `libs/shlang/src/tests/stored_names.rs`, QEMU
+  `user/init/src/tests/shell_paths.rs` (sada `shell`).
 - **Historie s kontextem:** řádek, pracovní složka, výsledek, doba a čas
   (`history`, hledání `History::search` podle textu a složky).
 - **Vysvětlení chyb:** `explain NOT_FOUND`, `explain SH_PARSE`, `explain -8`

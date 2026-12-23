@@ -87,7 +87,7 @@ big.pdf
 
 změní pracovní složku (bez argumentu na domovskou)
 
-Změní pracovní složku relace. Relativní cesty v dalších příkazech se počítají od ní; výzva terminálu ji hned ukáže. Bez argumentu přejde do domovské složky (`~`), `..` je nadřazená složka. Relace si pamatuje poslední složky: `cd -` vrátí do předchozí, `cd -2` o dvě zpět, `cd +` zase vpřed a `cd --history` je vypíše. V okně terminálu totéž dělají Alt+šipka vlevo a vpravo, když je řádek prázdný.
+Změní pracovní složku relace. Relativní cesty v dalších příkazech se počítají od ní; výzva terminálu ji hned ukáže. Bez argumentu přejde do domovské složky (`~`), `..` je nadřazená složka. Relace si pamatuje poslední složky: `cd -` vrátí do předchozí, `cd -2` o dvě zpět, `cd +` zase vpřed a `cd --history` je vypíše. V okně terminálu totéž dělají Alt+šipka vlevo a vpravo, když je řádek prázdný. Velikost písmen nerozhoduje (jako v souborovém systému), pracovní složka má ale jméno tak, jak je uložené: `cd stažené` ukáže `~/Stažené`. Diakritika rozhoduje.
 
 ```shell
 cd [path] [--history]

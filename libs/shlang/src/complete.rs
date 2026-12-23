@@ -190,6 +190,16 @@ pub fn complete(line: &str, cursor: usize, ctx: &mut Ctx) -> (usize, Vec<Candida
         None => ("", word.as_str()),
     };
     let dir = if dir_part.is_empty() { ctx.cwd.clone() } else { path::resolve(&ctx.cwd, &ctx.home, dir_part) };
+    // Napsane slozky pred jmenem take v ulozenem tvaru (`stažené/do` ->
+    // `Stažené/Dokumenty/`); se `.` a `..` zustanou, jak jsou.
+    let stored_dir;
+    let dir_part = match stored_dir_part(ctx, dir_part, &dir) {
+        Some(s) => {
+            stored_dir = s;
+            stored_dir.as_str()
+        }
+        None => dir_part,
+    };
     // `cd` bere jen adresar: soubory nenabizet.
     let dirs_only = cmd == "cd";
     if let Ok(entries) = ctx.fs.list_names(&dir) {
@@ -218,4 +228,32 @@ pub fn complete(line: &str, cursor: usize, ctx: &mut Ctx) -> (usize, Vec<Candida
         out.extend(cands);
     }
     (start, out)
+}
+
+/// Slozky napsane pred doplnovanym jmenem (`dir_part`, konci `/`) se jmeny
+/// ulozenymi ve FS ([`path::stored`]); `dir` = jejich absolutni tvar.
+/// Predpona (`/`, `~/`, nic) zustane. `None` = beze zmeny (prazdne, `.`
+/// nebo `..` v ceste).
+fn stored_dir_part(ctx: &mut Ctx, dir_part: &str, dir: &str) -> Option<String> {
+    let (prefix, rest) = if let Some(r) = dir_part.strip_prefix("~/") {
+        ("~/", r)
+    } else if let Some(r) = dir_part.strip_prefix('/') {
+        ("/", r)
+    } else {
+        ("", dir_part)
+    };
+    let typed: Vec<&str> = rest.split('/').filter(|s| !s.is_empty()).collect();
+    if typed.is_empty() || typed.iter().any(|s| *s == "." || *s == "..") {
+        return None;
+    }
+    let fs = &mut *ctx.fs;
+    let full = path::stored(dir, |d| Some(fs.list_names(d).ok()?.into_iter().map(|e| e.name).collect()));
+    let parts: Vec<&str> = full.split('/').filter(|s| !s.is_empty()).collect();
+    let tail = parts.get(parts.len().checked_sub(typed.len())?..)?;
+    let mut out = String::from(prefix);
+    for p in tail {
+        out.push_str(p);
+        out.push('/');
+    }
+    Some(out)
 }

@@ -21,5 +21,6 @@ mod regress;
 mod remote;
 mod roundtrip;
 mod start;
+mod stored_names;
 mod system;
 mod units;
