@@ -659,7 +659,11 @@ fsd (scrub, údržba) ──▶       │ ▲                   │ watch: joby 
   supervisor (stav služeb: běží, restart, vzdáno, zastaveno), init
   (aplikace s oknem i s jejich jobem), fsd (scrub s průběhem a výsledkem,
   defragmentace a deduplikace v nečinnosti). Akci (zrušit) taskd předá
-  producentovi, jen když ji úloha umí a volající smí.
+  producentovi, jen když ji úloha umí a volající smí. fsd hlásí stav
+  nejvýš jednou za 500 ms; scrub, který začal i skončil mezi dvěma
+  hlášeními (malý svazek), pozná podle nového konce běhu a úlohu založí
+  i ukončí s výsledkem dodatečně (dřív v přehledu chyběl).
+  **[ověřeno v QEMU]**
 - **Neznámý proces:** taskd každé 2 s projde procesy sledovaných jobů
   (syscall `JOB_PROCESSES`, čas CPU a paměť jobu). Proces v jobu, který
   žádná běžící úloha nehlásí, je úloha původu `unknown`; úloha s jobem

@@ -262,7 +262,9 @@ Testy v jádře (`kernel/src/tests/sched*.rs`, běží v QEMU s 4 CPU):
 - **Dědění přes IPC**: Normal obsluha probuzená zprávou od Interactive běží
   jako Interactive; paket portu nese třídu.
 - **Realtime**: přijetí (právě jedno vlákno s 50 % na CPU) a zpoždění
-  periody 2 ms pod zátěží Interactive na všech CPU.
+  probuzení s periodou 2 ms pod zátěží Interactive na všech CPU. Zmeškané
+  periody vlákno přeskočí (jako zvuk zahodí buffer, který už nestihne)
+  a test je spočítá; při maximu nad 10 ms vypíše průběh vzorků.
 - **Mikrobenchmark přepnutí kontextu** (ping-pong přes event).
 
 Čísla jsou v sekci Naměřené hodnoty níže.
@@ -304,6 +306,19 @@ medián 28 ms z plné sady tedy odpovídá přetíženému hostiteli, ne chybě
 plánování Realtime. Ukradený čas se navíc počítá do rozpočtu Realtime
 (jádro ho nerozliší od běhu) a vlákno pak do obnovy běží jako
 Interactive; skutečný hardware tento problém nemá. **[ověřeno v QEMU]**
+
+**Oprava měření (2026-12-23).** Do té doby se zpoždění měřilo proti
+pevné mřížce period. Jedno dlouhé zastavení (CI 2026-12-23: maximum
+95 ms, hostitel v okně měření 245 ‰) tak posunulo všechny další vzorky:
+vlákno dohánělo mřížku dávkami po 300 µs, rozpočet 1 ms / 4 ms ho při
+dohánění podle návrhu sesadil do Interactive a medián (15,6 ms) měřil
+dohánění, ne zpoždění probuzení. Smyčka v tom běhu skončila o 28 ms
+později než ostatní, tedy dohánění, ne trvale pozdní buzení. Jádro se
+chovalo podle návrhu (časovač obnovy rozpočtu bere i `replenish_at`).
+Test teď zmeškané periody přeskočí, takže jedno zastavení dá jeden vysoký
+vzorek. Ověření: 10 startů x86_64 (hostitel 186-734 ‰): medián
+0,77-1,56 ms, maximum 3-12 ms, zmeškaných period 10-74 ze 100; průběh při
+maximu 12,4 ms ukázal jeden osamocený vzorek. **[ověřeno v QEMU]**
 
 ## Známé problémy
 

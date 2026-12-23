@@ -48,6 +48,7 @@ mod stdsys;
 mod webhelper;
 mod powertest;
 mod qmp;
+mod runlock;
 mod sshtest;
 mod symbolize;
 mod testcode;
@@ -532,6 +533,14 @@ fn run_cli() -> Result<()> {
         )
         .into());
     }
+
+    // Jeden xtask na `target` (dva by si prepsaly jadro a obrazy).
+    let _lock = if runlock::needed(command.to_str()) {
+        let what: Vec<String> = env::args().skip(1).collect();
+        Some(runlock::acquire(&target_dir(), &what.join(" "))?)
+    } else {
+        None
+    };
 
     match command.to_str() {
         Some("build") => build(&opts).map(|_| ()),
