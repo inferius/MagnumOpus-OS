@@ -80,6 +80,7 @@ mod recovery;
 mod recovery_kit;
 mod console;
 mod shell;
+mod shell_paths;
 mod supervisor;
 mod tasks;
 mod time;

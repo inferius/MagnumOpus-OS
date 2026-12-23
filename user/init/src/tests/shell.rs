@@ -28,6 +28,7 @@ pub const TESTS: &[Test] = &[
     ("termd: 70 soucasnych relaci (smycka pres port)", many_sessions),
     ("console: displej, fokus, psani a vystup", super::console::console),
     ("shell: settings a keyboard pres sluzbu nastaveni", super::settings_shell::settings_commands),
+    ("shell: cd a doplnovani se jmeny ulozenymi ve FS", super::shell_paths::stored_names),
 ];
 
 pub(super) struct Window {
@@ -61,7 +62,7 @@ impl Window {
 
     /// Pocka na odpoved, kterou vybere `pick`; ostatni zpravy (udalosti
     /// jinych bloku) preskoci. Vlastni limit 60 s.
-    fn reply<T>(&self, pick: impl Fn(&ServerMsg) -> Option<T>) -> Result<T, String> {
+    pub(super) fn reply<T>(&self, pick: impl Fn(&ServerMsg) -> Option<T>) -> Result<T, String> {
         let end = time::deadline_after(Duration::from_secs(60));
         loop {
             let m = self.recv()?;

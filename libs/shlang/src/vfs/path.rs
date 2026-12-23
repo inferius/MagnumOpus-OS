@@ -138,3 +138,34 @@ pub fn glob_match(pat: &str, name: &str) -> bool {
     }
     go(&p, &n)
 }
+
+/// Absolutni normalizovana cesta `p` se jmeny tak, jak jsou ulozena ve FS
+/// (FS nerozlisuje velikost pismen: `cd stazene` projde, ale cwd a vyzva
+/// maji ukazat `Stazene`). `list` vrati jmena polozek slozky; slozka,
+/// kterou nejde vypsat (jen pravo pruchodu), nebo jmeno, ktere v ni neni,
+/// zustane od toho mista, jak bylo napsane. Shoda presna, jinak podle
+/// [`key`] (diakritika se nesrovnava - jako ve FS).
+pub fn stored(p: &str, mut list: impl FnMut(&str) -> Option<Vec<String>>) -> String {
+    let mut out = String::from("/");
+    let mut parts = p.split('/').filter(|s| !s.is_empty());
+    for part in parts.by_ref() {
+        let found = list(&out).and_then(|names| {
+            if names.iter().any(|n| n == part) {
+                return Some(String::from(part));
+            }
+            let k = key(part);
+            names.into_iter().find(|n| key(n) == k)
+        });
+        match found {
+            Some(name) => out = join(&out, &name),
+            None => {
+                out = join(&out, part);
+                break;
+            }
+        }
+    }
+    for part in parts {
+        out = join(&out, part);
+    }
+    out
+}

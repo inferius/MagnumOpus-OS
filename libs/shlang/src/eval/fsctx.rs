@@ -76,6 +76,15 @@ impl Interp {
         self.draft.stat(host.fs(), p).map_err(|e| sys_op(e, alloc::format!("{p} nejde otevřít"), Op::Read))
     }
 
+    /// Cesta `p` se jmeny tak, jak jsou ulozena ve FS ([`path::stored`];
+    /// slozky cte pres koncept radku a jen s pravem cteni z `needs`).
+    pub(crate) fn stored_path(&mut self, host: &mut dyn Host, p: &str) -> String {
+        path::stored(p, |dir| {
+            self.check_read(dir).ok()?;
+            Some(self.draft.list_names(host.fs(), dir).ok()?.into_iter().map(|e| e.name).collect())
+        })
+    }
+
     pub(crate) fn fs_exists(&mut self, host: &mut dyn Host, p: &str) -> R<bool> {
         self.check_read(p)?;
         Ok(self.draft.stat(host.fs(), p).is_ok())
