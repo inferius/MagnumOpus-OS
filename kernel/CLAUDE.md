@@ -48,6 +48,7 @@ Mikrojádro (`no_std`, `no_main`): paměť, plánovač, objekty s handly a práv
 - Čekání (`object/wait.rs`): signál mezi registrací a usnutím nesmí utéct - registrace pod zámkem objektu, stav `BLOCKING` -> `RUNNING` jen CAS. Změna cesty čekání musí projít `tests/object_wait.rs` (háček `wait::test_hook` posílá signál v každém místě registrace).
 - Plot (`object/fence.rs`, `docs/cs/ploty.md`): každý handle s právem `SIGNAL` drží obálku `FenceSignaler`, kterou dosadí `HandleTable::insert` přes `fence::bind` (bez `SIGNAL` holý `Fence`). Zánik poslední obálky = opuštění plotu; nová cesta, která vkládá objekty do tabulky handlů mimo `insert`, by opuštění rozbila. Plot za handlem vždy přes `fence::fence_of` (ne `get_as::<Fence>`). Čekání na hodnotu (`fence::wait`) má vlastní seznam čekajících, kontrola a registrace pod zámkem plotu, háček `wait::test_hook` platí i tady (`tests/fence.rs`).
 - Selhaný test plánovače má vypsat stav (`sched::dump_state`: fronty, časovače, `on_cpu`) - bez něj se uváznutí nedá rozebrat.
+- Latence probuzení se rozebírá stopou `sched::last_wake` (`sched/trace.rs`: na kdy byl časovač naprogramovaný, kdy přišlo přerušení, kam a jak se vlákno zařadilo). Test na latenci hlídá pevnou hranicí jen podíl jádra; celkové zpoždění pod TCG měří hlavně QEMU (stání celého stroje, `docs/cs/planovac.md`). Nová cesta probuzení časovačem nebo zařazení do fronty musí stopu plnit (`enqueue_on`, `on_timer_interrupt`).
 
 ## Testy
 

@@ -264,7 +264,13 @@ Testy v jádře (`kernel/src/tests/sched*.rs`, běží v QEMU s 4 CPU):
 - **Realtime**: přijetí (právě jedno vlákno s 50 % na CPU) a zpoždění
   probuzení s periodou 2 ms pod zátěží Interactive na všech CPU. Zmeškané
   periody vlákno přeskočí (jako zvuk zahodí buffer, který už nestihne)
-  a test je spočítá; při maximu nad 10 ms vypíše průběh vzorků.
+  a test je spočítá. Každé zpoždění test rozloží podle stopy probuzení
+  (`sched::last_wake`, `kernel/src/sched/trace.rs`) na **podíl jádra**
+  (časovač naprogramovaný po termínu + čas od přerušení do běhu vlákna)
+  a **doručení přerušení platformou**. Pevná hranice platí jen pro
+  podíl jádra (medián pod 2 ms) a pro sesazení (nejvýš 20 % probuzení
+  mimo Realtime frontu); celkové zpoždění a čas, kdy stál celý stroj,
+  jen loguje (`kernel/src/tests/sched_rt.rs`).
 - **Mikrobenchmark přepnutí kontextu** (ping-pong přes event).
 
 Čísla jsou v sekci Naměřené hodnoty níže.
@@ -295,24 +301,44 @@ výběru je O(n) v počtu vláken jedné třídy na CPU, proti O(1) dřív.
 Maximum latence (~15 ms) odpovídá jednomu kvantu Background (12 ms) na
 TCG, kde se IPI a časovač doručují se zpožděním; medián je pod 1 ms.
 
-Zpoždění periody Realtime závisí pod TCG na tom, kolik času hostitel
-vCPU nedá. Test to měří sám: v práci Realtime vlákna (300 µs za
-periodu) ho v hostu nikdo nepředběhne, takže mezery nad 50 µs mezi
-čteními hodin jsou čas hostitele. Hranice mediánu je 10 ms / (1 − podíl
-hostitele), nejvýš 100 ms. Měření 2026-11-14 (3× x86_64 + 1× aarch64
-souběžně, 4 kola): hostitel bral 1-631 ‰, medián zpoždění zůstal
-1,2-2,5 ms, maximum rostlo s podílem hostitele až na 30 ms. Jednorázový
-medián 28 ms z plné sady tedy odpovídá přetíženému hostiteli, ne chybě
-plánování Realtime. Ukradený čas se navíc počítá do rozpočtu Realtime
-(jádro ho nerozliší od běhu) a vlákno pak do obnovy běží jako
+Zpoždění periody Realtime závisí pod TCG na tom, kdy QEMU doručí
+přerušení časovače. Dřívější hranice mediánu celkového zpoždění
+(10 ms / (1 − podíl hostitele)) trvale pozdní buzení propouštěla
+(14,3 ms a 13,8 ms prošly díky natažení), proto ji nahradila pevná
+hranice podílu jádra (níže). Ukradený čas se navíc počítá do rozpočtu
+Realtime (jádro ho nerozliší od běhu) a vlákno pak do obnovy běží jako
 Interactive; skutečný hardware tento problém nemá. **[ověřeno v QEMU]**
+
+**Rozbor trvalého zpoždění ~14 ms (2026-12-23).** V CI se občas
+zpoždění drželo celý běh kolem 14 ms (medián 14 068, 14 304, 13 831 µs,
+600+ zmeškaných period), jinak 0,6-1,7 ms. Stopa probuzení a záznam
+mezer v běhu smyček zátěže na každém CPU (aarch64, 13 kol v jednom
+startu, dvě kola s podpisem z CI) ukázaly:
+
+- časovač jádro naprogramuje včas (nejpozději na termín) a vlákno se
+  zařadí do Realtime fronty s rozpočtem a pošle IPI (sesazení jen
+  v 0-6 ze 100 probuzení); od přerušení do běhu uplyne medián
+  86-293 µs i v kolech s mediánem 14 ms,
+- zpoždění je doručení přerušení: v kolech s 14 ms medián 13,8 ms,
+- v tu dobu **stojí všechna čtyři vCPU zároveň** (mezery v běhu smyček
+  končí na všech CPU v rozmezí ~10 µs) a stání celého stroje pokrývá
+  90-96 % součtu zpoždění; v hostu přitom neběží žádné čekání se
+  zakázaným přerušením delší než 0,5 ms ani `TLBI ... IS`.
+
+Příčina je tedy mimo jádro (QEMU zastavuje celý stroj, na Windows
+hostiteli zřejmě s granularitou jeho časovače ~15,6 ms); vyloučené
+hypotézy (vlákno zůstane sesazené, obnova se mine se spánkem,
+probuzení bez přeplánování) hlídají host testy
+`libs/schedcore/src/runqueue_tests.rs` (`periodic_realtime_*`,
+`exhausted_realtime_*`). **[ověřeno v QEMU]**
 
 **Oprava měření (2026-12-23).** Do té doby se zpoždění měřilo proti
 pevné mřížce period. Jedno dlouhé zastavení (CI 2026-12-23: maximum
 95 ms, hostitel v okně měření 245 ‰) tak posunulo všechny další vzorky:
 vlákno dohánělo mřížku dávkami po 300 µs, rozpočet 1 ms / 4 ms ho při
 dohánění podle návrhu sesadil do Interactive a medián (15,6 ms) měřil
-dohánění, ne zpoždění probuzení. Smyčka v tom běhu skončila o 28 ms
+dohánění, ne zpoždění probuzení (podle rozboru výše v tom běhu nejspíš
+také stál celý stroj; stopa probuzení tehdy ještě nebyla). Smyčka v tom běhu skončila o 28 ms
 později než ostatní, tedy dohánění, ne trvale pozdní buzení. Jádro se
 chovalo podle návrhu (časovač obnovy rozpočtu bere i `replenish_at`).
 Test teď zmeškané periody přeskočí, takže jedno zastavení dá jeden vysoký

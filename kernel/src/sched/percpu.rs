@@ -96,6 +96,9 @@ pub struct PerCpu {
     pub load: AtomicU64,
     /// Nejblizsi obnova Realtime rozpoctu ve fronte (pro casovac).
     pub replenish_at: AtomicU64,
+    /// Na kdy je naprogramovane preruseni casovace (ns, MAX = zadne); pro
+    /// stopu probuzeni (`trace.rs`).
+    pub timer_armed: AtomicU64,
     /// Typ jadra (`abi::sched::core_kind`), kapacita (1024 = nejvykonnejsi)
     /// a cluster (sdilena cache) - viz `topo`.
     pub kind: AtomicU8,
@@ -148,6 +151,7 @@ impl PerCpu {
             queued: AtomicUsize::new(0),
             load: AtomicU64::new(0),
             replenish_at: AtomicU64::new(u64::MAX),
+            timer_armed: AtomicU64::new(u64::MAX),
             kind: AtomicU8::new(abi::sched::core_kind::UNKNOWN),
             capacity: AtomicU32::new(abi::sched::CAPACITY_MAX),
             cluster: AtomicU32::new(0),

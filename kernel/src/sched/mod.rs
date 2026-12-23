@@ -25,6 +25,7 @@ mod qos;
 pub mod suspend;
 mod thread;
 pub mod topo;
+mod trace;
 mod user;
 
 use alloc::boxed::Box;
@@ -35,6 +36,7 @@ pub use debug::dump_state;
 pub use percpu::{MAX_CPUS, all_cpus, cpu_count, this_cpu, try_this_cpu};
 pub use qos::{QosLoan, boost, boost_current, ipc_class, rt_admitted, set_thread_qos, thread_info};
 pub use thread::{Qos, Thread};
+pub use trace::{Enqueue, Wake};
 pub use user::{
     create_user_thread, interrupt, on_return_to_user, request_kill, start_user_thread, start_user_thread_in_kernel,
     user_exception, user_fault, user_page_fault, wait_interrupted,
@@ -335,17 +337,35 @@ fn enqueue(t: Arc<Thread>, how: Enq) {
 
 fn enqueue_on(target: &'static PerCpu, t: Arc<Thread>, ent: schedcore::Ent, now: u64, wake: bool) {
     let realtime = ent.class == Qos::Realtime;
-    let preempt = {
+    let traced = t.clone();
+    let (preempt, rt_queued) = {
         let mut rq = target.rq.lock();
+        let before = rq.class_len(Qos::Realtime);
         let p = rq.enqueue(t, ent, now, wake);
+        let rt_queued = rq.class_len(Qos::Realtime) > before;
         target.sync(&rq);
-        p
+        (p, rt_queued)
     };
     // Realtime na cizim CPU: at si prenastavi casovac obnovy rozpoctu.
-    let remote = percpu::try_this_cpu().is_none_or(|c| c.index != target.index);
-    if preempt || (realtime && remote) {
+    let from = percpu::try_this_cpu().map(|c| c.index);
+    let ipi = preempt || (realtime && from != Some(target.index));
+    if ipi {
         arch::send_reschedule(target.hw_id);
     }
+    traced.wake_trace.enqueue(&Enqueue {
+        ns: now,
+        target: target.index,
+        from,
+        rt_queued,
+        preempt,
+        ipi,
+    });
+}
+
+/// Posledni probuzeni vlakna (casovac a zarazeni do fronty) - rozbor
+/// latence v testech a ladeni (`trace.rs`).
+pub fn last_wake(t: &Thread) -> Wake {
+    t.wake_trace.read()
 }
 
 /// Proc se prepina.
@@ -607,13 +627,17 @@ fn program_timer(cpu: &PerCpu) {
         None => None,
     };
     let now = arch::now_ns();
-    arch::set_timer(deadline.map(|d| d.saturating_sub(now).max(1_000)));
+    let delay = deadline.map(|d| d.saturating_sub(now).max(1_000));
+    cpu.timer_armed
+        .store(delay.map_or(u64::MAX, |d| now + d), Ordering::Relaxed);
+    arch::set_timer(delay);
 }
 
 /// Obsluha preruseni casovace (volana z obsluhy preruseni).
 pub fn on_timer_interrupt() {
     let cpu = this_cpu();
     let now = arch::now_ns();
+    let armed = cpu.timer_armed.load(Ordering::Relaxed);
     loop {
         let entry = {
             let mut timers = cpu.timers.lock();
@@ -623,7 +647,12 @@ pub fn on_timer_interrupt() {
             }
         };
         match entry {
-            Some(e) => wake(&e.thread, e.seq),
+            Some(e) => {
+                if e.thread.wait_seq() == e.seq {
+                    e.thread.wake_trace.timer(e.deadline, armed, now);
+                }
+                wake(&e.thread, e.seq)
+            }
             None => break,
         }
     }
