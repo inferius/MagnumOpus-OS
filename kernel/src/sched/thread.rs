@@ -122,6 +122,8 @@ pub struct Thread {
     /// (`abi::exception::reason`): `user_page_fault` ho zapise, nejblizsi
     /// `user_exception` vlakna precte do zpravy a smaze.
     pub(super) fault_reason: AtomicU32,
+    /// Stopa posledniho probuzeni (casovac, zarazeni) pro rozbor latence.
+    pub(super) wake_trace: super::trace::WakeTrace,
 }
 
 // SAFETY: `context` cte a zapisuje jen planovac na CPU, ktere vlakno prave
@@ -170,6 +172,7 @@ impl Thread {
             user_gone: AtomicBool::new(false),
             stop: SpinLock::new(super::suspend::Stop::default()),
             fault_reason: AtomicU32::new(0),
+            wake_trace: super::trace::WakeTrace::new(),
         }
     }
 

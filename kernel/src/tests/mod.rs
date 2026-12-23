@@ -20,6 +20,7 @@ mod platform;
 mod quarantine;
 mod sched;
 mod sched_qos;
+mod sched_rt;
 mod userspace;
 
 use alloc::sync::Arc;

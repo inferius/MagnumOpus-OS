@@ -25,6 +25,8 @@ use crate::object::{Error, KernelObject, Signals};
 use crate::sched::{self, Qos, QosLoan, Thread};
 use crate::sync::SpinLock;
 
+use super::sched_rt::Stalls;
+
 pub const TESTS: &[(&str, fn())] = &[
     ("qos: latence vstup -> snimek pod zatezi pozadi", input_to_frame_latency),
     ("qos: Background dostane zaruceny podil", background_share),
@@ -32,33 +34,41 @@ pub const TESTS: &[(&str, fn())] = &[
     ("qos: dedeni tridy pres kanal a port", ipc_inheritance),
     ("qos: zvednuti vyprsi", boost_expires),
     ("qos: pujcka se ping-pongem neprodluzuje", loan_not_renewed_by_ping_pong),
-    ("qos: Realtime prijeti a latence periody", realtime),
+    ("qos: Realtime prijeti a latence periody", super::sched_rt::realtime),
     ("qos: strop tridy z jobu", job_cap),
     ("qos: prepnuti kontextu (mikrobenchmark)", switch_benchmark),
 ];
 
-const US: u64 = 1_000;
-const MS: u64 = 1_000_000;
+pub(super) const US: u64 = 1_000;
+pub(super) const MS: u64 = 1_000_000;
 
 /// Zatez: `n` smycek dane tridy, kazda pocita svuj cas behu (soucet
 /// kratkych mezer mezi dvema ctenimi hodin = bezela, delsi = byla vystridana).
-struct Load {
+pub(super) struct Load {
     stop: Arc<AtomicBool>,
     threads: Vec<Arc<Thread>>,
     ran: Arc<AtomicU64>,
 }
 
 fn load(class: Qos, n: usize) -> Load {
+    load_watched(class, n, None)
+}
+
+/// Jako `load`; se `stalls` smycky zapisuji, kdy jejich CPU nebezelo.
+pub(super) fn load_watched(class: Qos, n: usize, stalls: Option<Arc<Stalls>>) -> Load {
     let stop = Arc::new(AtomicBool::new(false));
     let ran = Arc::new(AtomicU64::new(0));
     let threads = (0..n)
         .map(|_| {
-            let (stop, ran) = (stop.clone(), ran.clone());
+            let (stop, ran, stalls) = (stop.clone(), ran.clone(), stalls.clone());
             spawn("zatez", class, move || {
                 let mut mine = 0;
                 let mut last = arch::now_ns();
                 while !stop.load(Ordering::Relaxed) {
                     let t = arch::now_ns();
+                    if let Some(s) = &stalls {
+                        s.tick(t);
+                    }
                     let d = t - last;
                     if d < 100 * US {
                         mine += d;
@@ -73,7 +83,7 @@ fn load(class: Qos, n: usize) -> Load {
 }
 
 impl Load {
-    fn finish(self) -> u64 {
+    pub(super) fn finish(self) -> u64 {
         self.stop.store(true, Ordering::Relaxed);
         for t in &self.threads {
             join(t, Duration::from_secs(10), "zatez");
@@ -106,7 +116,7 @@ fn spawn(name: &str, class: Qos, f: impl FnOnce() + Send + 'static) -> Arc<Threa
     t
 }
 
-fn spawn_realtime(
+pub(super) fn spawn_realtime(
     name: &str,
     budget: u64,
     period: u64,
@@ -124,7 +134,7 @@ fn dump() {
     sched::dump_state(&threads);
 }
 
-fn wait_reset(e: &Event) {
+pub(super) fn wait_reset(e: &Event) {
     if let Err(err) = wait::wait_one(e, Signals::SIGNALED, Some(deadline_after(Duration::from_secs(5)))) {
         dump();
         panic!("udalost neprisla: {err:?}");
@@ -132,7 +142,7 @@ fn wait_reset(e: &Event) {
     e.reset();
 }
 
-fn stats(v: &mut [u64]) -> (u64, u64) {
+pub(super) fn stats(v: &mut [u64]) -> (u64, u64) {
     v.sort_unstable();
     (v[v.len() / 2], v[v.len() - 1])
 }
@@ -394,130 +404,6 @@ fn loan_not_renewed_by_ping_pong() {
         Qos::Normal as u8,
         "pujcka Interactive prezila ping-pong po konci okna"
     );
-}
-
-/// Prijeti: kazde CPU unese nejvys 50 % Realtime. Periodicke Realtime
-/// vlakno se pod plnou zatezi Interactive budi vcas.
-fn realtime() {
-    let n = sched::cpu_count();
-    let base = sched::rt_admitted();
-    let gate = Arc::new(Event::new());
-    // Vlakna s 50 % (5 ms / 10 ms): vejde se jich presne `n`.
-    let mut held = Vec::new();
-    let mut refused = None;
-    for _ in 0..=n {
-        let g = gate.clone();
-        match spawn_realtime("rt-kapacita", 5 * MS, 10 * MS, move || wait_reset(&g)) {
-            Ok(t) => held.push(t),
-            Err(e) => {
-                refused = Some(e);
-                break;
-            }
-        }
-    }
-    if base == 0 {
-        assert_eq!(held.len(), n, "prijato {} vlaken po 50 % na {n} CPU", held.len());
-        assert_eq!(refused, Some(Error::NoResources));
-    }
-    for _ in &held {
-        gate.signal();
-        wait::sleep(Duration::from_millis(5));
-    }
-    for t in &held {
-        join(t, Duration::from_secs(5), "rt-kapacita");
-    }
-    assert_eq!(sched::rt_admitted(), base, "konec vlakna nevratil kapacitu");
-
-    // Perioda 2 ms pod zatezi Interactive na vsech CPU.
-    let inter = load(Qos::Interactive, 2 * n);
-    let lat = Arc::new(SpinLock::new(Vec::new()));
-    let l = lat.clone();
-    // Kontrolni mereni hostitele: v praci (300 us) Realtime vlakno nikdo
-    // v hostu nepredbehne (ma prednost a rozpocet), takze delsi mezery
-    // mezi ctenimi hodin jsou cas, kdy hostitel nedal vCPU bezet.
-    let busy_ns = Arc::new(AtomicU64::new(0));
-    let stolen_ns = Arc::new(AtomicU64::new(0));
-    let missed = Arc::new(AtomicU64::new(0));
-    let (b, s, m) = (busy_ns.clone(), stolen_ns.clone(), missed.clone());
-    let audio = spawn_realtime("zvuk", MS, 4 * MS, move || {
-        let mut next = arch::now_ns() + 2 * MS;
-        for _ in 0..100 {
-            wait::sleep(Duration::from_nanos(next.saturating_sub(arch::now_ns())));
-            l.lock().push(arch::now_ns().saturating_sub(next));
-            let (wall, stolen) = busy_watch(300 * US);
-            b.fetch_add(wall, Ordering::Relaxed);
-            s.fetch_add(stolen, Ordering::Relaxed);
-            next += 2 * MS;
-            // Zmeskane periody preskocit (jako vlakno zvuku: buffer, ktery
-            // uz nestihne, zahodi). Bez toho se jedno dlouhe zastaveni
-            // (hostitel nedal vCPU bezet desitky ms) propsalo do desitek
-            // dalsich vzorku: vlakno dohani mrizku davkami po 300 us,
-            // rozpocet 1 ms / 4 ms ho pri dohaneni sesadi do Interactive
-            // a median pak meril dohaneni, ne zpozdeni probuzeni
-            // (CI 2026-12-23: max 95 ms, median 15,6 ms, beh o 28 ms delsi).
-            let now = arch::now_ns();
-            while next <= now {
-                next += 2 * MS;
-                m.fetch_add(1, Ordering::Relaxed);
-            }
-        }
-    })
-    .expect("Realtime vlakno neprijato");
-    join(&audio, Duration::from_secs(20), "zvuk");
-    inter.finish();
-    let mut v = core::mem::take(&mut *lat.lock());
-    let series = v.clone();
-    let (median, max) = stats(&mut v);
-    let missed = missed.load(Ordering::Relaxed);
-    let stolen_permille = stolen_ns.load(Ordering::Relaxed) * 1000 / busy_ns.load(Ordering::Relaxed).max(1);
-    log::info!(
-        "planovac: zpozdeni Realtime periody pod zatezi: median {} us, max {} us, zmeskanych period {missed} (hostitel vzal {stolen_permille} promile prace)",
-        median / US,
-        max / US
-    );
-    // Prubeh vzorku pri velkem zpozdeni: odlisi jedno zastaveni (jeden
-    // vysoky vzorek) od trvale pozdniho buzeni (planovac).
-    if max >= 10 * MS {
-        let us: Vec<u64> = series.iter().map(|n| n / US).collect();
-        log::warn!("planovac: zpozdeni Realtime po probuzenich (us): {us:?}");
-    }
-    // Hranice 10 ms plati pro vCPU, ktere bezi cely cas. Kdyz hostitel
-    // bere vCPU cast `f` casu (soubezna QEMU), zpozdeni periody meri hlavne
-    // jeho planovani: hranice se natahne na 10 ms / (1 - f), nejvys 100 ms
-    // (f do 900 promile). Navic se stoleny cas pocita do Realtime rozpoctu
-    // (jadro ho nerozlisi od behu), vlakno ho vycerpa a do obnovy bezi jako
-    // Interactive. Mereni (2026-11-14, 3x x86_64 + aarch64 soubezne):
-    // median 1,2-2,5 ms i pri 630 promile hostitele, maximum s nim roste.
-    let f = stolen_permille.min(900);
-    let limit = 10 * MS * 1000 / (1000 - f);
-    if f >= 100 {
-        log::warn!("planovac: hostitel bere {stolen_permille} promile casu vCPU, limit zpozdeni Realtime {} us", limit / US);
-    }
-    assert!(
-        median < limit,
-        "median zpozdeni periody {median} ns, limit {limit} ns (hostitel {stolen_permille} promile)"
-    );
-}
-
-/// Jako `busy`, ale vraci (cely cas, cas mezer nad 50 us mezi ctenimi
-/// hodin). Vlakno s nejvyssi prioritou mezeru v behu zpusobi jen
-/// hostitel (vCPU nebezelo) nebo dlouhe preruseni.
-fn busy_watch(ns: u64) -> (u64, u64) {
-    let start = arch::now_ns();
-    let end = start + ns;
-    let mut last = start;
-    let mut stolen = 0;
-    loop {
-        let t = arch::now_ns();
-        if t - last > 50 * US {
-            stolen += t - last;
-        }
-        last = t;
-        if t >= end {
-            return (t - start, stolen);
-        }
-        core::hint::spin_loop();
-    }
 }
 
 fn job_cap() {
