@@ -9,3 +9,4 @@ description = "Instalator: kroky, volby disku, plan oddilu, nahled zmen, system.
 diskguard = { path = "../diskguard" }
 abi = { workspace = true }
 wire = { path = "../wire" }
+keymap = { path = "../keymap" }

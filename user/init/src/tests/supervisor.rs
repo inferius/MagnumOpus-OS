@@ -18,6 +18,8 @@ use crate::{check, check_eq};
 pub const TESTS: &[Test] = &[
     ("pad sluzby casu: restart a odpoved", restart_time),
     ("pasmo ze system.toml: lista, TZ a restart sluzby casu", zone_from_config),
+    ("bez system.toml: vznikne s vychozimi, Nastaveni i inputd stejne", super::system_config::created_when_missing),
+    ("existujici i poskozeny system.toml zustane beze zmeny", super::system_config::existing_untouched),
     ("opakovane pady: supervisor to vzda", give_up),
     ("restart bez potvrzeni: supervisor sluzbu ukonci", silent_restart),
     ("klidna kola: cekani neregistruje znovu", idle_rounds),

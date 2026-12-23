@@ -52,6 +52,11 @@ pub enum LayoutId {
 impl LayoutId {
     pub const ALL: [LayoutId; 2] = [LayoutId::Us, LayoutId::Cz];
 
+    /// Vychozi rozlozeni systemu - jedine misto: `installplan` z nej bere
+    /// vychozi `system.toml` (init ho zapise, chybi-li) a `inputd` s nim
+    /// startuje, nez dostane seznam od initu.
+    pub const DEFAULT: LayoutId = LayoutId::Cz;
+
     /// Kratke jmeno (`us`, `cz`).
     pub const fn name(self) -> &'static str {
         match self {

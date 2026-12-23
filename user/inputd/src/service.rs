@@ -142,7 +142,8 @@ impl Service {
             focus: None,
             secure: None,
             secure_mode: false,
-            layout: LayoutId::Us,
+            // Do prikazu `layouts` od initu (system.toml) vychozi systemu.
+            layout: LayoutId::DEFAULT,
             layouts: Vec::new(),
             alt_shift: (false, false),
             repeat: None,

@@ -263,8 +263,21 @@ vychozi-system = "magnumopus"
 ```
 
 Init předá pásmo a hodiny službě času (zpráva `settings`) a seznam
-rozložení službě vstupu (řídicí zpráva `layouts cz us`). Chybí-li soubor
-(živé USB), platí výchozí hodnoty. Při instalaci vedle jiného systému se
+rozložení službě vstupu (řídicí zpráva `layouts cz us`), vždy, i výchozí.
+Soubor je jediný zdroj pravdy **[ověřeno v QEMU]** (x86_64, sada
+`supervisor`):
+
+- Chybí-li (QEMU bez instalace, živé USB), init ho při startu zapíše
+  s výchozími hodnotami (`Settings::default`, klávesnice
+  `keymap::LayoutId::DEFAULT` = `cz`). Nastavení (`keyboard.layout`)
+  a služba vstupu pak hlásí totéž.
+- Když zapsat nejde (médium jen pro čtení, chyba FS) nebo soubor nejde
+  číst, platí tytéž výchozí hodnoty; hláška `init: nastaveni systemu: ...`.
+- Existující soubor init nikdy nepřepisuje, ani poškozený (platí z něj, co
+  jde rozebrat, zbytek výchozí). Vznik jde přes `save_if` bez revize, takže
+  ani souběžně vzniklý soubor se nepřepíše.
+
+Při instalaci vedle jiného systému se
 průvodce zeptá, jestli je to Windows; pak zapíše `rtc = "local"` (Windows
 drží hodiny v místním čase).
 

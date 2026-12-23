@@ -35,7 +35,7 @@ impl Default for Settings {
     fn default() -> Self {
         Settings {
             language: String::from("cs"),
-            keyboards: alloc::vec![String::from("cz")],
+            keyboards: alloc::vec![String::from(keymap::LayoutId::DEFAULT.name())],
             zone: String::from("Europe/Prague"),
             rtc_local: false,
             default_magnum: true,

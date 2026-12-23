@@ -57,6 +57,7 @@ mod gui_settings;
 mod settings_audio;
 mod settings_service;
 mod settings_shell;
+mod system_config;
 mod wine_gui;
 mod wine_net;
 mod wine_open;

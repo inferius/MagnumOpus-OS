@@ -163,6 +163,19 @@ fn texts_and_rules() {
     assert_eq!(Mode::from_key("volne-misto"), Some(Mode::FreeSpace));
 }
 
+/// Vychozi stav je jen jeden: chybejici soubor, prazdny soubor i vychozi
+/// zapsany initem daji rozlozeni `keymap::LayoutId::DEFAULT` (cz).
+#[test]
+fn settings_default_is_keymap_default() {
+    let d = Settings::default();
+    assert_eq!(d.keyboards, ["cz"]);
+    assert_eq!(d.keyboards[0], keymap::LayoutId::DEFAULT.name());
+    assert_eq!(Settings::parse(""), d);
+    assert_eq!(Settings::parse(&d.to_toml()), d);
+    // Poskozeny soubor (nesmysl): vychozi, soubor se neprepisuje (init).
+    assert_eq!(Settings::parse("\u{0}\u{fffd}klavesnice = [\n=="), d);
+}
+
 #[test]
 fn settings_roundtrip() {
     let s = Settings {
