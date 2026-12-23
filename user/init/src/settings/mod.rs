@@ -27,9 +27,10 @@ pub mod testkey;
 
 use alloc::collections::VecDeque;
 use alloc::string::String;
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 
-use libos::{Channel, Error, Handle, Result, Signals, println};
+use libos::{Channel, Error, Result, Signals, println};
 use settingsproto::{Failure, FromClient, FromService, Value};
 
 pub use keys::{appearance_changed, list};
@@ -41,7 +42,8 @@ struct Client {
     uid: u64,
     /// Vzdalena relace (SSH): jen uzivatelske klice vzhledu ([`remote_allows`]).
     remote: bool,
-    mine: Channel,
+    /// Sdileny se supervisorem, ktery na nem ceka ([`wait_handles`]).
+    mine: Arc<Channel>,
     watching: bool,
     /// Systemovy `set` ceka na dialog: dalsi pozadavky jen do fronty.
     busy: bool,
@@ -52,7 +54,7 @@ struct Client {
 static CLIENTS: spin::Mutex<Vec<Client>> = spin::Mutex::new(Vec::new());
 static NEXT_ID: spin::Mutex<u64> = spin::Mutex::new(1);
 /// Kanal "vlakno ukonu spravy skoncilo" (tx, rx); zprava = cislo klienta.
-static DONE: spin::Mutex<Option<(Channel, Channel)>> = spin::Mutex::new(None);
+static DONE: spin::Once<(Channel, Arc<Channel>)> = spin::Once::new();
 
 /// Nejvic klientu na relaci (aplikace Nastaveni a shell s rezervou).
 const MAX_PER_SESSION: usize = 8;
@@ -68,7 +70,7 @@ fn add(session: u64, uid: u64, mine: Channel, remote: bool) {
         *n += 1;
         *n
     };
-    CLIENTS.lock().push(Client { id, session, uid, remote, mine, watching: false, busy: false, queue: VecDeque::new() });
+    CLIENTS.lock().push(Client { id, session, uid, remote, mine: Arc::new(mine), watching: false, busy: false, queue: VecDeque::new() });
 }
 
 /// Smi vzdalena relace (SSH) klic? Jen uzivatelske klice vzhledu: zvuk meni
@@ -164,27 +166,18 @@ pub fn media_added() {
 /// Lhuta druheho dotazu po pripojeni media.
 const MEDIA_RECHECK: core::time::Duration = core::time::Duration::from_millis(1500);
 
-/// Konec kanalu `DONE` pro vlakno (tx) nebo supervisor (rx).
-fn done_end(rx: bool) -> Option<Channel> {
-    let mut d = DONE.lock();
-    if d.is_none() {
-        *d = Channel::create().ok();
-    }
-    let (tx, r) = d.as_ref()?;
-    let h = if rx { r } else { tx }.handle().duplicate(None).ok()?;
-    Some(Channel::from_handle(h))
+/// Kanal `DONE`: konec pro vlakno (tx) a pro supervisor (rx).
+fn done() -> Option<&'static (Channel, Arc<Channel>)> {
+    DONE.try_call_once(|| Channel::create().map(|(tx, rx)| (tx, Arc::new(rx)))).ok()
 }
 
-/// Handly, na ktere ma supervisor cekat.
-pub fn wait_handles(items: &mut Vec<(Handle, Signals)>) {
+/// Kanaly, na ktere ma supervisor cekat (sdilene, ne duplikaty: viz
+/// `libos::WaitSet`).
+pub fn wait_handles(items: &mut Vec<(Arc<Channel>, Signals)>) {
     let rd = Signals::READABLE | Signals::PEER_CLOSED;
-    for c in CLIENTS.lock().iter() {
-        if let Ok(h) = c.mine.handle().duplicate(None) {
-            items.push((h, rd));
-        }
-    }
-    if let Some(rx) = done_end(true) {
-        items.push((rx.into_handle(), Signals::READABLE));
+    items.extend(CLIENTS.lock().iter().map(|c| (c.mine.clone(), rd)));
+    if let Some((_, rx)) = done() {
+        items.push((rx.clone(), Signals::READABLE));
     }
     audio::wait_handles(items);
 }
@@ -227,7 +220,7 @@ pub fn poll() {
         keys_changed();
     }
     // Vlakna ukonu spravy, ktera skoncila: klient zase muze dal.
-    if let Some(rx) = done_end(true) {
+    if let Some((_, rx)) = done() {
         while let Ok(m) = rx.try_read() {
             let id = m.data.get(..8).and_then(|b| b.try_into().ok()).map(u64::from_le_bytes);
             if let Some(c) = CLIENTS.lock().iter_mut().find(|c| Some(c.id) == id) {
@@ -329,7 +322,7 @@ fn handle(w: Work) {
 /// Odpoved na systemovy `set` a konec cekani klienta `id` (`busy`).
 fn finish(id: u64, ch: &Channel, r: core::result::Result<Value, Failure>) {
     reply(ch, r, |value| FromService::Stored { value });
-    if let Some(tx) = done_end(false) {
+    if let Some((tx, _)) = done() {
         let _ = tx.write(&id.to_le_bytes(), Vec::new());
     }
 }

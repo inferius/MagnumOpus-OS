@@ -65,7 +65,7 @@ fn ensure_gui(startup: &Startup) -> TestResult {
     if g.is_some() {
         return Ok(());
     }
-    let mut gui = gui::start(startup).map_err(|e| fail("start kompozitoru", e))?;
+    let gui = gui::start(startup).map_err(|e| fail("start kompozitoru", e))?;
     let input = devices().and_then(|d| d.input.as_ref()).ok_or("sluzba vstupu nebezi")?;
     gui.take_input(input).map_err(|e| fail("predani vstupu", e))?;
     let inspect = gui.channel(INSPECT.as_bytes()).map_err(|e| fail("inspect", e))?;
@@ -417,16 +417,7 @@ fn demo_games(startup: &Startup) -> TestResult {
 /// Kompozitor sady (vlastni nebo sdileny se sadou gui) a jeho aplikace
 /// skonci: dalsi sady nemaji videt okna ani kompozitor drzici displej.
 fn finish(_: &Startup) -> TestResult {
-    let Some(s) = gt::STATE.lock().take() else { return Ok(()) };
-    for a in &s.gui.apps {
-        let _ = a.process.kill();
-    }
-    if let Some(p) = s.gui.shared.lock().process.as_ref() {
-        let _ = p.kill();
-        let _ = libos::wait_one(p.handle(), libos::Signals::TERMINATED, Some(time::deadline_after(Duration::from_secs(10))));
-    }
-    // Ovladac displeje bezi dal pro dalsi sady (`gui::park_display`).
-    gui::park_display(&s.gui.shared);
+    super::browser::stop_gui();
     Ok(())
 }
 

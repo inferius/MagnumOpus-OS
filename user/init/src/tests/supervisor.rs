@@ -20,7 +20,35 @@ pub const TESTS: &[Test] = &[
     ("pasmo ze system.toml: lista, TZ a restart sluzby casu", zone_from_config),
     ("opakovane pady: supervisor to vzda", give_up),
     ("restart bez potvrzeni: supervisor sluzbu ukonci", silent_restart),
+    ("klidna kola: cekani neregistruje znovu", idle_rounds),
 ];
+
+/// Kola bez udalosti nesmi pridavat registrace cekani: nezmeneny seznam
+/// objektu = stejne handly. Duplikat v kazdem kole by hromadil registrace
+/// v jadre az do `NO_MEMORY` a supervisor by se tocil naprazdno.
+fn idle_rounds(s: &Startup) -> TestResult {
+    const SESSION: u64 = 0x5afe_0001;
+    let r = (|| {
+        let _settings = crate::settings::connect_test(SESSION, 0).map_err(|e| fail("kanal nastaveni", e))?;
+        crate::open::open_session(SESSION).map_err(|e| fail("kanal otevri cestu", e))?;
+        let mut sup = Supervisor::for_tests(TIMEOUT);
+        let mut rounds = |n: usize| {
+            for _ in 0..n {
+                sup.step(s, Some(time::deadline_after(Duration::from_millis(2))));
+            }
+            sup.registered()
+        };
+        // Prvni kola: zaregistruji se objekty a dobehnou stare udalosti.
+        let before = rounds(20);
+        let after = rounds(100);
+        check!(before >= 3, alloc::format!("supervisor neceka na kanaly sluzeb ({before})"));
+        check_eq!(after, before, "registrace cekani po 100 klidnych kolech");
+        Ok(())
+    })();
+    crate::open::close_session(SESSION);
+    crate::settings::close_session(SESSION);
+    r
+}
 
 /// Jak dlouho cekat na reakci supervisoru (vcetne prodlevy restartu).
 const TIMEOUT: Duration = Duration::from_secs(15);

@@ -141,7 +141,12 @@ taskd, inputd, audiod, devmgr, revocd, timed, supervisor initu):
 po položkách, termín = `TIMED_OUT`. Registrace drží mezi voláními
 (objekt bez události se znovu neregistruje), objekt pozná podle hodnoty
 handlu (obsahuje generaci slotu, po zavření a novém otevření je jiná),
-objekt, který v poli chybí, zapomene. Port jde sdílet (`port()`) pro
+objekt, který v poli chybí, zapomene. Zapomenutá registrace ale v jádře
+zůstane, dokud se nesplní nebo objekt nezanikne, takže volající musí dávat
+stále tytéž handly: nový duplikát v každém kole hromadí registrace až do
+`NO_MEMORY`. Objekt sdílený s jinou částí programu proto předávat jako
+`Arc<Channel>`, ne jako duplikát; `registered()` v testu ověří, že počet
+registrací v klidu neroste. Port jde sdílet (`port()`) pro
 vlastní registrace s klíči pod `FOREIGN_KEYS` (ploty v compd, lístky
 supervisoru): takový paket smyčku probudí, s `keep_foreign` si ho volající
 vyzvedne `take_foreign`. Port samotný do pole dát nejde (`NOT_SUPPORTED`

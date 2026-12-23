@@ -40,6 +40,7 @@ use libos::{Handle, Port, Signals, Startup, println, time};
 pub use leases::{queue_lease, queue_session_lease};
 // DepMode a Kept pouzivaji adaptery sluzeb (zapojuji vlakna sluzeb).
 #[allow(unused_imports)]
+pub use service::{Control, confirm_ok};
 pub use service::{Dep, DepMode, Kept, Restart, Service, Spec, StartCtx, Started};
 pub use svcclient::proto::State;
 
@@ -213,6 +214,12 @@ impl Supervisor {
         }
     }
 
+    /// Kolik polozek uz cekani zaregistrovalo ([`libos::WaitSet::registered`]).
+    #[cfg(feature = "tests")]
+    pub fn registered(&self) -> u64 {
+        self.waits.as_ref().map_or(0, |w| w.registered())
+    }
+
     /// Samostatny supervisor pro testy: jina lhuta na potvrzeni startu
     /// a bez spravce zarizeni (zpravy devmgr zustanou hlavnimu).
     #[cfg(feature = "tests")]
@@ -301,10 +308,11 @@ impl Supervisor {
         // registrovane bez procesu.
         self.restart_due(startup, &mut out);
         let devices = system::devices();
-        // Kanaly sluzby "otevri cestu" (duplikaty: zamek sluzby se nedrzi).
+        // Kanaly sluzby "otevri cestu" (sdilene: zamek sluzby se nedrzi
+        // a handl je v kazdem kole tentyz, viz `libos::WaitSet`).
         let mut open_hs = Vec::new();
         crate::open::wait_handles(&mut open_hs);
-        // Kanaly sluzby nastaveni (take duplikaty).
+        // Kanaly sluzby nastaveni (stejne).
         let mut settings_hs = Vec::new();
         crate::settings::wait_handles(&mut settings_hs);
         let mut items = Vec::new();
@@ -345,16 +353,16 @@ impl Supervisor {
             items.push((ev.handle(), Signals::READABLE));
             what.push(Item::Sessions);
         }
-        for (h, m) in &open_hs {
-            items.push((h, *m));
+        for (c, m) in &open_hs {
+            items.push((c.handle(), *m));
             what.push(Item::Open);
         }
         if let Some(h) = crate::revoke::wait_handle() {
             items.push((h, Signals::READABLE));
             what.push(Item::Revoke);
         }
-        for (h, m) in &settings_hs {
-            items.push((h, *m));
+        for (c, m) in &settings_hs {
+            items.push((c.handle(), *m));
             what.push(Item::Settings);
         }
         let wake = [deadline, self.next_due(), self.leases_due(), crate::settings::next_wake()]

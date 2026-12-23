@@ -89,14 +89,7 @@ pub fn crash_mid_work(startup: &Startup) -> TestResult {
     let (ch, lease) = h.sup.session(gui::NAME, info.encode()).map_err(|e| fail("relace okna", e))?;
     g.launch_with(startup, "gui-demo", ch, lease, Vec::new()).map_err(|e| fail("spusteni gui-demo", e))?;
     let r = run(&mut h, &g);
-    for a in &g.apps {
-        let _ = a.process.kill();
-    }
-    if let Some(p) = h.sup.process(gui::NAME) {
-        let _ = libos::sys::process_kill(p.raw());
-    }
-    // Ovladac displeje bezi dal pro dalsi sady (sdl).
-    gui::park_display(&g.shared);
+    gui::stop_for_tests(&g);
     r
 }
 

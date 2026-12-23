@@ -15,6 +15,7 @@
 
 use alloc::format;
 use alloc::string::String;
+use alloc::sync::Arc;
 use alloc::vec::Vec;
 use core::time::Duration;
 
@@ -22,7 +23,7 @@ use audioproto::client::{DeviceEntry, Request};
 use audioproto::watch::{StateEvent, is_event};
 use fsproto::FsClient;
 use fsproto::perm::{ACL_PROTECTED, Acl};
-use libos::{Channel, Error, Handle, Result, Signals, println, time};
+use libos::{Channel, Error, Result, Signals, println, time};
 use settingsproto::{ChoiceOpt, Failure, KeyInfo, Kind, Scope, SettingsError, Value};
 
 pub const VOLUME: &str = "audio.volume";
@@ -56,7 +57,8 @@ struct Hold {
 }
 
 struct Watch {
-    chan: Channel,
+    /// Sdileny se supervisorem, ktery na nem ceka ([`wait_handles`]).
+    chan: Arc<Channel>,
     /// Posledni stav od audiod (`None` = jeste neprisel).
     state: Option<StateEvent>,
     /// Uzivatel, kteremu se uklada, a ceka zapis (termin).
@@ -162,17 +164,17 @@ pub static TEST_UID: spin::Mutex<Option<u64>> = spin::Mutex::new(None);
 fn subscribe() -> Option<Watch> {
     let chan = crate::audio::connect().ok()?;
     chan.write(&Request::Watch.encode(), Vec::new()).ok()?;
-    Some(Watch { chan, state: None, dirty: None, hold_out: None, hold_in: None })
+    Some(Watch { chan: Arc::new(chan), state: None, dirty: None, hold_out: None, hold_in: None })
 }
 
-/// Handly pro supervisor (kanal odberu; pripoji se, kdyz audiod bezi).
-pub fn wait_handles(items: &mut Vec<(Handle, Signals)>) {
+/// Kanal odberu pro supervisor (sdileny; pripoji se, kdyz audiod bezi).
+pub fn wait_handles(items: &mut Vec<(Arc<Channel>, Signals)>) {
     let mut w = WATCH.lock();
     if w.is_none() {
         *w = subscribe();
     }
-    if let Some(h) = w.as_ref().and_then(|w| w.chan.handle().duplicate(None).ok()) {
-        items.push((h, Signals::READABLE | Signals::PEER_CLOSED));
+    if let Some(w) = w.as_ref() {
+        items.push((w.chan.clone(), Signals::READABLE | Signals::PEER_CLOSED));
     }
 }
 

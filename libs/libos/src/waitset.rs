@@ -12,7 +12,10 @@
 //! - Objekt se pozna podle hodnoty handlu: ta obsahuje generaci slotu, po
 //!   zavreni a novem otevreni ma jiny handle jinou hodnotu.
 //! - Objekt, ktery v poli chybi, se zapomene (pozdni paket jeho registrace
-//!   se zahodi).
+//!   se zahodi). Registrace v jadre ale zustane, dokud se nesplni nebo objekt
+//!   nezanikne: **volajici musi davat stale tytez handly**. Novy duplikat
+//!   v kazdem kole = nova registrace v kazdem kole, az dojde pamet jadra
+//!   (`NO_MEMORY`). Kontrola v testu: [`WaitSet::registered`].
 //! - Port lze sdilet ([`WaitSet::port`]) pro vlastni registrace (napr.
 //!   ploty: `Fence::wait_async`) s klici pod [`FOREIGN_KEYS`]: takovy paket
 //!   probudi `wait` (vysledek bez signalu polozek); s [`WaitSet::keep_foreign`]
@@ -73,6 +76,12 @@ impl WaitSet {
     /// Cizi pakety od posledniho vyzvednuti (v poradi doruceni).
     pub fn take_foreign(&mut self) -> Vec<PortPacket> {
         self.foreign.as_mut().map(core::mem::take).unwrap_or_default()
+    }
+
+    /// Kolik ruznych polozek (handl + maska) uz mnozina zaregistrovala. Kdyz
+    /// se seznam objektu nemeni, cislo neroste.
+    pub fn registered(&self) -> u64 {
+        self.next - FOREIGN_KEYS
     }
 
     fn new_key(&mut self) -> u64 {

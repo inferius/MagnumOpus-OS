@@ -88,6 +88,9 @@ pub struct Input {
     /// Prijemce bezpecne zkratky (init).
     #[cfg_attr(not(feature = "tests"), allow(dead_code))]
     pub secure: Channel,
+    /// Konce sluzby k `focus` a `secure`: [`Input::take_back`].
+    #[cfg(feature = "tests")]
+    own: (Kept, Kept),
     live: Shared,
 }
 
@@ -102,9 +105,16 @@ pub fn start(startup: &Startup, devices: Vec<Channel>) -> Result<(Input, Process
         control: Some(control),
         ..Live::default()
     };
+    #[cfg(feature = "tests")]
+    let own = {
+        let dup = |c: &Channel| c.handle().duplicate(None).map(|h| Kept::new(Channel::from_handle(h)));
+        (dup(&focus_srv)?, dup(&secure_srv)?)
+    };
     let input = Input {
         focus,
         secure,
+        #[cfg(feature = "tests")]
+        own,
         live: Arc::new(spin::Mutex::new(live)),
     };
     let count = devices.len();
@@ -225,6 +235,15 @@ impl Input {
                 Ok(r)
             }
         }
+    }
+
+    /// Fokus a bezpecna zkratka zpet initu (`focus`, `secure`) po programu,
+    /// ktery si je v testu vzal (kompozitor, konzole).
+    #[cfg(feature = "tests")]
+    pub fn take_back(&self) -> Result<()> {
+        self.command(control::FOCUS, vec![self.own.0.give()?.into_handle()])?;
+        self.command(control::SECURE, vec![self.own.1.give()?.into_handle()])?;
+        Ok(())
     }
 
     #[cfg(feature = "tests")]

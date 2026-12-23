@@ -22,6 +22,7 @@
 //!   prihlasenych uzivatelu soucasne zatim neni).
 
 use alloc::string::String;
+use alloc::sync::Arc;
 use alloc::vec;
 use alloc::vec::Vec;
 
@@ -29,7 +30,7 @@ use fsproto::{FsClient, kind};
 use guiproto::action::Value;
 use guiproto::control::{CallerMsg, CallerReply};
 use libos::initfs::Initfs;
-use libos::{Channel, Error, Handle, Result, Signals, Startup, println, time};
+use libos::{Channel, Error, Result, Signals, Startup, println, time};
 use openwith::msg::{Reply, parse_request};
 use openwith::{Registry, Target};
 
@@ -40,7 +41,8 @@ const PENDING_NS: u64 = 20_000_000_000;
 
 struct SessionOpen {
     session: u64,
-    mine: Channel,
+    /// Sdileny se supervisorem, ktery na nem ceka ([`wait_handles`]).
+    mine: Arc<Channel>,
     theirs: Channel,
     fs: Option<FsClient>,
 }
@@ -70,13 +72,13 @@ struct RunReq {
 #[derive(Default)]
 struct State {
     sessions: Vec<SessionOpen>,
-    caller: Option<Channel>,
+    caller: Option<Arc<Channel>>,
     pending: Vec<Pending>,
     runs: Vec<RunReq>,
     /// Spusteni cekajici na dialog puvodu (id dialogu).
     asks: Vec<(u32, RunReq)>,
     /// Kanal systemovych dialogu kompozitoru (`control::DIALOG`).
-    dialog: Option<Channel>,
+    dialog: Option<Arc<Channel>>,
     registry: Option<Registry>,
     next_call: u32,
 }
@@ -103,7 +105,7 @@ pub fn origin_text(path: &str, origin: &[u8]) -> String {
 
 /// (Testy) Kanal dialogu kompozitoru testu.
 pub fn set_dialog(c: Channel) {
-    OPEN.lock().dialog = Some(c);
+    OPEN.lock().dialog = Some(Arc::new(c));
 }
 
 /// Asociace `[[run]]` pro soubor `path`: (id aplikace, argumenty, pracovni
@@ -125,7 +127,7 @@ pub fn run_target(path: &str) -> Option<(String, Vec<String>, String, bool)> {
 /// Otevreni relace: novy kanal sluzby.
 pub fn open_session(session: u64) -> Result<()> {
     let (mine, theirs) = Channel::create()?;
-    OPEN.lock().sessions.push(SessionOpen { session, mine, theirs, fs: None });
+    OPEN.lock().sessions.push(SessionOpen { session, mine: Arc::new(mine), theirs, fs: None });
     Ok(())
 }
 
@@ -133,7 +135,7 @@ pub fn open_session(session: u64) -> Result<()> {
 #[cfg(feature = "tests")]
 pub fn test_session(session: u64, fs: FsClient) -> Result<()> {
     let (mine, theirs) = Channel::create()?;
-    OPEN.lock().sessions.push(SessionOpen { session, mine, theirs, fs: Some(fs) });
+    OPEN.lock().sessions.push(SessionOpen { session, mine: Arc::new(mine), theirs, fs: Some(fs) });
     Ok(())
 }
 
@@ -141,7 +143,7 @@ pub fn test_session(session: u64, fs: FsClient) -> Result<()> {
 /// `gui::GUI`).
 #[cfg(feature = "tests")]
 pub fn set_caller(c: Channel) {
-    OPEN.lock().caller = Some(c);
+    OPEN.lock().caller = Some(Arc::new(c));
 }
 
 pub fn close_session(session: u64) {
@@ -157,25 +159,17 @@ pub fn endpoint(session: u64) -> Result<Channel> {
     Ok(Channel::from_handle(o.theirs.handle().duplicate(None)?))
 }
 
-/// Handly, na ktere ma supervisor cekat.
-pub fn wait_handles(items: &mut Vec<(Handle, Signals)>) {
+/// Kanaly, na ktere ma supervisor cekat (sdilene, ne duplikaty: viz
+/// `libos::WaitSet`).
+pub fn wait_handles(items: &mut Vec<(Arc<Channel>, Signals)>) {
     let s = OPEN.lock();
     let rd = Signals::READABLE | Signals::PEER_CLOSED;
-    for o in &s.sessions {
-        if let Ok(h) = o.mine.handle().duplicate(None) {
-            items.push((h, rd));
-        }
-    }
-    if let Some(c) = &s.caller
-        && let Ok(h) = c.handle().duplicate(None)
-    {
-        items.push((h, rd));
-    }
-    if let Some(c) = &s.dialog
-        && let Ok(h) = c.handle().duplicate(None)
-    {
-        items.push((h, rd));
-    }
+    items.extend(s.sessions.iter().map(|o| &o.mine).chain(&s.caller).chain(&s.dialog).map(|c| (c.clone(), rd)));
+}
+
+/// Druha strana kanalu skoncila?
+fn closed(c: &Channel) -> bool {
+    libos::wait_one(c.handle(), Signals::PEER_CLOSED, Some(0)).is_ok()
 }
 
 /// Registr asociaci znovu pri dalsi zadosti (zmena aplikaci z disku).
@@ -245,6 +239,11 @@ fn poll_with(mut launcher: Option<(&Startup, &mut Supervisor)>) {
             }
         }
     }
+    // Kompozitor skoncil: kanal pryc (jinak by budil kazde kolo), dalsi
+    // zadost si vezme novy.
+    if s.caller.as_ref().is_some_and(|c| closed(c)) {
+        s.caller = None;
+    }
     let mut launch = Vec::new();
     for (call, ok, message) in results {
         let Some(i) = s.pending.iter().position(|p| p.call == call) else { continue };
@@ -280,6 +279,12 @@ fn poll_with(mut launcher: Option<(&Startup, &mut Supervisor)>) {
                 _ => {}
             }
         }
+    }
+    let dialog_gone = s.dialog.as_ref().is_some_and(|d| closed(d));
+    if dialog_gone {
+        s.dialog = None;
+        // Dialogy zmizely s kompozitorem: nikdo uz neodpovi.
+        answers.extend(s.asks.iter().map(|(id, _)| (*id, false)));
     }
     for (id, run) in answers {
         let Some(i) = s.asks.iter().position(|(x, _)| *x == id) else { continue };
@@ -372,7 +377,7 @@ fn request(s: &mut State, session: u64, path: String, app_only: bool, reply_ch: 
 /// Systemovy dialog pred spustenim stazeneho souboru.
 fn ask_origin(s: &mut State, path: &str, origin: &[u8], r: RunReq) {
     if s.dialog.is_none() {
-        s.dialog = crate::gui::GUI.lock().as_ref().and_then(|g| g.channel(guiproto::control::DIALOG.as_bytes()).ok());
+        s.dialog = crate::gui::GUI.lock().as_ref().and_then(|g| g.channel(guiproto::control::DIALOG.as_bytes()).ok()).map(Arc::new);
     }
     let Some(d) = &s.dialog else {
         return reply(&r.reply, Reply::Failed(String::from("stažený soubor nejde spustit bez potvrzení (grafické rozhraní neběží)")));
@@ -397,7 +402,7 @@ fn ask_origin(s: &mut State, path: &str, origin: &[u8], r: RunReq) {
 
 fn send_call(s: &mut State, mut p: Pending) {
     if s.caller.is_none() {
-        s.caller = crate::gui::GUI.lock().as_ref().and_then(|g| g.channel(b"actions system").ok());
+        s.caller = crate::gui::GUI.lock().as_ref().and_then(|g| g.channel(b"actions system").ok()).map(Arc::new);
     }
     let Some(c) = &s.caller else {
         return reply(&p.reply, Reply::Failed(String::from("grafické rozhraní neběží")));

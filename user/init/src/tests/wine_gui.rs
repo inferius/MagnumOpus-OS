@@ -577,15 +577,8 @@ pub fn revoke(s: &Startup) -> TestResult {
 }
 
 /// Konec sady: kompozitor sady (pod supervisorem testu) a jeho aplikace
-/// ukoncit, displej vratit dalsim sadam (`gui::park_display`).
+/// ukoncit, displej vratit dalsim sadam (`gui::stop_for_tests`).
 pub(super) fn stop() {
     let Some(w) = STATE.lock().take() else { return };
-    for a in &w.gui.apps {
-        let _ = a.process.kill();
-    }
-    if let Some(p) = w.sup.process(gui::NAME) {
-        let _ = libos::sys::process_kill(p.raw());
-        let _ = libos::wait_one(p, libos::Signals::TERMINATED, Some(time::deadline_after(Duration::from_secs(10))));
-    }
-    gui::park_display(&w.gui.shared);
+    gui::stop_for_tests(&w.gui);
 }

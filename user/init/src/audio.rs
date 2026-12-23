@@ -24,7 +24,7 @@ use audioproto::client::Request;
 use libos::spawn::StartHandle;
 use libos::{Channel, Error, Process, Result, Signals, Startup, println, time};
 
-use crate::supervisor::{Kept, Service, Spec, StartCtx, Started};
+use crate::supervisor::{Control, Kept, Service, Spec, StartCtx, Started, confirm_ok};
 
 /// Jak dlouho cekat na odpoved sluzby na `CONNECT`.
 const REPLY_TIMEOUT: Duration = Duration::from_secs(5);
@@ -32,18 +32,15 @@ const REPLY_TIMEOUT: Duration = Duration::from_secs(5);
 struct State {
     /// Kanaly k ovladacum (duplikaty pro kazdou instanci).
     kept: Vec<Kept>,
-    /// Ridici kanal bezici instance.
-    control: Option<Channel>,
+    /// Ridici kanal instance (klienti az po potvrzeni startu).
+    control: Control,
 }
 
-static STATE: spin::Mutex<State> = spin::Mutex::new(State { kept: Vec::new(), control: None });
+static STATE: spin::Mutex<State> = spin::Mutex::new(State { kept: Vec::new(), control: Control::new() });
 
 /// `CONNECT` na ridicim kanalu: novy kanal klienta (bez listku).
-fn connect_on(control: &Channel) -> Result<Channel> {
-    // Zbytky (napr. "ok" pri startu) zahodit.
-    while control.try_read().is_ok() {}
-    control.write(&Request::Connect.encode(), Vec::new())?;
-    let m = control.read(Some(time::deadline_after(REPLY_TIMEOUT)))?;
+fn connect_on(control: &Control) -> Result<Channel> {
+    let m = control.request(&Request::Connect.encode(), Vec::new(), REPLY_TIMEOUT)?;
     audioproto::decode_reply(&m.data)?;
     m.handles.into_iter().next().map(Channel::from_handle).ok_or(Error::Corrupted)
 }
@@ -52,16 +49,14 @@ fn connect_on(control: &Channel) -> Result<Channel> {
 #[cfg(feature = "tests")]
 pub fn crash_driver() -> Result<()> {
     let st = STATE.lock();
-    st.control.as_ref().ok_or(Error::ServiceUnavailable)?.write(b"crash-driver", Vec::new())
+    st.control.notify().ok_or(Error::ServiceUnavailable)?.write(b"crash-driver", Vec::new())
 }
 
 /// Relace aplikace (`audioproto::session::Recipe`) na ridicim kanalu.
-fn app_session_on(control: &Channel, recipe: &[u8]) -> Result<Channel> {
-    while control.try_read().is_ok() {}
+fn app_session_on(control: &Control, recipe: &[u8]) -> Result<Channel> {
     let mut m = Vec::from(&b"app\0"[..]);
     m.extend_from_slice(recipe);
-    control.write(&m, Vec::new())?;
-    let r = control.read(Some(time::deadline_after(REPLY_TIMEOUT)))?;
+    let r = control.request(&m, Vec::new(), REPLY_TIMEOUT)?;
     audioproto::decode_reply(&r.data)?;
     r.handles.into_iter().next().map(Channel::from_handle).ok_or(Error::Corrupted)
 }
@@ -111,11 +106,7 @@ pub fn capture_off(app: &str, uid: u64) -> Result<usize> {
 
 /// Zprava na ridicim kanalu audiod; odpoved = cislo.
 fn control_call(msg: &str) -> Result<usize> {
-    let st = STATE.lock();
-    let control = st.control.as_ref().ok_or(Error::ServiceUnavailable)?;
-    while control.try_read().is_ok() {}
-    control.write(msg.as_bytes(), Vec::new())?;
-    let r = control.read(Some(time::deadline_after(REPLY_TIMEOUT)))?;
+    let r = STATE.lock().control.request(msg.as_bytes(), Vec::new(), REPLY_TIMEOUT)?;
     Ok(core::str::from_utf8(audioproto::decode_reply(&r.data)?).ok().and_then(|t| t.parse().ok()).unwrap_or(0))
 }
 
@@ -134,13 +125,12 @@ pub fn register_for_tests(sup: &mut crate::supervisor::Supervisor) -> Result<()>
 #[cfg(feature = "tests")]
 pub fn app_channel(recipe: &audioproto::session::Recipe) -> Result<Channel> {
     let st = STATE.lock();
-    app_session_on(st.control.as_ref().ok_or(Error::ServiceUnavailable)?, &recipe.encode())
+    app_session_on(&st.control, &recipe.encode())
 }
 
 /// Novy kanal ke zvukove sluzbe bez listku (testy).
 pub fn connect() -> Result<Channel> {
-    let st = STATE.lock();
-    connect_on(st.control.as_ref().ok_or(Error::ServiceUnavailable)?)
+    connect_on(&STATE.lock().control)
 }
 
 /// Spusti proces audiod s duplikaty kanalu k ovladacum.
@@ -164,26 +154,19 @@ impl Service for Audiod {
         let (process, control) = spawn(ctx.startup, &st.kept)?;
         let started = Started { process: process.handle().duplicate(None)?, ready: Some(control.handle().duplicate(None)?) };
         link_permissions(&control);
-        st.control = Some(control);
+        st.control.starting(control);
         // Proces drzi supervisor (Started); nas handle muze zaniknout.
         drop(process);
         Ok(started)
     }
 
     fn ready(&mut self) -> Result<bool> {
-        let st = STATE.lock();
-        let control = st.control.as_ref().ok_or(Error::BadState)?;
-        match control.try_read() {
-            Ok(m) if m.data == b"ok" => Ok(true),
-            Ok(_) => Err(Error::IoError),
-            Err(Error::ShouldWait) => Ok(false),
-            Err(e) => Err(e),
-        }
+        Ok(STATE.lock().control.confirm(confirm_ok)?.is_some())
     }
 
     fn connect(&mut self, recipe: &[u8]) -> Result<Channel> {
         let st = STATE.lock();
-        let control = st.control.as_ref().ok_or(Error::ServiceUnavailable)?;
+        let control = &st.control;
         // Prazdny recept = systemova relace (termd, lista), jinak aplikace.
         if recipe.is_empty() { connect_on(control) } else { app_session_on(control, recipe) }
     }
@@ -203,7 +186,7 @@ impl Service for Audiod {
     }
 
     fn stopped(&mut self) {
-        STATE.lock().control = None;
+        STATE.lock().control.stopped();
     }
 }
 
@@ -228,7 +211,7 @@ pub fn start(startup: &Startup, devices: Vec<Channel>, sup: &mut crate::supervis
     {
         let mut st = STATE.lock();
         st.kept = kept;
-        st.control = Some(control);
+        st.control.running(control);
     }
     sup.register(Spec { name: "audiod", deps: &[], service: Some(Box::new(Audiod)) }, Some(&process));
     println!("init: zvukova sluzba bezi ({n} zvukovych karet)");
@@ -249,7 +232,7 @@ pub fn driver_added(chan: Channel) {
         }
     };
     st.kept.push(kept);
-    if let Some(c) = st.control.as_ref()
+    if let Some(c) = st.control.notify()
         && let Err(e) = c.write(b"device", alloc::vec![dup.into_handle()])
     {
         println!("init: zvukove sluzbe nejde predat ovladac: {e}");

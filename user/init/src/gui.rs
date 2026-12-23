@@ -31,7 +31,7 @@ use libos::{Channel, Error, Handle, Process, Result, Startup, Vmo, println, time
 
 use crate::apps::{self, App};
 use crate::input::{self, Input};
-use crate::supervisor::{Dep, Kept, Service, Spec, StartCtx, Started, Supervisor};
+use crate::supervisor::{Control, Dep, Kept, Service, Spec, StartCtx, Started, Supervisor};
 
 /// Kanal ovladace grafiky (od spravce zarizeni, nebo `fbdisplay`), dokud
 /// ho nevezme kompozitor.
@@ -82,7 +82,8 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 /// Bezici instance kompozitoru, sdilena adapterem a [`Gui`].
 pub struct Compd {
     pub process: Option<Process>,
-    control: Option<Channel>,
+    /// Ridici kanal instance (klienti az po potvrzeni startu).
+    control: Control,
     /// Velikost obrazovky.
     pub size: (u32, u32),
     /// Konec kanalu k ovladaci displeje (duplikat dostane kazda instance).
@@ -94,10 +95,7 @@ pub type CompdRef = Arc<spin::Mutex<Compd>>;
 impl Compd {
     /// Ridici prikaz; odpoved `ok ...` -> text a handly.
     fn command(&self, data: &[u8], handles: Vec<Handle>, timeout: Duration) -> Result<(String, Vec<Handle>)> {
-        let control = self.control.as_ref().ok_or(Error::ServiceUnavailable)?;
-        input::drain(control);
-        control.write(data, handles)?;
-        let msg = control.read(Some(time::deadline_after(timeout)))?;
+        let msg = self.control.request(data, handles, timeout)?;
         parse_reply(&msg.data).map(|t| (t, msg.handles))
     }
 
@@ -202,19 +200,13 @@ impl Service for CompdService {
             ready: Some(control.handle().duplicate(None)?),
         };
         s.process = Some(process);
-        s.control = Some(control);
+        s.control.starting(control);
         Ok(started)
     }
 
     fn ready(&mut self) -> Result<bool> {
         let mut s = self.shared.lock();
-        let control = s.control.as_ref().ok_or(Error::BadState)?;
-        let m = match control.try_read() {
-            Ok(m) => m,
-            Err(Error::ShouldWait) => return Ok(false),
-            Err(e) => return Err(e),
-        };
-        let text = parse_reply(&m.data)?;
+        let Some(text) = s.control.confirm(parse_reply)? else { return Ok(false) };
         let mut it = text.split_whitespace().map(|v| v.parse::<u32>().unwrap_or(0));
         s.size = (it.next().unwrap_or(0), it.next().unwrap_or(0));
         println!("init: kompozitor bezi ({}x{})", s.size.0, s.size.1);
@@ -256,7 +248,7 @@ impl Service for CompdService {
     fn stopped(&mut self) {
         let mut s = self.shared.lock();
         s.process = None;
-        s.control = None;
+        s.control.stopped();
     }
 }
 
@@ -398,14 +390,31 @@ pub fn uses_framebuffer() -> bool {
     FBDISPLAY.lock().is_some()
 }
 
-/// Kompozitor `shared` skoncil (testy GUI): konec displeje se vrati do
-/// [`DISPLAY`], aby ho dalsi [`start`] pouzil znovu. Bez toho zanikne
-/// posledni konec klienta, ovladac displeje skonci a dalsi start si vezme
-/// jiny nativni ovladac (`virtio-gpu`, pak `bochs-display`).
+/// Konec kompozitoru sady testu: ukonci aplikace i kompozitor a vrati, co
+/// si vzal.
+///
+/// - Displej: konec se vrati do [`DISPLAY`], aby ho dalsi [`start`] pouzil
+///   znovu. Bez toho zanikne posledni konec klienta, ovladac displeje skonci
+///   a dalsi start si vezme jiny nativni ovladac (`virtio-gpu`, pak
+///   `bochs-display`).
+/// - Fokus vstupu a bezpecna zkratka: zpet initu ([`Input::take_back`]),
+///   jinak dalsi sady (`vstup`, `usb`) zadne udalosti nedostanou.
 #[cfg(feature = "tests")]
-pub fn park_display(shared: &CompdRef) {
-    if let Ok(ch) = shared.lock().display.give() {
+pub fn stop_for_tests(gui: &Gui) {
+    for a in &gui.apps {
+        let _ = a.process.kill();
+    }
+    let s = gui.shared.lock();
+    if let Some(p) = s.process.as_ref() {
+        let _ = p.kill();
+        let _ = libos::wait_one(p.handle(), libos::Signals::TERMINATED, Some(time::deadline_after(Duration::from_secs(10))));
+    }
+    if let Ok(ch) = s.display.give() {
         *DISPLAY.lock() = Some(ch);
+    }
+    drop(s);
+    if let Some(Err(e)) = input::with_input(Input::take_back) {
+        println!("init: vraceni vstupu po kompozitoru: {e}");
     }
 }
 
@@ -415,7 +424,7 @@ pub fn start(startup: &Startup) -> Result<Gui> {
     let display = display(startup)?;
     let shared: CompdRef = Arc::new(spin::Mutex::new(Compd {
         process: None,
-        control: None,
+        control: Control::new(),
         size: (0, 0),
         display: Kept::new(display),
     }));

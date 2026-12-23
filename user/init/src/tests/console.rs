@@ -39,6 +39,13 @@ fn tap(code: u16) -> [RawEvent; 4] {
 }
 
 pub(super) fn console(s: &Startup) -> TestResult {
+    let r = console_inner(s);
+    // Fokus od ukoncene konzole zpet initu (dalsi sady ctou udalosti).
+    let back = super::input::input()?.take_back().map_err(|e| fail("vraceni fokusu", e));
+    r.and(back)
+}
+
+fn console_inner(s: &Startup) -> TestResult {
     let Some(fb) = s.framebuffer.as_ref() else {
         println!("init: test konzole: firmware nedal framebuffer, kresleni se neoveri");
         return Ok(());

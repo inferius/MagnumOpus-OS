@@ -251,13 +251,5 @@ fn finish(s: &Startup) -> TestResult {
 /// Kompozitor sady skonci (ovladac displeje bezi dal pro dalsi sady).
 pub(super) fn stop_gui() {
     let Some(st) = gt::STATE.lock().take() else { return };
-    for a in &st.gui.apps {
-        let _ = a.process.kill();
-    }
-    if let Some(p) = st.gui.shared.lock().process.as_ref() {
-        let _ = p.kill();
-        let _ = libos::wait_one(p.handle(), libos::Signals::TERMINATED, Some(time::deadline_after(Duration::from_secs(10))));
-    }
-    // Ovladac displeje bezi dal pro dalsi sady (`gui::park_display`).
-    gui::park_display(&st.gui.shared);
+    gui::stop_for_tests(&st.gui);
 }

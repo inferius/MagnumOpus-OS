@@ -15,18 +15,17 @@ use libos::spawn::StartHandle;
 use libos::{Channel, Error, Process, Result, Startup, println, time};
 use mediaproto::Request;
 
-use crate::supervisor::{Service, Spec, StartCtx, Started};
+use crate::supervisor::{Control, Service, Spec, StartCtx, Started, confirm_ok};
 
 /// Jak dlouho cekat na odpoved sluzby na `CONNECT`.
 const REPLY_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// Ridici kanal bezici instance.
-static CONTROL: spin::Mutex<Option<Channel>> = spin::Mutex::new(None);
+/// Ridici kanal instance (klienti az po potvrzeni startu).
+static CONTROL: spin::Mutex<Control> = spin::Mutex::new(Control::new());
 
-fn connect_on(control: &Channel) -> Result<Channel> {
-    while control.try_read().is_ok() {}
-    control.write(&Request::Connect.encode(), Vec::new())?;
-    let m = control.read(Some(time::deadline_after(REPLY_TIMEOUT)))?;
+/// Novy kanal relace medii (testy, aplikace).
+pub fn connect() -> Result<Channel> {
+    let m = CONTROL.lock().request(&Request::Connect.encode(), Vec::new(), REPLY_TIMEOUT)?;
     match mediaproto::decode_incoming(&m.data)? {
         mediaproto::Incoming::Reply(r) => {
             r?;
@@ -34,12 +33,6 @@ fn connect_on(control: &Channel) -> Result<Channel> {
         mediaproto::Incoming::Event(_) => return Err(Error::Corrupted),
     }
     m.handles.into_iter().next().map(Channel::from_handle).ok_or(Error::Corrupted)
-}
-
-/// Novy kanal relace medii (testy, aplikace).
-pub fn connect() -> Result<Channel> {
-    let c = CONTROL.lock();
-    connect_on(c.as_ref().ok_or(Error::ServiceUnavailable)?)
 }
 
 fn spawn(startup: &Startup) -> Result<(Process, Channel)> {
@@ -56,20 +49,13 @@ impl Service for Mediad {
     fn start(&mut self, ctx: &StartCtx) -> Result<Started> {
         let (process, control) = spawn(ctx.startup)?;
         let started = Started { process: process.handle().duplicate(None)?, ready: Some(control.handle().duplicate(None)?) };
-        *CONTROL.lock() = Some(control);
+        CONTROL.lock().starting(control);
         drop(process);
         Ok(started)
     }
 
     fn ready(&mut self) -> Result<bool> {
-        let c = CONTROL.lock();
-        let control = c.as_ref().ok_or(Error::BadState)?;
-        match control.try_read() {
-            Ok(m) if m.data == b"ok" => Ok(true),
-            Ok(_) => Err(Error::IoError),
-            Err(Error::ShouldWait) => Ok(false),
-            Err(e) => Err(e),
-        }
+        Ok(CONTROL.lock().confirm(confirm_ok)?.is_some())
     }
 
     fn connect(&mut self, _recipe: &[u8]) -> Result<Channel> {
@@ -82,7 +68,7 @@ impl Service for Mediad {
     }
 
     fn stopped(&mut self) {
-        *CONTROL.lock() = None;
+        CONTROL.lock().stopped();
     }
 }
 
@@ -94,7 +80,7 @@ pub fn start(startup: &Startup, sup: &mut crate::supervisor::Supervisor) -> Resu
         let _ = process.kill();
         return Err(Error::Corrupted);
     }
-    *CONTROL.lock() = Some(control);
+    CONTROL.lock().running(control);
     sup.register(Spec { name: "mediad", deps: &[], service: Some(Box::new(Mediad)) }, Some(&process));
     println!("init: sluzba medii bezi");
     Ok(())

@@ -5,8 +5,9 @@
 
 use alloc::boxed::Box;
 use alloc::vec::Vec;
+use core::time::Duration;
 
-use libos::{Channel, Error, Handle, Result, Startup};
+use libos::{Channel, Error, Handle, Message, Result, Startup};
 
 /// S cim se nova instance spousti.
 pub struct StartCtx<'a> {
@@ -121,6 +122,74 @@ impl Service for Restart {
     fn ready(&mut self) -> Result<bool> {
         self.ready.map_or(Ok(()), |f| f()).map(|()| true)
     }
+}
+
+/// Ridici kanal sluzby, na kterem init posila prikazy a ceka na odpovedi.
+///
+/// Prvni zprava nove instance je potvrzeni startu a patri jen
+/// [`Service::ready`]. Dokud neprijde, klienti kanal nedostanou
+/// (`SERVICE_UNAVAILABLE`): prikaz pred odeslanim zahazuje stare odpovedi
+/// a potvrzeni by snedl, takze by supervisor bezici instanci ukoncil.
+pub struct Control {
+    running: Option<Channel>,
+    starting: Option<Channel>,
+}
+
+impl Control {
+    pub const fn new() -> Self {
+        Self { running: None, starting: None }
+    }
+
+    /// Nova instance ceka na potvrzeni ([`Control::confirm`]).
+    pub fn starting(&mut self, control: Channel) {
+        self.running = None;
+        self.starting = Some(control);
+    }
+
+    /// Instance, jejiz potvrzeni uz volajici precetl (start systemu).
+    pub fn running(&mut self, control: Channel) {
+        self.starting = None;
+        self.running = Some(control);
+    }
+
+    /// Instance skoncila.
+    pub fn stopped(&mut self) {
+        *self = Self::new();
+    }
+
+    /// Kanal i startujici instance, jen pro zapis zprav bez odpovedi
+    /// (sluzba je zpracuje po startu).
+    pub fn notify(&self) -> Option<&Channel> {
+        self.running.as_ref().or(self.starting.as_ref())
+    }
+
+    /// Potvrzeni startu: `None` = jeste neprislo. `parse` zpravu overi;
+    /// teprve pak kanal dostanou klienti.
+    pub fn confirm<T>(&mut self, parse: impl FnOnce(&[u8]) -> Result<T>) -> Result<Option<T>> {
+        let c = self.starting.as_ref().ok_or(Error::BadState)?;
+        let m = match c.try_read() {
+            Ok(m) => m,
+            Err(Error::ShouldWait) => return Ok(None),
+            Err(e) => return Err(e),
+        };
+        let v = parse(&m.data)?;
+        self.running = self.starting.take();
+        Ok(Some(v))
+    }
+
+    /// Prikaz bezici instanci a jeji odpoved. Zprava, ktera uz ceka, je
+    /// pozdni odpoved na prikaz s vyprsenym casem a zahodi se.
+    pub fn request(&self, data: &[u8], handles: Vec<Handle>, timeout: Duration) -> Result<Message> {
+        let c = self.running.as_ref().ok_or(Error::ServiceUnavailable)?;
+        while c.try_read().is_ok() {}
+        c.write(data, handles)?;
+        c.read(Some(libos::time::deadline_after(timeout)))
+    }
+}
+
+/// Potvrzeni startu `ok` (pro [`Control::confirm`]).
+pub fn confirm_ok(data: &[u8]) -> Result<()> {
+    if data == b"ok" { Ok(()) } else { Err(Error::IoError) }
 }
 
 /// Drzak konce kanalu k ovladaci: supervisor si drzi duplikat konce, ktery

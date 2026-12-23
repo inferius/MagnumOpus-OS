@@ -80,6 +80,17 @@ pub trait Service {
 Služba bez adaptéru (`watch(jméno, proces, None)`) se jen hlídá: pád se zaloguje
 a objeví v přehledu úloh, restart není.
 
+### Řídicí kanál a potvrzení startu
+
+První zpráva nové instance je potvrzení startu a smí ji přečíst jen `ready`.
+Příkaz na řídicím kanálu před odesláním zahazuje staré odpovědi, takže by
+potvrzení startující instance snědl a supervisor by zdravou službu ukončil.
+Adaptéry `audiod`, `mediad` a `compd` proto drží kanál v typu `Control`
+(`user/init/src/supervisor/service.rs`): `confirm` přečte potvrzení a teprve
+pak kanál dostanou klienti (`request`); do té doby je odpověď
+`SERVICE_UNAVAILABLE`. `inputd` má totéž ve vlastním stavu `starting`
+(čeká na víc odpovědí). **[implementováno]**
+
 ### Stavy služby
 
 <figure class="diagram">
