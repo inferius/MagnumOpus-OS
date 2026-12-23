@@ -227,3 +227,21 @@ fn compose_table() {
     assert_eq!(compose('´', 'U'), Some('Ú'));
     assert_eq!(compose('x', 'a'), None);
 }
+
+#[test]
+fn find_is_inverse_of_symbol() {
+    for id in LayoutId::ALL {
+        let l = layout(id);
+        for ch in (' '..='~').chain("ěščřžýáíé".chars()) {
+            if let Some((code, level)) = l.find(ch) {
+                assert_eq!(l.symbol(code, level), Symbol::Char(ch), "rozlozeni {}", id.name());
+            }
+        }
+    }
+    assert_eq!(layout(LayoutId::Us).find('y'), Some((KEY_Y, 0)));
+    assert_eq!(layout(LayoutId::Cz).find('y'), Some((KEY_Z, 0)));
+    assert_eq!(layout(LayoutId::Us).find('/'), Some((KEY_SLASH, 0)));
+    assert_eq!(layout(LayoutId::Cz).find('-'), Some((KEY_SLASH, 0)));
+    assert_eq!(layout(LayoutId::Cz).find('/').map(|(_, level)| level), Some(1));
+    assert_eq!(layout(LayoutId::Us).find('ř'), None);
+}

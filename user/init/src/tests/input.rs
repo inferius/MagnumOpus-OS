@@ -136,7 +136,7 @@ fn send(ch: &libos::Channel, events: &[RawEvent]) -> TestResult {
         .map_err(|e| fail("zapis umeleho vstupu", e))
 }
 
-fn service_status(_: &Startup) -> TestResult {
+fn service_status(s: &Startup) -> TestResult {
     let st = input()?.status().map_err(|e| fail("status", e))?;
     check!(st.keyboards >= 1, "sluzba nevidi klavesnici virtio");
     check!(st.pointers >= 1, "sluzba nevidi mys virtio");
@@ -146,8 +146,13 @@ fn service_status(_: &Startup) -> TestResult {
     check!(!st.secure, "sluzba je v bezpecnem rezimu");
     // Testy sady pisou znaky v US (`!`, `@`); na konci zpet podle
     // system.toml (`layout_restore`).
-    input()?.set_layout("us").map_err(|e| fail("layout us", e))?;
-    Ok(())
+    layout_us(s)
+}
+
+/// Rozlozeni US pro sady, ktere cekaji znaky klaves z QEMU (`vstup`,
+/// `usb`); sada konci [`layout_restore`].
+pub fn layout_us(_: &Startup) -> TestResult {
+    input()?.set_layout("us").map_err(|e| fail("layout us", e))
 }
 
 fn qemu_devices(_: &Startup) -> TestResult {
@@ -377,7 +382,7 @@ fn layout_cz(_: &Startup) -> TestResult {
 }
 
 /// Rozlozeni zpet podle system.toml (testy sady pisou v US).
-fn layout_restore(_: &Startup) -> TestResult {
+pub fn layout_restore(_: &Startup) -> TestResult {
     let d = devices().ok_or("zarizeni")?;
     crate::install::apply_settings(d);
     let want = crate::install::load_settings().keyboards.first().cloned().unwrap_or_default();

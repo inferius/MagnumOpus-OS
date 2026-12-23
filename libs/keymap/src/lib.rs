@@ -144,6 +144,14 @@ impl Layout {
             .find(|(c, _)| *c == code)
             .map_or(Symbol::None, |(_, levels)| levels[level & 3])
     }
+
+    /// Opak [`Layout::symbol`]: klavesa a uroven, ktere napisi `ch`
+    /// (nejnizsi uroven; mrtve klavesy ne). Pro nastroje, ktere pisou
+    /// text po klavesach (testy pres QMP).
+    pub fn find(&self, ch: char) -> Option<(u16, usize)> {
+        let table = || self.table.iter().chain(layouts::COMMON.iter());
+        (0..4).find_map(|level| table().find(|(_, l)| l[level] == Symbol::Char(ch)).map(|(code, _)| (*code, level)))
+    }
 }
 
 // Vnitrni bity drzenych modifikatoru (levy a pravy zvlast).

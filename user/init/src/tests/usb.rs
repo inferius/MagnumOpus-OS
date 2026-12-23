@@ -14,12 +14,13 @@ use inputproto::control::{self, SourceInfo};
 use inputproto::{Action, Button, Event, DeviceTrust, Record};
 use libos::{Startup, println, time};
 
-use super::input::{deadline, failr, has, input, text};
+use super::input::{deadline, failr, has, input, layout_restore, layout_us, text};
 use super::{Test, TestResult, fail};
 use crate::input::{Input, drain, read_until};
 use crate::{check, check_eq};
 
 pub const TESTS: &[Test] = &[
+    ("rozlozeni US pro znaky klaves", layout_us),
     ("root hub nasel klavesnici USB", boot_keyboard),
     ("QEMU: klavesnice USB az do sluzby", qemu_keyboard),
     ("hotplug: mys USB pripojena a odpojena", hotplug_mouse),
@@ -27,6 +28,7 @@ pub const TESTS: &[Test] = &[
     ("nova mys ceka na overeni (BadUSB)", verify_new_mouse),
     ("externi hub: klavesnice za hubem", external_hub),
     ("tablet USB: absolutni poloha (report protokol)", tablet),
+    ("rozlozeni zpet podle system.toml", layout_restore),
 ];
 
 // Znacky (musi sedet s `xtask/src/qmp.rs`).

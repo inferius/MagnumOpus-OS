@@ -33,6 +33,8 @@ accountproto = { path = "../libs/accountproto", features = ["soft"] }
 driverkit = { path = "../libs/driverkit" }
 # Kontrola manifestu programu z `--extra`.
 manifest = { path = "../libs/manifest" }
+keymap = { path = "../libs/keymap" }
+inputproto = { path = "../libs/inputproto" }
 # Korenove certifikaty pro initfs (sada Mozilla pres CCADB).
 webpki-root-certs = "1"
 # Testovaci servery HTTPS (nezavisle na libs/tls a libs/httpc).

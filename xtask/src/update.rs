@@ -221,7 +221,9 @@ pub fn serve(listener: TcpListener, root: PathBuf) -> Result<()> {
         let Ok(stream) = conn else { continue };
         let root = root.clone();
         std::thread::spawn(move || {
-            let _ = handle(stream, &root);
+            if let Err(e) = handle(stream, &root) {
+                println!("xtask: server aktualizaci: spojeni skoncilo chybou: {e} ({:?})", e.raw_os_error());
+            }
         });
     }
     Ok(())

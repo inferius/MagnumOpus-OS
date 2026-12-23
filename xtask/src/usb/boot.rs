@@ -109,25 +109,33 @@ pub const DEV_STEPS: &[(&str, &str)] = &[
     ("system rm /system/zkouska-dev", "init: system: smazano /system/zkouska-dev"),
 ];
 
-/// QMP `send-key` pro jeden znak (rozlozeni US, jen co testy pisou).
-fn qcode(ch: char) -> Option<String> {
-    Some(match ch {
-        'a'..='z' | '0'..='9' => ch.to_string(),
-        ' ' => String::from("spc"),
-        '/' => String::from("slash"),
-        '-' => String::from("minus"),
-        '\n' => String::from("ret"),
+/// QMP `send-key`, ktery v rozlozeni `layout` napise `ch` (`\n` = Enter).
+/// Klavesy jako `number`: scan kod sady 1, pro klavesy hlavniho bloku
+/// (do 83) stejny jako kod evdev. AltGr a mrtve klavesy neumi.
+fn char_key(layout: &keymap::Layout, ch: char) -> Option<String> {
+    use inputproto::code::{KEY_ENTER, KEY_LEFTSHIFT};
+    let (code, level) = if ch == '\n' { (KEY_ENTER, 0) } else { layout.find(ch)? };
+    let shift = match level {
+        0 => String::new(),
+        1 => format!(r#"{{"type":"number","data":{KEY_LEFTSHIFT}}},"#),
         _ => return None,
+    };
+    (code <= 83).then(|| {
+        format!(r#"{{"execute":"send-key","arguments":{{"keys":[{shift}{{"type":"number","data":{code}}}]}}}}"#)
     })
 }
 
-/// Napise radek do okna s fokusem (terminal) a Enter.
+/// Napise radek do okna s fokusem (terminal) a Enter. Zivy system ma
+/// vychozi rozlozeni.
 fn type_line(port: u16, line: &str) {
+    let layout = keymap::layout(keymap::LayoutId::DEFAULT);
     for ch in line.chars().chain(['\n']) {
-        if let Some(q) = qcode(ch) {
-            let cmd = format!(r#"{{"execute":"send-key","arguments":{{"keys":[{{"type":"qcode","data":"{q}"}}]}}}}"#);
-            let _ = crate::qmp::command(port, &cmd);
-            std::thread::sleep(Duration::from_millis(30));
+        match char_key(layout, ch) {
+            Some(cmd) => {
+                let _ = crate::qmp::command(port, &cmd);
+                std::thread::sleep(Duration::from_millis(30));
+            }
+            None => println!("xtask: znak {ch:?} nejde ve vychozim rozlozeni napsat"),
         }
     }
 }
@@ -401,4 +409,22 @@ pub fn missing_markers(text: &str) -> Vec<&'static str> {
 /// Obraz USB pro test (mensi nez vychozi: rychlejsi tvorba).
 pub fn test_image_path(arch: &Arch) -> PathBuf {
     target_dir().join(format!("usb-{}-test-{}.img", arch.name, std::process::id()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Radky testu ziveho USB jdou napsat v kazdem rozlozeni (jinak by se
+    /// znak tise ztratil a test cekal do vyprseni).
+    #[test]
+    fn radky_jdou_napsat_v_kazdem_rozlozeni() {
+        for id in keymap::LayoutId::ALL {
+            for (line, _) in DEV_STEPS {
+                for ch in line.chars().chain(['\n']) {
+                    assert!(char_key(keymap::layout(id), ch).is_some(), "{ch:?} v {}", id.name());
+                }
+            }
+        }
+    }
 }
