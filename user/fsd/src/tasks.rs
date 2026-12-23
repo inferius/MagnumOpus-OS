@@ -11,6 +11,9 @@ use alloc::vec::Vec;
 use libos::{Channel, time};
 use taskproto::{Control, Origin, Produce, State, actions};
 
+/// Jmeno ulohy scrubu v prehledu uloh.
+const SCRUB_NAME: &str = "Scrub: kontrola v\u{161}ech dat";
+
 /// Jak casto posilat prubeh scrubu.
 const UPDATE_NS: u64 = 2_000_000_000;
 
@@ -36,6 +39,10 @@ pub struct FsTasks {
     pending_end: Vec<Slot>,
     /// Posledni hlaseni (fsd ho dela nejvys jednou za `REPORT_NS`).
     last_report: u64,
+    /// Konec posledniho behu scrubu, ktery fsd videlo (`None` = jeste
+    /// zadne hlaseni): beh, ktery zacal i skoncil mezi dvema hlasenimi,
+    /// se pozna podle noveho `finished`.
+    scrub_finished: Option<libos::time::WallTime>,
 }
 
 /// Jak casto nejvys hlasit stav (mimo cestu pozadavku).
@@ -127,9 +134,19 @@ impl FsTasks {
     /// Stav scrubu po kroku nebo po kole: zacatek, prubeh, konec.
     pub fn scrub(&mut self, st: &fs::datarec::ScrubState, used_blocks: u64) {
         let running = st.state == fs::datarec::SCRUB_RUNNING;
+        // Hlaseni je nejvys jednou za `REPORT_NS`, kdezto scrub v tichu
+        // bezi krok za krokem: maly svazek zkontroluje cely mezi dvema
+        // hlasenimi a uloha by vubec nevznikla (test `ulohy`: 10 z 10
+        // startu na cerstvem disku). Novy konec = beh, ktery se nevidel:
+        // zalozit ulohu a hned ji ukoncit s vysledkem.
+        let missed = !running && self.scrub.is_none() && self.scrub_finished.is_some_and(|f| f != st.finished);
+        self.scrub_finished = Some(st.finished);
+        if missed {
+            self.scrub = self.start(SCRUB_NAME, actions::CANCEL);
+        }
         match (running, self.scrub.is_some()) {
             (true, false) => {
-                self.scrub = self.start("Scrub: kontrola všech dat", actions::CANCEL);
+                self.scrub = self.start(SCRUB_NAME, actions::CANCEL);
             }
             (true, true) => {
                 let now = time::now();

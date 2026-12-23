@@ -198,12 +198,21 @@ fn unknown_process(s: &Startup) -> TestResult {
     Ok(())
 }
 
+fn is_scrub(t: &Task) -> bool {
+    t.name.starts_with("Scrub") && t.who == "fsd"
+}
+
 fn fsd_and_services(_: &Startup) -> TestResult {
     let f = devices().and_then(|d| d.fs.as_ref()).ok_or("sluzba fsd nebezi")?;
     let mut admin = Watch::new("spravce", true)?;
+    // Hotove ulohy zustavaji v prehledu (`taskcore::KEEP_FINISHED_NS`):
+    // scrub z drivejsi sady nebo kola `--repeat` by test splnil sam.
+    // Cekat jen na novou ulohu.
+    admin.until("snimek spravce", |_| true)?;
+    let old: Vec<u64> = admin.list.tasks.iter().filter(|t| is_scrub(t)).map(|t| t.id).collect();
     f.scrub_start().map_err(|e| fail("scrub_start", e))?;
     admin.until("scrub z fsd skoncil", |ts| {
-        ts.iter().any(|t| t.name.starts_with("Scrub") && t.who == "fsd" && matches!(t.state, State::Done(_)))
+        ts.iter().any(|t| is_scrub(t) && !old.contains(&t.id) && matches!(t.state, State::Done(_)))
     })?;
     // Sluzby ze supervisoru (v testovacim behu kolo ridi test).
     {
