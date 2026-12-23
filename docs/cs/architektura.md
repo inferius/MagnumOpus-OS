@@ -664,7 +664,17 @@ fsd (scrub, údržba) ──▶       │ ▲                   │ watch: joby 
   jako zrušenou **[ověřeno v QEMU]** (test `ulohy: Spravce uloh ridi jen
   aplikace sve relace`: vlastní aplikace ano, cizí relace, systémová
   úloha a lišta bez práva řízení ne; host `taskcore`
-  `session_owns_app_tasks_not_system_or_other_sessions`).
+  `session_owns_app_tasks_not_system_or_other_sessions`). Pomocný proces
+  relace (`files-copy`, `tasks::AppKind::Helper`) Zrušit nemá - ruší se
+  jeho jednotlivé úlohy (kopie), ne služba, bez které by aplikace relace
+  do odhlášení nefungovaly (test `ulohy: pomocny proces relace nejde
+  zrusit, jeho kopie ano`). Skončí-li taskd, init zavřený kanál
+  producenta zahodí i s jeho úlohami (supervisor se netočí naprázdno;
+  test `ulohy: zavreny kanal producenta se zahodi`; společná kontrola
+  zavřeného kanálu `supervisor::peer_closed`). Ukončení aplikace relace
+  tlačítkem v okně Správce úloh se skutečným kanálem taskd ověřuje test
+  `compd: Spravce uloh relace ukonci aplikaci relace tlacitkem Zrusit`
+  **[implementováno]**.
 - **Odběr:** snímek a události s pořadovým číslem. Změnu úlohy, kterou
   klient nevidí, dostane jako `Removed(id)` - čísla jdou bez děr
   a navázání od `since` funguje (posledních 512 změn, jinak nový snímek).

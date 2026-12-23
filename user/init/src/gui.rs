@@ -611,8 +611,8 @@ impl Gui {
         let app = apps::spawn_in(startup, name, handles, parent)?;
         // Prehled uloh: aplikace i se svym jobem (jmeno a identita z manifestu).
         match recipe(startup, name) {
-            Ok(info) => crate::tasks::app(&info.name, &info.id, &app.job, session),
-            Err(_) => crate::tasks::app(name, name, &app.job, session),
+            Ok(info) => crate::tasks::app(&info.name, &info.id, &app.job, session, crate::tasks::AppKind::App),
+            Err(_) => crate::tasks::app(name, name, &app.job, session, crate::tasks::AppKind::App),
         }
         self.apps.push(app);
         Ok(self.apps.len() - 1)

@@ -53,6 +53,7 @@ mod gui_player;
 mod gui_recovery;
 mod apps_disk;
 mod gui_role;
+mod gui_tasks;
 mod gui_settings;
 mod settings_audio;
 mod settings_service;

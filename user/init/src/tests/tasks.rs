@@ -21,6 +21,8 @@ pub const TESTS: &[Test] = &[
     ("ulohy: scrub z fsd a sluzby ze supervisoru", fsd_and_services),
     ("ulohy: 100 soucasnych producentu (smycka pres port)", many_producers),
     ("ulohy: Spravce uloh ridi jen aplikace sve relace", super::tasks_session::session_owns_app_tasks),
+    ("ulohy: pomocny proces relace nejde zrusit, jeho kopie ano", super::tasks_session::session_helper_not_cancellable),
+    ("ulohy: zavreny kanal producenta se zahodi", super::tasks_session::closed_producer_dropped),
 ];
 
 const TIMEOUT: Duration = Duration::from_secs(20);

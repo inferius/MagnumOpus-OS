@@ -46,6 +46,15 @@ pub use svcclient::proto::State;
 
 use crate::system;
 
+/// Druha strana kanalu skoncila? Zdroj cekani supervisoru (kanal s
+/// `PEER_CLOSED` v masce) musi zavreny kanal po precteni zprav zahodit,
+/// jinak budi kazde kolo a supervisor se toci naprazdno. Jedine misto
+/// teto kontroly pro vsechny zdroje (open, nastaveni, ulohy aplikaci,
+/// napajeni); hlida test `ulohy: zavreny kanal producenta se zahodi`.
+pub fn peer_closed(ch: &libos::Channel) -> bool {
+    libos::wait_one(ch.handle(), Signals::PEER_CLOSED, Some(0)).is_ok()
+}
+
 /// Okno, ve kterem se pocitaji restarty jedne sluzby.
 pub const RESTART_WINDOW: Duration = Duration::from_secs(60);
 /// Nejvic restartu v okne; dalsi pad = sluzba se vzda.

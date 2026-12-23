@@ -70,6 +70,11 @@ impl Power {
         }
     }
 
+    /// Skoncil acpid (kanal zavreny)? Pak se `POWER` zahodi (`on_events`).
+    fn gone(&self) -> bool {
+        crate::supervisor::peer_closed(&self.channel)
+    }
+
     /// Udalosti, ktere uz prisly (bez cekani).
     pub fn take_events(&mut self) -> Vec<Event> {
         while let Ok(m) = self.channel.try_read() {
@@ -103,9 +108,17 @@ pub fn request(r: &Request, timeout: Duration) -> Result<Reply> {
 
 /// Udalosti od acpid (vola supervisor, kdyz je kanal citelny).
 pub fn on_events(sup: &mut Supervisor) {
-    let events = match POWER.lock().as_mut() {
-        Some(p) => p.take_events(),
-        None => return,
+    let events = {
+        let mut g = POWER.lock();
+        let Some(p) = g.as_mut() else { return };
+        let ev = p.take_events();
+        // acpid skoncil: kanal pryc (budil by kazde kolo supervisoru),
+        // tlacitka napajeni pak nefunguji.
+        if p.gone() {
+            println!("init: acpid skoncil, tlacitko napajeni nefunguje");
+            *g = None;
+        }
+        ev
     };
     for e in events {
         match e {

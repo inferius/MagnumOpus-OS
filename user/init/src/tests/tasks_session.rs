@@ -1,7 +1,9 @@
 //! Spravce uloh a relace (sada `ulohy`): vlastnictvi uloh je relace
 //! uzivatele, ne retezec identity. Spravce uloh relace A zrusi aplikaci sve
 //! relace (init ukonci jeji job), ale ne aplikaci relace B, systemovou
-//! ulohu ani nic, kdyz klient pravo rizeni nema (lista).
+//! ulohu ani nic, kdyz klient pravo rizeni nema (lista). Pomocny proces
+//! relace (`files-copy`) cely zrusit nejde, jeho jednotlive ulohy ano.
+//! Zavreny kanal producenta (konec taskd) se zahodi.
 
 use alloc::format;
 use alloc::string::String;
@@ -10,8 +12,8 @@ use core::time::Duration;
 
 use libos::initfs::Initfs;
 use libos::job::Job;
-use libos::{Channel, Error, Process, Startup, time};
-use taskproto::{Origin, Request, State, actions};
+use libos::{Channel, Error, Process, Signals, Startup, time};
+use taskproto::{Origin, Produce, Request, State, actions};
 
 use super::tasks::Watch;
 use super::{TestResult, fail};
@@ -25,12 +27,16 @@ const TIMEOUT: Duration = Duration::from_secs(20);
 /// "Aplikace": proces `echo` ve vlastnim jobu (bezi, dokud je kanal
 /// otevreny), uloha relace `session`.
 fn app(s: &Startup, name: &str, session: u64) -> Result<(Job, Process, Channel), String> {
+    spawn(s, name, session, tasks::AppKind::App)
+}
+
+fn spawn(s: &Startup, name: &str, session: u64, kind: tasks::AppKind) -> Result<(Job, Process, Channel), String> {
     let fs = Initfs::open(s).map_err(|e| fail("initfs", e))?;
     let image = fs.find("echo").ok_or("echo neni v initfs")?;
     let parent = libos::job::current().map_err(|e| fail("vlastni job", e))?;
     let job = Job::create(&parent).map_err(|e| fail("JOB_CREATE", e))?;
     let (p, ch) = libos::spawn_in(&job, name, image, Vec::new()).map_err(|e| fail("spusteni", e))?;
-    tasks::app(name, &format!("org.test.{name}"), &job, session);
+    tasks::app(name, &format!("org.test.{name}"), &job, session, kind);
     Ok((job, p, ch))
 }
 
@@ -58,6 +64,69 @@ fn cancel(w: &mut Watch, req: u32, id: u64) -> Result<taskproto::Result<()>, Str
     w.send(&Request::Cancel { req, id })?;
     crate::tasks_apps::poll();
     w.result(req)
+}
+
+/// Pomocny proces relace (jako `files-copy`): uloha bez Zrusit, Spravce
+/// uloh relace ho neukonci. Jednotlivou ulohu pomocneho procesu (kopii,
+/// vlastni producent relace s CANCEL) zrusit jde: zadost dostane producent.
+pub fn session_helper_not_cancellable(s: &Startup) -> TestResult {
+    let (job, proc_h, ch) = spawn(s, "ulohy-pomoc", SESSION_A, tasks::AppKind::Helper)?;
+    let r = (|| -> TestResult {
+        let mut mgr = Watch::on(tasks::client_session(SESSION_A).map_err(|e| fail("Spravce uloh relace A", e))?)?;
+        let name = "Aplikace ulohy-pomoc";
+        until(&mut mgr, "uloha pomocneho procesu", |ts| ts.iter().any(|t| t.name == name))?;
+        let h = id_of(&mgr, name)?;
+        let acts = mgr.tasks().iter().find(|t| t.id == h).map(|t| t.actions).unwrap_or(0);
+        check!(acts & actions::CANCEL == 0, format!("pomocny proces ma akce {acts:#x}"));
+        check!(cancel(&mut mgr, 20, h)?.is_err(), "zruseni pomocneho procesu prijato");
+        crate::tasks_apps::poll();
+        check!(proc_h.wait_exit(Some(time::deadline_after(Duration::from_millis(300)))).is_err(), "pomocny proces skoncil");
+        // Jednotliva kopie: uloha od producenta relace (cesta files-copy).
+        let prod = tasks::producer_in("uzivatel", SESSION_A).map_err(|e| fail("producent kopii", e))?;
+        let reg = Produce::Register {
+            req: 1,
+            parent: 0,
+            name: String::from("Kopie testu"),
+            origin: Origin::App,
+            who: String::from("org.magnumopus.files.copy"),
+            agent: false,
+            job: None,
+            attach: None,
+            actions: actions::CANCEL,
+        };
+        prod.write(&reg.encode(), Vec::new()).map_err(|e| fail("registrace kopie", e))?;
+        let m = prod.read(Some(time::deadline_after(TIMEOUT))).map_err(|e| fail("cislo kopie", e))?;
+        let (_, copy) = taskproto::decode_registered(&m.data).map_err(|e| fail("odpoved registrace", e))?;
+        until(&mut mgr, "kopie v prehledu", |ts| ts.iter().any(|t| t.id == copy))?;
+        check_eq!(cancel(&mut mgr, 21, copy)?, Ok(()), "zruseni kopie");
+        let m = prod.read(Some(time::deadline_after(TIMEOUT))).map_err(|e| fail("zadost o zruseni kopie", e))?;
+        check_eq!(taskproto::Control::decode(&m.data).ok(), Some(taskproto::Control::Cancel(copy)), "producent dostal Zrusit");
+        Ok(())
+    })();
+    drop(ch);
+    let _ = job.kill(0);
+    let _ = proc_h.wait_exit(Some(time::deadline_after(Duration::from_secs(5))));
+    crate::tasks_apps::session_closed(SESSION_A);
+    r
+}
+
+/// Kanal producenta relace zavreny (taskd skoncil): po `poll` ho supervisor
+/// uz neceka, takze kola nejsou naprazdno.
+pub fn closed_producer_dropped(_: &Startup) -> TestResult {
+    const S: u64 = 0x7a5_00cc;
+    let (mine, theirs) = Channel::create().map_err(|e| fail("kanal", e))?;
+    crate::tasks_apps::add_producer_for_test(S, mine);
+    check!(crate::tasks_apps::producer_sessions().contains(&S), "producent pridan");
+    drop(theirs);
+    crate::tasks_apps::poll();
+    check!(!crate::tasks_apps::producer_sessions().contains(&S), "zavreny producent zustal");
+    let mut hs = Vec::new();
+    crate::tasks_apps::wait_handles(&mut hs);
+    // Zadny zbyvajici kanal nesmi byt zavreny (budil by kazde kolo).
+    for (c, _) in &hs {
+        check!(libos::wait_one(c.handle(), Signals::PEER_CLOSED, Some(0)).is_err(), "cekani na zavreny kanal");
+    }
+    Ok(())
 }
 
 pub fn session_owns_app_tasks(s: &Startup) -> TestResult {

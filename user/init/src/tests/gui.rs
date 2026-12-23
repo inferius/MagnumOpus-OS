@@ -37,6 +37,7 @@ pub const TESTS: &[Test] = &[
     ("compd: bezpecna obrazovka po Ctrl+Alt+Del (QMP)", secure_screen),
     ("compd: okno terminalu s vlastnim titulkem", terminal_window),
     ("compd: terminal: tah mysi, Ctrl+C a Ctrl+V pres schranku, nabidka doplnovani (QMP)", super::gui_term::select_copy_paste),
+    ("compd: Spravce uloh relace ukonci aplikaci relace tlacitkem Zrusit", super::gui_tasks::task_manager_cancels_session_app),
     ("compd: spravce uloh a ikona uloh v panelu", task_manager),
     ("compd: Nastaveni: motiv pres sluzbu nastaveni, ucinek a zmena odjinud", super::gui_settings::settings_app),
     ("sluzba nastaveni: cekajici systemovy set drzi jen sveho klienta", super::settings_service::blocking_set_holds_only_its_client),

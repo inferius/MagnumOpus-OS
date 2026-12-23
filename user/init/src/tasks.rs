@@ -251,14 +251,26 @@ pub fn sync(sup: &Supervisor) {
     }
 }
 
+/// Druh procesu spusteneho initem v relaci.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AppKind {
+    /// Aplikace uzivatele (okno, program ze shellu, aplikace z disku):
+    /// Spravce uloh relace ji smi ukoncit (Zrusit).
+    App,
+    /// Pomocny proces relace (`files-copy`): sluzba pro aplikace relace,
+    /// v prehledu jen pohled. Rusi se jeho jednotlive ulohy (kopie), ne
+    /// proces - po zruseni by aplikace relace do odhlaseni nefungovaly.
+    Helper,
+}
+
 /// Aplikace spustena initem (okno, program, kopirovani): uloha s jejim
 /// jobem (procesy v nem k ni patri, cas CPU a pamet) a job sledovat (co
 /// v nem pribude bez registrace, je neznamy proces). S relaci (`session`
-/// != 0) patri uloha relaci a jde zrusit (`tasks_apps`); bez relace je
-/// systemova (jen pohled).
-pub fn app(name: &str, who: &str, job: &Job, session: u64) {
+/// != 0) patri uloha relaci (`tasks_apps`) a aplikace (`AppKind::App`) jde
+/// zrusit; bez relace je systemova (jen pohled).
+pub fn app(name: &str, who: &str, job: &Job, session: u64, kind: AppKind) {
     if session != 0 {
-        match crate::tasks_apps::register(name, who, job, session) {
+        match crate::tasks_apps::register(name, who, job, session, kind == AppKind::App) {
             Ok(()) => {
                 if let Err(e) = watch(job) {
                     println!("init: job aplikace {name} pro prehled uloh: {e}");

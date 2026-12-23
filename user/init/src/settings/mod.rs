@@ -32,6 +32,7 @@ use alloc::vec::Vec;
 
 use libos::{Channel, Error, Result, Signals, println};
 use settingsproto::{Failure, FromClient, FromService, Value};
+use crate::supervisor::peer_closed as closed;
 
 pub use keys::{appearance_changed, list};
 
@@ -180,11 +181,6 @@ pub fn wait_handles(items: &mut Vec<(Arc<Channel>, Signals)>) {
         items.push((rx.clone(), Signals::READABLE));
     }
     audio::wait_handles(items);
-}
-
-/// Druha strana kanalu skoncila?
-fn closed(ch: &Channel) -> bool {
-    libos::wait_one(ch.handle(), Signals::PEER_CLOSED, Some(0)).is_ok()
 }
 
 fn send(ch: &Channel, m: FromService) {

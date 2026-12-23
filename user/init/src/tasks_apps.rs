@@ -6,7 +6,9 @@
 //! (`taskcore::Core::may_control`).
 //!
 //! Uloha aplikace umi jen Zrusit: init ukonci job aplikace (vlastni podjob
-//! relace, ne cely job relace) a ulohu oznaci jako zrusenou. Zadost
+//! relace, ne cely job relace) a ulohu oznaci jako zrusenou. Pomocny
+//! proces relace (`tasks::AppKind::Helper`, `files-copy`) Zrusit nema
+//! (akce 0 v taskd a pojistka v [`cancel_app`]). Zadost
 //! prichazi od taskd na kanal producenta relace; supervisor na nej ceka
 //! ([`wait_handles`], [`poll`]).
 
@@ -23,15 +25,15 @@ struct Producer {
     session: u64,
     chan: Arc<Channel>,
     next_req: u32,
-    /// Registrace cekajici na cislo ulohy (pozadavek -> job aplikace).
-    pending: BTreeMap<u32, Job>,
+    /// Registrace cekajici na cislo ulohy (pozadavek -> job, jde zrusit).
+    pending: BTreeMap<u32, (Job, bool)>,
 }
 
 #[derive(Default)]
 struct Apps {
     producers: Vec<Producer>,
-    /// Bezici ulohy aplikaci: cislo ulohy -> (relace, job).
-    jobs: BTreeMap<u64, (u64, Job)>,
+    /// Bezici ulohy aplikaci: cislo ulohy -> (relace, job, jde zrusit).
+    jobs: BTreeMap<u64, (u64, Job, bool)>,
 }
 
 static APPS: spin::Mutex<Option<Apps>> = spin::Mutex::new(None);
@@ -42,8 +44,9 @@ fn with<T>(f: impl FnOnce(&mut Apps) -> T) -> T {
 }
 
 /// Uloha aplikace `name` (identita `who` z manifestu) relace `session`
-/// s jejim jobem; `Err` = producenta relace nejde vyrazit (taskd nebezi).
-pub fn register(name: &str, who: &str, job: &Job, session: u64) -> Result<()> {
+/// s jejim jobem; `cancel` = Spravce uloh ji smi ukoncit. `Err` = producenta
+/// relace nejde vyrazit (taskd nebezi).
+pub fn register(name: &str, who: &str, job: &Job, session: u64, cancel: bool) -> Result<()> {
     let job = job.duplicate(None)?;
     // Producent relace (vyrazi ho taskd; drzi se do konce relace).
     let fresh = with(|a| !a.producers.iter().any(|p| p.session == session));
@@ -64,10 +67,10 @@ pub fn register(name: &str, who: &str, job: &Job, session: u64) -> Result<()> {
             agent: false,
             job: job.info().map(|i| i.id).ok(),
             attach: None,
-            actions: actions::CANCEL,
+            actions: if cancel { actions::CANCEL } else { 0 },
         };
         p.chan.write(&m.encode(), Vec::new())?;
-        p.pending.insert(req, job);
+        p.pending.insert(req, (job, cancel));
         Ok(())
     })
 }
@@ -77,15 +80,18 @@ pub fn wait_handles(items: &mut Vec<(Arc<Channel>, Signals)>) {
     with(|a| items.extend(a.producers.iter().map(|p| (p.chan.clone(), Signals::READABLE | Signals::PEER_CLOSED))));
 }
 
-/// Odpovedi a zadosti taskd na kanalech producentu relaci.
+/// Odpovedi a zadosti taskd na kanalech producentu relaci. Producent se
+/// zavrenym kanalem (taskd skoncil; init ho nerestartuje) se po precteni
+/// zprav zahodi i s registracemi a ulohami relace - jinak by kanal budil
+/// supervisor kazde kolo. Dalsi `register` zkusi vyrazit noveho.
 pub fn poll() {
     with(|a| {
         let mut acts = Vec::new();
         for p in a.producers.iter_mut() {
             while let Ok(m) = p.chan.try_read() {
                 if let Ok((req, id)) = taskproto::decode_registered(&m.data) {
-                    if let Some(job) = p.pending.remove(&req) {
-                        acts.push(Act::Known(id, p.session, job));
+                    if let Some((job, cancel)) = p.pending.remove(&req) {
+                        acts.push(Act::Known(id, p.session, job, cancel));
                     }
                 } else if let Ok(Control::Cancel(id)) = Control::decode(&m.data) {
                     acts.push(Act::Cancel(id, p.session));
@@ -96,19 +102,25 @@ pub fn poll() {
         }
         for act in acts {
             match act {
-                Act::Known(id, session, job) => {
-                    a.jobs.insert(id, (session, job));
+                Act::Known(id, session, job, cancel) => {
+                    a.jobs.insert(id, (session, job, cancel));
                 }
                 Act::Cancel(id, session) => cancel_app(a, id, session),
             }
         }
+        let gone: Vec<u64> = a.producers.iter().filter(|p| crate::supervisor::peer_closed(&p.chan)).map(|p| p.session).collect();
+        for s in gone {
+            println!("init: prehled uloh relace {s}: taskd zavrel kanal producenta");
+            a.producers.retain(|p| p.session != s);
+            a.jobs.retain(|_, (js, ..)| *js != s);
+        }
         // Skoncene aplikace pryc (job bez procesu).
-        a.jobs.retain(|_, (_, job)| job.processes().is_ok_and(|ps| ps.iter().any(|x| x.flags & libos::abi::job::proc_flags::FINISHED == 0)));
+        a.jobs.retain(|_, (_, job, _)| job.processes().is_ok_and(|ps| ps.iter().any(|x| x.flags & libos::abi::job::proc_flags::FINISHED == 0)));
     });
 }
 
 enum Act {
-    Known(u64, u64, Job),
+    Known(u64, u64, Job, bool),
     Cancel(u64, u64),
 }
 
@@ -116,9 +128,13 @@ enum Act {
 /// relace (taskd uz pravo overil; tady pojistka, aby kanal relace nezrusil
 /// cizi aplikaci).
 fn cancel_app(a: &mut Apps, id: u64, session: u64) {
-    let Some((s, job)) = a.jobs.get(&id) else { return };
+    let Some((s, job, cancel)) = a.jobs.get(&id) else { return };
     if *s != session {
         println!("init: uloha {id}: zruseni z cizi relace odmitnuto");
+        return;
+    }
+    if !*cancel {
+        println!("init: uloha {id}: pomocny proces relace se nerusi");
         return;
     }
     if let Some(p) = a.producers.iter().find(|p| p.session == session) {
@@ -135,12 +151,25 @@ fn cancel_app(a: &mut Apps, id: u64, session: u64) {
 pub fn session_closed(session: u64) {
     with(|a| {
         a.producers.retain(|p| p.session != session);
-        a.jobs.retain(|_, (s, _)| *s != session);
+        a.jobs.retain(|_, (s, ..)| *s != session);
     });
+}
+
+/// (Testy) Producent relace `session` na kanalu `chan` (test drzi druhy
+/// konec a zavrenim napodobi konec taskd).
+#[cfg(feature = "tests")]
+pub fn add_producer_for_test(session: u64, chan: Channel) {
+    with(|a| a.producers.push(Producer { session, chan: Arc::new(chan), next_req: 1, pending: BTreeMap::new() }));
+}
+
+/// (Testy) Relace, na jejichz producenty supervisor ceka.
+#[cfg(feature = "tests")]
+pub fn producer_sessions() -> Vec<u64> {
+    with(|a| a.producers.iter().map(|p| p.session).collect())
 }
 
 /// (Testy) Cislo ulohy aplikace s jobem `job_id` (po [`poll`]).
 #[cfg(feature = "tests")]
 pub fn task_of_job(job_id: u64) -> Option<u64> {
-    with(|a| a.jobs.iter().find(|(_, (_, j))| j.info().is_ok_and(|i| i.id == job_id)).map(|(id, _)| *id))
+    with(|a| a.jobs.iter().find(|(_, (_, j, _))| j.info().is_ok_and(|i| i.id == job_id)).map(|(id, _)| *id))
 }

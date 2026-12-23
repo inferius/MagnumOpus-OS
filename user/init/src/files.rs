@@ -53,7 +53,7 @@ pub fn start(startup: &Startup, session: u64) -> Result<()> {
     }
     hs.push(params(session)?);
     let app = crate::apps::spawn_in(startup, "files-copy", hs, Some(&job))?;
-    crate::tasks::app("Kopírování souborů", "org.magnumopus.files.copy", &app.job, session);
+    crate::tasks::app("Kopírování souborů", "org.magnumopus.files.copy", &app.job, session, crate::tasks::AppKind::Helper);
     COPIERS.lock().push(Copier { session, ctl: mine, _app: app });
     Ok(())
 }
