@@ -175,7 +175,7 @@ pub fn panel_shots(_: &Startup) -> TestResult {
         settle(&s.inspect)?;
         // Panel Ulohy: odber taskd jako v systemu (`sources tasks`) a ikona
         // v liste (pocet uloh posila init).
-        let ch = crate::tasks::client_view_all("uzivatel").map_err(|e| super::fail("klient taskd", e))?;
+        let ch = crate::tasks::client_view_only("lista").map_err(|e| super::fail("klient taskd", e))?;
         s.gui.command(b"sources tasks", alloc::vec![ch.into_handle()]).map_err(|e| super::fail("sources tasks", e))?;
         cmd(s, "tasks 3 1")?;
         let r = (|| -> TestResult {

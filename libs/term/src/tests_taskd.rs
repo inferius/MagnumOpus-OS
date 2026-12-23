@@ -26,8 +26,8 @@ pub(crate) struct Fake {
 impl Fake {
     pub fn new() -> Self {
         let mut core = Core::new();
-        let producer = core.add_producer("uzivatel");
-        let client = core.add_client(Scope { identity: "uzivatel".into(), all: false, control: true, control_others: true });
+        let producer = core.add_producer("uzivatel", 0);
+        let client = core.add_client(Scope { identity: "uzivatel".into(), all: false, control: true, control_others: true, session: 0 });
         Self { core, client, producer, inbox: Vec::new() }
     }
 

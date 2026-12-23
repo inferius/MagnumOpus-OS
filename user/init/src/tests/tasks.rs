@@ -20,6 +20,9 @@ pub const TESTS: &[Test] = &[
     ("ulohy: neznamy proces v jobu", unknown_process),
     ("ulohy: scrub z fsd a sluzby ze supervisoru", fsd_and_services),
     ("ulohy: 100 soucasnych producentu (smycka pres port)", many_producers),
+    ("ulohy: Spravce uloh ridi jen aplikace sve relace", super::tasks_session::session_owns_app_tasks),
+    ("ulohy: pomocny proces relace nejde zrusit, jeho kopie ano", super::tasks_session::session_helper_not_cancellable),
+    ("ulohy: zavreny kanal producenta se zahodi", super::tasks_session::closed_producer_dropped),
 ];
 
 const TIMEOUT: Duration = Duration::from_secs(20);
@@ -34,11 +37,26 @@ pub(super) struct Watch {
 impl Watch {
     pub(super) fn new(identity: &str, all: bool) -> Result<Self, String> {
         let ch = tasks::client(identity, all, true).map_err(|e| fail("kanal klienta", e))?;
+        Self::on(ch)
+    }
+
+    /// Odber na danem kanalu klienta (napr. Spravce uloh relace).
+    pub(super) fn on(ch: Channel) -> Result<Self, String> {
         ch.write(&Request::Subscribe { req: 1, since: None }.encode(), Vec::new()).map_err(|e| fail("odber", e))?;
         Ok(Self { ch, list: TaskList::default(), results: Vec::new() })
     }
 
-    fn pump(&mut self) {
+    /// Seznam uloh podle posledniho odberu.
+    pub(super) fn tasks(&self) -> &[Task] {
+        &self.list.tasks
+    }
+
+    /// Pozadavek na taskd (zruseni ...).
+    pub(super) fn send(&self, r: &Request) -> TestResult {
+        self.ch.write(&r.encode(), Vec::new()).map_err(|e| fail("pozadavek taskd", e))
+    }
+
+    pub(super) fn pump(&mut self) {
         while let Ok(m) = self.ch.try_read() {
             if let Ok(r) = Reply::decode(&m.data) {
                 match r {
@@ -67,7 +85,7 @@ impl Watch {
         }
     }
 
-    fn result(&mut self, req: u32) -> Result<taskproto::Result<()>, String> {
+    pub(super) fn result(&mut self, req: u32) -> Result<taskproto::Result<()>, String> {
         let end = time::deadline_after(TIMEOUT);
         loop {
             self.pump();

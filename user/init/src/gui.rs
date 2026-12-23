@@ -565,7 +565,7 @@ impl Gui {
         // Oznameni s identitou z manifestu.
         extra.extend(crate::notify::app_handles(startup, name, uid));
         let id = info.id.clone();
-        let i = self.launch_in(startup, name, ch, lease, extra, Some(&job))?;
+        let i = self.launch_in(startup, name, ch, lease, extra, Some(&job), session)?;
         self.session_apps.push((session, i, id));
         Ok(i)
     }
@@ -602,17 +602,17 @@ impl Gui {
     /// Spusti aplikaci: handly 0 = okno, 1 = listek, pak `extra`.
     #[cfg(feature = "tests")]
     pub fn launch_with(&mut self, startup: &Startup, name: &str, window: Channel, lease: Channel, extra: Vec<StartHandle>) -> Result<usize> {
-        self.launch_in(startup, name, window, lease, extra, None)
+        self.launch_in(startup, name, window, lease, extra, None, 0)
     }
 
-    fn launch_in(&mut self, startup: &Startup, name: &str, window: Channel, lease: Channel, extra: Vec<StartHandle>, parent: Option<&libos::job::Job>) -> Result<usize> {
+    fn launch_in(&mut self, startup: &Startup, name: &str, window: Channel, lease: Channel, extra: Vec<StartHandle>, parent: Option<&libos::job::Job>, session: u64) -> Result<usize> {
         let mut handles = vec![StartHandle::user(window.into_handle()), StartHandle::user(lease.into_handle())];
         handles.extend(extra);
         let app = apps::spawn_in(startup, name, handles, parent)?;
         // Prehled uloh: aplikace i se svym jobem (jmeno a identita z manifestu).
         match recipe(startup, name) {
-            Ok(info) => crate::tasks::app(&info.name, &info.id, &app.job),
-            Err(_) => crate::tasks::app(name, name, &app.job),
+            Ok(info) => crate::tasks::app(&info.name, &info.id, &app.job, session, crate::tasks::AppKind::App),
+            Err(_) => crate::tasks::app(name, name, &app.job, session, crate::tasks::AppKind::App),
         }
         self.apps.push(app);
         Ok(self.apps.len() - 1)
@@ -703,9 +703,9 @@ pub fn start_desktop(startup: &Startup, input: Option<&Input>, sup: &mut Supervi
         names.push("audio");
         hs.push(a.into_handle());
     }
-    // Panel Ulohy: odber taskd se stejnou identitou jako Spravce uloh
-    // (vidi vse, ridi jen co taskd povoli).
-    if let Ok(t) = crate::tasks::client_view_all("uzivatel") {
+    // Panel Ulohy: odber taskd, vidi vse a neridi (lista neni relace;
+    // ridi Spravce uloh v relaci).
+    if let Ok(t) = crate::tasks::client_view_only("lista") {
         names.push("tasks");
         hs.push(t.into_handle());
     }
@@ -732,8 +732,9 @@ pub fn launch_app(gui: &mut Gui, startup: &Startup, sup: &mut Supervisor, progra
         // spousti a hlida, viz `terminal.rs`); termd s identitou relace.
         "gui-term" => vec![StartHandle::user(crate::terminal::TERMINALS.lock().client_for("gui-term", Some(session))?.into_handle())],
         // Spravce uloh: vidi vsechny ulohy (systemove i aplikace spustene
-        // initem, stejne jako ikona v liste), ridit smi jen sve.
-        "gui-tasks" => vec![StartHandle::user(crate::tasks::client_view_all("uzivatel")?.into_handle())],
+        // initem, stejne jako ikona v liste), ridit smi jen ulohy sve
+        // relace (ne systemove ani cizi relace).
+        "gui-tasks" => vec![StartHandle::user(crate::tasks::client_session(session)?.into_handle())],
         // Nastaveni: kanal sluzby nastaveni pro relaci (jina aplikace ho
         // nedostane).
         "gui-settings" => vec![StartHandle::user(crate::settings::connect(session)?.into_handle())],

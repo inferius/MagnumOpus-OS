@@ -35,6 +35,7 @@ use openwith::msg::{Reply, parse_request};
 use openwith::{Registry, Target};
 
 use crate::supervisor::Supervisor;
+use crate::supervisor::peer_closed as closed;
 
 /// Jak dlouho cekat na aplikaci, nez se zadost vzda.
 const PENDING_NS: u64 = 20_000_000_000;
@@ -167,11 +168,6 @@ pub fn wait_handles(items: &mut Vec<(Arc<Channel>, Signals)>) {
     let s = OPEN.lock();
     let rd = Signals::READABLE | Signals::PEER_CLOSED;
     items.extend(s.sessions.iter().map(|o| &o.mine).chain(&s.caller).chain(&s.dialog).map(|c| (c.clone(), rd)));
-}
-
-/// Druha strana kanalu skoncila?
-fn closed(c: &Channel) -> bool {
-    libos::wait_one(c.handle(), Signals::PEER_CLOSED, Some(0)).is_ok()
 }
 
 /// Registr asociaci znovu pri dalsi zadosti (zmena aplikaci z disku).

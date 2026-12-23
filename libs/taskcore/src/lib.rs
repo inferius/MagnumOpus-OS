@@ -3,9 +3,16 @@
 //!
 //! - **Ulohy** registruji producenti ([`taskproto::Produce`]): shell
 //!   (ulohy `async`, `bg`, relace), supervisor (sluzby), fsd (scrub,
-//!   deduplikace, kontrola). Kazdy producent ma vlastni kanal s identitou,
-//!   kterou mu prirazuje init ([`Core::add_producer`]); uloha patri
-//!   identite producenta.
+//!   deduplikace, kontrola). Kazdy producent ma vlastni kanal s identitou
+//!   a pripadne relaci uzivatele, ktere mu prirazuje init
+//!   ([`Core::add_producer`]); uloha patri identite producenta a jeho
+//!   relaci.
+//! - **Vlastnictvi:** klient s relaci ([`Scope::session`] != 0) vlastni
+//!   prave ulohy sve relace (aplikace, programy, stahovani, kopirovani
+//!   relace), bez ohledu na retezec identity; systemove ulohy (relace 0)
+//!   a ulohy cizich relaci ridit nesmi, leda s `control_others` (spravce).
+//!   Klient bez relace vlastni ulohy producentu sve identity (shell bez
+//!   relace, testy).
 //! - **Klienti** ([`taskproto::Request`]): prikaz `tasks`, panel uloh
 //!   v terminalu, spravce uloh v GUI, ikona v liste kompozitoru. Kanal
 //!   klienta ma rozsah ([`Scope`]): vlastni ulohy, vsechny, a zda smi
@@ -57,8 +64,11 @@ pub struct Scope {
     /// Smi ridit (zrusit, pozastavit, pokracovat) ulohy, ktere vidi.
     pub control: bool,
     /// S `control` smi ridit i cizi a systemove ulohy (spravce). Bez nej
-    /// jen sve (Spravce uloh v GUI vidi vse, ridi jen ulohy uzivatele).
+    /// jen sve (Spravce uloh v GUI vidi vse, ridi jen ulohy sve relace).
     pub control_others: bool,
+    /// Relace uzivatele klienta (0 = bez relace): vlastni ulohy = ulohy
+    /// producentu teto relace (viz popis modulu).
+    pub session: u64,
 }
 
 /// Zprava k odeslani.
@@ -72,6 +82,8 @@ struct Entry {
     task: Task,
     /// Identita vlastnika (producenta).
     owner: String,
+    /// Relace uzivatele producenta (0 = systemova nebo bez relace).
+    session: u64,
     /// Producent (`None` = taskd sam: neznamy proces).
     producer: Option<ProducerId>,
     /// Job ulohy (procesy v nem patri k uloze).
@@ -88,6 +100,7 @@ struct Client {
 
 struct Producer {
     identity: String,
+    session: u64,
 }
 
 #[derive(Default)]
@@ -121,10 +134,12 @@ impl Core {
         self.clients.remove(&id);
     }
 
-    pub fn add_producer(&mut self, identity: &str) -> ProducerId {
+    /// Producent s identitou `identity` v relaci `session` (0 = bez relace:
+    /// sluzby, init za system).
+    pub fn add_producer(&mut self, identity: &str, session: u64) -> ProducerId {
         let id = self.next_conn;
         self.next_conn += 1;
-        self.producers.insert(id, Producer { identity: identity.into() });
+        self.producers.insert(id, Producer { identity: identity.into(), session });
         id
     }
 
@@ -156,19 +171,31 @@ impl Core {
         (n, a)
     }
 
+    /// Je uloha klientova? S relaci podle relace (ne podle identity: vic
+    /// relaci muze mit producenty stejne identity), bez relace podle
+    /// identity producenta.
+    fn owns(scope: &Scope, e: &Entry) -> bool {
+        if scope.session != 0 { e.session == scope.session } else { e.owner == scope.identity }
+    }
+
     fn visible(scope: &Scope, e: &Entry) -> bool {
-        scope.all || e.owner == scope.identity
+        scope.all || Self::owns(scope, e)
+    }
+
+    /// Smi klient ulohu ridit (zrusit, pozastavit, pokracovat)?
+    fn may_control(scope: &Scope, e: &Entry) -> bool {
+        scope.control && (Self::owns(scope, e) || (scope.all && scope.control_others))
     }
 
     /// Pohled klienta na ulohu: akce jen ty, ktere smi.
     fn view(scope: &Scope, e: &Entry) -> Task {
         let mut t = e.task.clone();
         let mut allowed = actions::LOG | actions::ATTACH;
-        if scope.control && (scope.control_others || e.owner == scope.identity) {
+        if Self::may_control(scope, e) {
             allowed |= actions::CANCEL | actions::PAUSE | actions::RESUME;
         }
         t.actions &= allowed;
-        if e.owner != scope.identity && !scope.all {
+        if !Self::visible(scope, e) {
             t.actions = 0;
         }
         t
@@ -275,11 +302,7 @@ impl Core {
             None => Err(Error::NotFound),
             Some(e) if !Self::visible(&cl.scope, e) => Err(Error::NotFound),
             Some(e) if Self::view(&cl.scope, e).actions & bit == 0 => {
-                if !cl.scope.control || (e.owner != cl.scope.identity && (!cl.scope.all || !cl.scope.control_others)) {
-                    Err(Error::AccessDenied)
-                } else {
-                    Err(Error::NotSupported)
-                }
+                if !Self::may_control(&cl.scope, e) { Err(Error::AccessDenied) } else { Err(Error::NotSupported) }
             }
             Some(e) if e.task.state.finished() => Err(Error::BadState),
             Some(e) => match e.producer {
@@ -313,7 +336,7 @@ impl Core {
 
     /// Zprava od producenta.
     pub fn producer_msg(&mut self, p: ProducerId, data: &[u8], now: u64) -> Vec<Out> {
-        let Some(identity) = self.producers.get(&p).map(|x| x.identity.clone()) else { return Vec::new() };
+        let Some((identity, session)) = self.producers.get(&p).map(|x| (x.identity.clone(), x.session)) else { return Vec::new() };
         let Ok(m) = Produce::decode(data) else { return Vec::new() };
         match m {
             Produce::Register { req, parent, name, origin, who, agent, job, attach, actions: acts } => {
@@ -338,7 +361,7 @@ impl Core {
                     attach,
                     actions: acts,
                 };
-                self.tasks.insert(id, Entry { task, owner: identity, producer: Some(p), job, pid: None, log: VecDeque::new() });
+                self.tasks.insert(id, Entry { task, owner: identity, session, producer: Some(p), job, pid: None, log: VecDeque::new() });
                 let mut out = alloc::vec![Out::Producer(p, taskproto::encode_registered(req, id))];
                 out.extend(self.changed(id, true));
                 // Procesy jobu, ktere vycet zachytil driv nez registraci
@@ -529,7 +552,7 @@ impl Core {
                     };
                     self.tasks.insert(
                         id,
-                        Entry { task, owner: String::from("system"), producer: None, job: Some(p.job), pid: Some(p.pid), log: VecDeque::new() },
+                        Entry { task, owner: String::from("system"), session: 0, producer: None, job: Some(p.job), pid: Some(p.pid), log: VecDeque::new() },
                     );
                     out.extend(self.changed(id, true));
                 }

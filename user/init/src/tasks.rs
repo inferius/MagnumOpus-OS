@@ -2,10 +2,15 @@
 //!
 //! Init taskd spusti, drzi jeho ridici kanal a jako jediny razi kanaly
 //! s identitou a rozsahem:
-//! - **klient** ([`client`]): prikaz `tasks` a panel uloh v terminalu
-//!   (identita uzivatele, vlastni ulohy), spravce uloh v GUI,
-//! - **producent** ([`producer`]): shell (relace), fsd (scrub, deduplikace),
-//!   init sam (systemove sluzby ze supervisoru),
+//! - **klient** ([`client`], [`client_session`]): prikaz `tasks` a panel
+//!   uloh v terminalu (vlastni ulohy relace), Spravce uloh v GUI (vidi vse,
+//!   ridi jen ulohy sve relace), lista (jen pohled),
+//! - **producent** ([`producer`], [`producer_in`]): shell, stahovani
+//!   a kopirovani relace (s relaci), fsd (scrub, deduplikace), init sam
+//!   (systemove sluzby ze supervisoru; aplikace relace `tasks_apps`),
+//! - **vlastnictvi** je relace uzivatele, ne retezec identity
+//!   (`taskcore::Scope::session`): klient relace ridi jen ulohy producentu
+//!   sve relace, systemove a cizi ne,
 //! - **sledovany job** ([`watch`]): procesy aplikaci; co se v jobu
 //!   neregistruje, ukaze taskd jako neznamy proces.
 //!
@@ -84,26 +89,48 @@ pub fn start(startup: &Startup) -> Result<()> {
     Ok(())
 }
 
-/// Klient, ktery vidi vsechny ulohy a ridi jen sve (Spravce uloh v GUI).
-pub fn client_view_all(identity: &str) -> Result<Channel> {
+/// Spravce uloh relace `session` (GUI): vidi vsechny ulohy, ridit smi jen
+/// ulohy sve relace (aplikace, programy, stahovani, kopirovani), systemove
+/// a cizi relace ne.
+pub fn client_session(session: u64) -> Result<Channel> {
     let g = TASKS.lock();
     let t = g.as_ref().ok_or(Error::NotFound)?;
-    one(command(&t.ctl, &format!("client {identity} 1 own"), Vec::new())?)
+    one(command(&t.ctl, &format!("client spravce-uloh 1 own {session}"), Vec::new())?)
+}
+
+/// Pohled na vsechny ulohy bez rizeni (panel Ulohy v liste: lista neni
+/// relace, ridi Spravce uloh v relaci).
+pub fn client_view_only(identity: &str) -> Result<Channel> {
+    let g = TASKS.lock();
+    let t = g.as_ref().ok_or(Error::NotFound)?;
+    one(command(&t.ctl, &format!("client {identity} 1 0"), Vec::new())?)
 }
 
 /// Kanal klienta s identitou `identity`; `all` = i cizi a systemove ulohy,
 /// `control` = smi ridit.
 pub fn client(identity: &str, all: bool, control: bool) -> Result<Channel> {
-    let g = TASKS.lock();
-    let t = g.as_ref().ok_or(Error::NotFound)?;
-    one(command(&t.ctl, &format!("client {identity} {} {}", all as u8, control as u8), Vec::new())?)
+    client_in(identity, all, control, 0)
 }
 
-/// Kanal producenta s identitou `identity`.
-pub fn producer(identity: &str) -> Result<Channel> {
+/// Jako [`client`] v relaci `session` (0 = bez relace): vlastni ulohy jsou
+/// ulohy producentu teto relace.
+pub fn client_in(identity: &str, all: bool, control: bool, session: u64) -> Result<Channel> {
     let g = TASKS.lock();
     let t = g.as_ref().ok_or(Error::NotFound)?;
-    one(command(&t.ctl, &format!("producer {identity}"), Vec::new())?)
+    one(command(&t.ctl, &format!("client {identity} {} {} {session}", all as u8, control as u8), Vec::new())?)
+}
+
+/// Kanal producenta s identitou `identity` (bez relace).
+pub fn producer(identity: &str) -> Result<Channel> {
+    producer_in(identity, 0)
+}
+
+/// Kanal producenta s identitou `identity` v relaci `session`: jeho ulohy
+/// patri relaci (ridi je jeji klienti).
+pub fn producer_in(identity: &str, session: u64) -> Result<Channel> {
+    let g = TASKS.lock();
+    let t = g.as_ref().ok_or(Error::NotFound)?;
+    one(command(&t.ctl, &format!("producer {identity} {session}"), Vec::new())?)
 }
 
 /// Sledovat procesy jobu (aplikace: neznamy proces).
@@ -224,10 +251,35 @@ pub fn sync(sup: &Supervisor) {
     }
 }
 
-/// Aplikace spustena initem (okno): uloha s jejim jobem (procesy v nem
-/// k ni patri, cas CPU a pamet) a job sledovat (co v nem pribude bez
-/// registrace, je neznamy proces).
-pub fn app(name: &str, who: &str, job: &Job) {
+/// Druh procesu spusteneho initem v relaci.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AppKind {
+    /// Aplikace uzivatele (okno, program ze shellu, aplikace z disku):
+    /// Spravce uloh relace ji smi ukoncit (Zrusit).
+    App,
+    /// Pomocny proces relace (`files-copy`): sluzba pro aplikace relace,
+    /// v prehledu jen pohled. Rusi se jeho jednotlive ulohy (kopie), ne
+    /// proces - po zruseni by aplikace relace do odhlaseni nefungovaly.
+    Helper,
+}
+
+/// Aplikace spustena initem (okno, program, kopirovani): uloha s jejim
+/// jobem (procesy v nem k ni patri, cas CPU a pamet) a job sledovat (co
+/// v nem pribude bez registrace, je neznamy proces). S relaci (`session`
+/// != 0) patri uloha relaci (`tasks_apps`) a aplikace (`AppKind::App`) jde
+/// zrusit; bez relace je systemova (jen pohled).
+pub fn app(name: &str, who: &str, job: &Job, session: u64, kind: AppKind) {
+    if session != 0 {
+        match crate::tasks_apps::register(name, who, job, session, kind == AppKind::App) {
+            Ok(()) => {
+                if let Err(e) = watch(job) {
+                    println!("init: job aplikace {name} pro prehled uloh: {e}");
+                }
+                return;
+            }
+            Err(e) => println!("init: uloha aplikace {name} relace {session}: {e}"),
+        }
+    }
     let job_id = job.info().map(|i| i.id).ok();
     {
         let mut g = TASKS.lock();

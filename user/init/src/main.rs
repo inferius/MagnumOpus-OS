@@ -57,6 +57,7 @@ mod supervisor;
 mod system;
 mod sysfiles;
 mod tasks;
+mod tasks_apps;
 mod terminal;
 // Testy userspace jen v testovacim sestaveni (`testrun.rs`).
 #[cfg(feature = "tests")]
