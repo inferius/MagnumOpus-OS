@@ -271,6 +271,13 @@ Testy v jádře (`kernel/src/tests/sched*.rs`, běží v QEMU s 4 CPU):
   podíl jádra (medián pod 2 ms) a pro sesazení (nejvýš 20 % probuzení
   mimo Realtime frontu); celkové zpoždění a čas, kdy stál celý stroj,
   jen loguje (`kernel/src/tests/sched_rt.rs`).
+  Mezera: přerušení, které jádro na CPU dlouho drží zakázané, se projeví
+  jako pozdní doručení a započte se platformě, takže takovou chybu
+  jádra test nepozná. Návrh: v testovacím sestavení měřit nejdelší úsek
+  se zakázaným přerušením na každém CPU (fasáda
+  `crate::arch::interrupts` a vstup a výstup `trap`) a hlídat ho pevnou
+  hranicí. Zatím se nedělá, zasahuje do nejteplejší cesty (každý
+  `SpinLock`). **[navrženo]**
 - **Mikrobenchmark přepnutí kontextu** (ping-pong přes event).
 
 Čísla jsou v sekci Naměřené hodnoty níže.
