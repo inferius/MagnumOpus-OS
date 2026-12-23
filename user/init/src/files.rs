@@ -47,13 +47,13 @@ pub fn start(startup: &Startup, session: u64) -> Result<()> {
     let job = crate::session::job(session)?;
     let (mine, theirs) = Channel::create()?;
     let mut hs = vec![StartHandle::user(fs.into_channel().into_handle()), StartHandle::user(theirs.into_handle())];
-    match crate::tasks::producer(TASKS_USER) {
+    match crate::tasks::producer_in(TASKS_USER, session) {
         Ok(p) => hs.push(StartHandle::user(p.into_handle())),
         Err(e) => println!("init: files-copy bez prehledu uloh: {e}"),
     }
     hs.push(params(session)?);
     let app = crate::apps::spawn_in(startup, "files-copy", hs, Some(&job))?;
-    crate::tasks::app("Kopírování souborů", "org.magnumopus.files.copy", &app.job);
+    crate::tasks::app("Kopírování souborů", "org.magnumopus.files.copy", &app.job, session);
     COPIERS.lock().push(Copier { session, ctl: mine, _app: app });
     Ok(())
 }

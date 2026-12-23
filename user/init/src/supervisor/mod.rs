@@ -183,6 +183,8 @@ enum Item {
     Revoke,
     /// Sluzba nastaveni (`crate::settings`).
     Settings,
+    /// Producenti uloh aplikaci relaci (zadost o zruseni, `crate::tasks_apps`).
+    TaskApps,
 }
 
 impl Default for Supervisor {
@@ -315,6 +317,9 @@ impl Supervisor {
         // Kanaly sluzby nastaveni (stejne).
         let mut settings_hs = Vec::new();
         crate::settings::wait_handles(&mut settings_hs);
+        // Producenti uloh aplikaci relaci (Spravce uloh: Zrusit).
+        let mut task_hs = Vec::new();
+        crate::tasks_apps::wait_handles(&mut task_hs);
         let mut items = Vec::new();
         let mut what = Vec::new();
         if self.devmgr_open
@@ -365,6 +370,10 @@ impl Supervisor {
             items.push((c.handle(), *m));
             what.push(Item::Settings);
         }
+        for (c, m) in &task_hs {
+            items.push((c.handle(), *m));
+            what.push(Item::TaskApps);
+        }
         let wake = [deadline, self.next_due(), self.leases_due(), crate::settings::next_wake()]
             .into_iter()
             .flatten()
@@ -389,6 +398,7 @@ impl Supervisor {
         let mut sessions_ready = false;
         let mut open_ready = false;
         let mut settings_ready = false;
+        let mut task_apps_ready = false;
         let mut terminals = terminals;
         for (k, item) in what.iter().enumerate() {
             let Some(sig) = observed.get(k).copied() else { break };
@@ -413,6 +423,7 @@ impl Supervisor {
                 Item::Open => open_ready |= sig.intersects(Signals::READABLE | Signals::PEER_CLOSED),
                 Item::Revoke => {}
                 Item::Settings => settings_ready |= sig.intersects(Signals::READABLE | Signals::PEER_CLOSED),
+                Item::TaskApps => task_apps_ready |= sig.intersects(Signals::READABLE | Signals::PEER_CLOSED),
                 Item::Service(_) | Item::Starting(_) => {}
             }
         }
@@ -442,6 +453,9 @@ impl Supervisor {
         }
         if settings_ready {
             crate::settings::poll();
+        }
+        if task_apps_ready {
+            crate::tasks_apps::poll();
         }
         crate::power::run_pending(self);
         crate::revoke::run_pending(self);

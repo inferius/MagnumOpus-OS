@@ -646,12 +646,25 @@ fsd (scrub, údržba) ──▶       │ ▲                   │ watch: joby 
   a nejdéle 30 minut. Výsledky důležitých operací zůstávají i jinde (blok
   v terminálu, log služby, žurnál FS), proto taskd hotové úlohy na disk
   nezapisuje.
-- **Kanály razí jen init** (řídicí kanál taskd): klient s identitou
-  a rozsahem (vlastní úlohy / všechny; řídit: nic, vše viditelné, nebo
-  jen své - `client <identita> <all> <0|1|own>`), producent s identitou
-  (úloha patří identitě producenta), sledovaný job. Relace shellu dostane
-  kanály přes termd a registr relací (`RegMsg::TasksReq`, init je razí
-  s identitou uživatele), fsd zprávou `tasks` na řídicím kanálu.
+- **Kanály razí jen init** (řídicí kanál taskd): klient s identitou,
+  rozsahem a relací uživatele (vlastní úlohy / všechny; řídit: nic, vše
+  viditelné, nebo jen své - `client <identita> <all> <0|1|own>
+  [relace]`), producent s identitou a relací (`producer <identita>
+  [relace]`), sledovaný job. Relace shellu dostane kanály přes termd
+  a registr relací (`RegMsg::TasksReq`, init je razí s relací
+  uživatele), fsd zprávou `tasks` na řídicím kanálu.
+- **Vlastnictví = relace uživatele, ne řetězec identity**
+  (`taskcore::Scope::session`): klient s relací vlastní právě úlohy
+  producentů své relace (aplikace, programy, stahování a kopírování
+  relace, shell), bez ohledu na identitu; systémové úlohy (služby, fsd,
+  neznámý proces) a úlohy cizích relací řídit nesmí. Klient bez relace
+  (záložní konzole, testy) vlastní úlohy producentů své identity.
+  Aplikace relace hlásí init producentem vyraženým s relací
+  (`tasks_apps`), každá umí Zrušit: init ukončí její job a úlohu označí
+  jako zrušenou **[ověřeno v QEMU]** (test `ulohy: Spravce uloh ridi jen
+  aplikace sve relace`: vlastní aplikace ano, cizí relace, systémová
+  úloha a lišta bez práva řízení ne; host `taskcore`
+  `session_owns_app_tasks_not_system_or_other_sessions`).
 - **Odběr:** snímek a události s pořadovým číslem. Změnu úlohy, kterou
   klient nevidí, dostane jako `Removed(id)` - čísla jdou bez děr
   a navázání od `since` funguje (posledních 512 změn, jinak nový snímek).
@@ -665,15 +678,19 @@ fsd (scrub, údržba) ──▶       │ ▲                   │ watch: joby 
   žádná běžící úloha nehlásí, je úloha původu `unknown`; úloha s jobem
   bez živých procesů skončí.
 - **Správce úloh v GUI** (`gui-tasks`) v běžném běhu spouští init
-  s kanálem klienta, který vidí všechny úlohy (stejně jako ikona úloh
-  v liště) a smí řídit jen úlohy uživatele. **[implementováno]**
+  s kanálem klienta své relace (`tasks::client_session`): vidí všechny
+  úlohy (stejně jako ikona úloh v liště), řídit smí jen úlohy své relace
+  **[ověřeno v QEMU]**. Panel Úlohy v liště jen ukazuje (lišta není
+  relace; řídí Správce úloh v relaci) **[implementováno]**.
 - **Shell:** `tasks` vrátí tabulku (`tasks | where owner == "service"`),
   `tasks cancel|pause|resume <id>`, `tasks log <id> -n 50`. V okně panel
   úloh (Ctrl-T: šipky, `c` zrušit, `p` pozastavit, `r` pokračovat), ve
   stavovém řádku „úlohy N“ a upozornění na dokončení nebo chybu.
 
 ⚠️ **Omezení:** pozastavení zatím žádný producent neumí (taskd vrátí
-`NOT_SUPPORTED`); procesy ve vnořeném
+`NOT_SUPPORTED`; aplikace umí jen Zrušit); tlačítka řízení v panelu
+Úlohy v liště jsou neaktivní (kompozitor zatím nemá kanál své relace);
+procesy ve vnořeném
 jobu aplikace jsou neznámé (patří k úloze jen procesy přímo v jejím jobu).
 
 ## AI v systému (návrh)

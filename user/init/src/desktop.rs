@@ -80,6 +80,7 @@ fn closed(session: u64) {
     crate::appdisk::close_session(session);
     crate::settings::close_session(session);
     crate::exec::close_session(session);
+    crate::tasks_apps::session_closed(session);
     println!("init: procesy relace {session} ukonceny");
     crate::gui::session_event(&format!("close {session}"));
 }

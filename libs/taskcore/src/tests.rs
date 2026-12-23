@@ -8,15 +8,15 @@ use taskproto::{Applied, TaskList};
 use super::*;
 
 fn user() -> Scope {
-    Scope { identity: "uzivatel".into(), all: false, control: true, control_others: true }
+    Scope { identity: "uzivatel".into(), all: false, control: true, control_others: true, session: 0 }
 }
 
 fn admin() -> Scope {
-    Scope { identity: "admin".into(), all: true, control: true, control_others: true }
+    Scope { identity: "admin".into(), all: true, control: true, control_others: true, session: 0 }
 }
 
 fn summary() -> Scope {
-    Scope { identity: "compd".into(), all: true, control: false, control_others: false }
+    Scope { identity: "compd".into(), all: true, control: false, control_others: false, session: 0 }
 }
 
 /// Zpravy klientovi `c` jako odpovedi.
@@ -72,8 +72,8 @@ fn apply(list: &mut TaskList, out: &[Out], c: ClientId) {
 #[test]
 fn own_tasks_only_and_events_without_gaps() {
     let mut core = Core::new();
-    let shell = core.add_producer("uzivatel");
-    let sup = core.add_producer("system");
+    let shell = core.add_producer("uzivatel", 0);
+    let sup = core.add_producer("system", 0);
     let u = core.add_client(user());
     let a = core.add_client(admin());
     let (mut lu, mut la) = (TaskList::default(), TaskList::default());
@@ -102,8 +102,8 @@ fn own_tasks_only_and_events_without_gaps() {
 #[test]
 fn actions_follow_scope_and_go_to_the_producer() {
     let mut core = Core::new();
-    let shell = core.add_producer("uzivatel");
-    let sup = core.add_producer("system");
+    let shell = core.add_producer("uzivatel", 0);
+    let sup = core.add_producer("system", 0);
     let u = core.add_client(user());
     let s = core.add_client(summary());
     let (t1, _) = register(&mut core, shell, "uloha", None, actions::CANCEL | actions::LOG, 1);
@@ -137,7 +137,7 @@ fn actions_follow_scope_and_go_to_the_producer() {
 #[test]
 fn resubscribe_from_history_or_snapshot() {
     let mut core = Core::new();
-    let shell = core.add_producer("uzivatel");
+    let shell = core.add_producer("uzivatel", 0);
     let u = core.add_client(user());
     let mut l = TaskList::default();
     subscribe(&mut core, u, &mut l);
@@ -166,7 +166,7 @@ fn resubscribe_from_history_or_snapshot() {
 #[test]
 fn finished_tasks_are_kept_for_a_while_then_dropped() {
     let mut core = Core::new();
-    let shell = core.add_producer("uzivatel");
+    let shell = core.add_producer("uzivatel", 0);
     let a = core.add_client(admin());
     for i in 0..(KEEP_FINISHED as u64 + 20) {
         let (t, _) = register(&mut core, shell, "kratka", None, 0, i);
@@ -186,7 +186,7 @@ fn finished_tasks_are_kept_for_a_while_then_dropped() {
 #[test]
 fn producer_gone_fails_its_tasks_and_log_lines() {
     let mut core = Core::new();
-    let shell = core.add_producer("uzivatel");
+    let shell = core.add_producer("uzivatel", 0);
     let u = core.add_client(user());
     let (t, _) = register(&mut core, shell, "a", None, actions::LOG, 1);
     for i in 0..(KEEP_LOG + 5) {
@@ -217,7 +217,7 @@ fn proc(pid: u64, job: u64, name: &str, cpu: u64, finished: bool) -> ProcEntry {
 #[test]
 fn unknown_process_in_job_appears_and_ends() {
     let mut core = Core::new();
-    let init = core.add_producer("system");
+    let init = core.add_producer("system", 0);
     let a = core.add_client(admin());
     let u = core.add_client(user());
     let mut la = TaskList::default();
@@ -276,7 +276,7 @@ fn helper_processes_in_subjobs_belong_to_app() {
     // Uloha aplikace: pomocne procesy nejsou nezname procesy, cas CPU je
     // soucet a uloha skonci az se vsemi.
     let mut core = Core::new();
-    let init = core.add_producer("system");
+    let init = core.add_producer("system", 0);
     let a = core.add_client(admin());
     let mut la = TaskList::default();
     subscribe(&mut core, a, &mut la);
@@ -300,7 +300,7 @@ fn helper_processes_in_subjobs_belong_to_app() {
 fn early_unknown_process_goes_when_app_registers() {
     // Vycet procesu prisel driv nez registrace aplikace (soubeh kanalu).
     let mut core = Core::new();
-    let init = core.add_producer("system");
+    let init = core.add_producer("system", 0);
     let a = core.add_client(admin());
     let mut la = TaskList::default();
     subscribe(&mut core, a, &mut la);
@@ -311,4 +311,48 @@ fn early_unknown_process_goes_when_app_registers() {
     apply(&mut la, &out, a);
     assert!(la.tasks.iter().all(|t| t.origin != Origin::Unknown), "{:?}", la.tasks);
     assert!(la.tasks.iter().any(|t| t.id == id));
+}
+
+/// Vlastnictvi podle relace: Spravce uloh relace 7 ridi ulohy aplikaci sve
+/// relace (producent init vyrazeny s relaci 7), ne systemove ulohy, ne ulohy
+/// relace 8 ani ulohy producentu stejne identity v jine relaci; klient bez
+/// prava rizeni (lista) nic.
+#[test]
+fn session_owns_app_tasks_not_system_or_other_sessions() {
+    let mut core = Core::new();
+    let apps7 = core.add_producer("system", 7);
+    let apps8 = core.add_producer("system", 8);
+    let sys = core.add_producer("system", 0);
+    let shell8 = core.add_producer("uzivatel", 8);
+    let mgr = core.add_client(Scope { identity: "spravce-uloh".into(), all: true, control: true, control_others: false, session: 7 });
+    let bar = core.add_client(summary());
+    let (own, _) = register(&mut core, apps7, "Aplikace Prehravac", Some(70), actions::CANCEL, 1);
+    let (other, _) = register(&mut core, apps8, "Aplikace jine relace", Some(80), actions::CANCEL, 1);
+    let (service, _) = register(&mut core, sys, "Sluzba", None, actions::CANCEL, 1);
+    let (shell, _) = register(&mut core, shell8, "uloha shellu relace 8", None, actions::CANCEL, 1);
+    // Vlastni aplikace: zruseni jde jejimu producentovi (initu).
+    let out = core.client_msg(mgr, &Request::Cancel { req: 1, id: own }.encode(), 2);
+    assert_eq!(to_client(&out, mgr), vec![Reply::Result { req: 1, result: Ok(()) }]);
+    assert_eq!(Control::decode(&to_producer(&out, apps7)[0]).unwrap(), Control::Cancel(own));
+    // Cizi relace, systemova sluzba, cizi relace se stejnou identitou: ne.
+    for (req, id) in [(2, other), (3, service), (4, shell)] {
+        let out = core.client_msg(mgr, &Request::Cancel { req, id }.encode(), 2);
+        assert_eq!(to_client(&out, mgr), vec![Reply::Result { req, result: Err(Error::AccessDenied) }], "uloha {id}");
+        assert!(to_producer(&out, apps8).is_empty() && to_producer(&out, sys).is_empty() && to_producer(&out, shell8).is_empty());
+    }
+    // Pohled: akce rizeni jen u vlastni, vse viditelne.
+    let snap = to_client(&core.client_msg(mgr, &Request::Subscribe { req: 9, since: None }.encode(), 2), mgr);
+    let Reply::Snapshot { tasks, .. } = &snap[0] else { panic!() };
+    assert_eq!(tasks.len(), 4);
+    for t in tasks {
+        assert_eq!(t.actions & actions::CANCEL != 0, t.id == own, "{}", t.name);
+    }
+    // Lista (bez prava rizeni) nesmi nic.
+    let out = core.client_msg(bar, &Request::Cancel { req: 5, id: own }.encode(), 2);
+    assert_eq!(to_client(&out, bar), vec![Reply::Result { req: 5, result: Err(Error::AccessDenied) }]);
+    // Klient relace bez `all` vidi jen svou relaci.
+    let mine = core.add_client(Scope { identity: "uzivatel".into(), all: false, control: true, control_others: true, session: 7 });
+    let snap = to_client(&core.client_msg(mine, &Request::Subscribe { req: 1, since: None }.encode(), 2), mine);
+    let Reply::Snapshot { tasks, .. } = &snap[0] else { panic!() };
+    assert_eq!(tasks.iter().map(|t| t.id).collect::<Vec<_>>(), vec![own], "jen ulohy relace 7, ne shell relace 8 se stejnou identitou");
 }

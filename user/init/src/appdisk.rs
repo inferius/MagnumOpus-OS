@@ -262,7 +262,7 @@ pub fn launch_app(sup: &mut Supervisor, a: &DiskApp, launch_name: &str, args: Op
     let process = Process::from_handle(hs.next().ok_or(Error::Corrupted)?);
     let _child = hs.next();
     if let Some(job) = hs.next().map(libos::job::Job::from_handle) {
-        crate::tasks::app(&a.name, &a.id, &job);
+        crate::tasks::app(&a.name, &a.id, &job, session);
     }
     Ok(process)
 }

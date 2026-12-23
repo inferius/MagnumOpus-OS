@@ -239,7 +239,7 @@ fn run(session: u64, req: &Exec, stdio: Vec<Handle>, tty: Option<Handle>, prompt
                 // Aplikace s manifestem: uloha se jmenem a id z manifestu,
                 // pomocne procesy jsou procesy jejiho jobu.
                 if !app.is_empty() {
-                    crate::tasks::app(&app_name(program, &app), &app, &job);
+                    crate::tasks::app(&app_name(program, &app), &app, &job, session);
                 }
                 let mut l = PROGRAMS.lock();
                 // Skoncene programy (job bez procesu) pryc.

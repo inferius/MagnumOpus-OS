@@ -82,6 +82,7 @@ mod console;
 mod shell;
 mod supervisor;
 mod tasks;
+mod tasks_session;
 mod time;
 mod usb;
 mod web;

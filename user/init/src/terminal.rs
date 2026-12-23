@@ -311,7 +311,10 @@ impl Terminals {
                     // Kanaly prehledu uloh pro relaci: razi je init (identita
                     // uzivatele, jen vlastni ulohy).
                     if let RegMsg::TasksReq { session } = msg {
-                        let hs = match (crate::tasks::producer(USER), crate::tasks::client(USER, false, true)) {
+                        // Vlastnictvi podle relace uzivatele (ulohy shellu,
+                        // aplikaci a stahovani teto relace, ne jine relace).
+                        let user = c.session.unwrap_or(0);
+                        let hs = match (crate::tasks::producer_in(USER, user), crate::tasks::client_in(USER, false, true, user)) {
                             (Ok(p), Ok(cl)) => alloc::vec![p.into_handle(), cl.into_handle()],
                             _ => Vec::new(),
                         };

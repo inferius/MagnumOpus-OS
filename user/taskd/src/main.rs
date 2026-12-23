@@ -7,8 +7,8 @@
 //!
 //! | Prikaz | Handly | Odpoved |
 //! |---|---|---|
-//! | `client <identita> <all 0/1> <control 0/1/own>` | - | `ok` + kanal klienta (`taskproto::Request`); `own` = ridi jen sve ulohy |
-//! | `producer <identita>` | - | `ok` + kanal producenta (`taskproto::Produce`) |
+//! | `client <identita> <all 0/1> <control 0/1/own> [relace]` | - | `ok` + kanal klienta (`taskproto::Request`); `own` = ridi jen sve ulohy; s relaci jsou sve = ulohy producentu teto relace (`taskcore::Scope::session`) |
+//! | `producer <identita> [relace]` | - | `ok` + kanal producenta (`taskproto::Produce`); ulohy patri relaci uzivatele (0 = bez relace) |
 //! | `watch` | job (pravo `READ`) | `ok`: procesy jobu se sleduji (neznamy proces) |
 //! | `status` | - | `ok running=N agent=M` |
 //!
@@ -107,15 +107,21 @@ impl Taskd {
                     Some("own") => (true, false),
                     _ => (false, false),
                 };
+                let Ok(session) = w.next().map_or(Ok(0), str::parse::<u64>) else {
+                    return ("err INVALID_ARGS".into(), Vec::new());
+                };
                 let Ok((ours, theirs)) = Channel::create() else { return ("err NO_RESOURCES".into(), Vec::new()) };
-                let id = self.core.add_client(Scope { identity: identity.into(), all, control, control_others });
+                let id = self.core.add_client(Scope { identity: identity.into(), all, control, control_others, session });
                 self.conns.push((Conn::Client(id), ours));
                 ("ok".into(), alloc::vec![theirs.into_handle()])
             }
             "producer" => {
                 let Some(identity) = w.next() else { return ("err INVALID_ARGS".into(), Vec::new()) };
+                let Ok(session) = w.next().map_or(Ok(0), str::parse::<u64>) else {
+                    return ("err INVALID_ARGS".into(), Vec::new());
+                };
                 let Ok((ours, theirs)) = Channel::create() else { return ("err NO_RESOURCES".into(), Vec::new()) };
-                let id = self.core.add_producer(identity);
+                let id = self.core.add_producer(identity, session);
                 self.conns.push((Conn::Producer(id), ours));
                 ("ok".into(), alloc::vec![theirs.into_handle()])
             }

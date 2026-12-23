@@ -66,7 +66,7 @@ fn spawn(startup: &Startup, session: u64) -> Result<App> {
         StartHandle::user(revocation.into_handle()),
         StartHandle::user(fs.into_channel().into_handle()),
     ];
-    match crate::tasks::producer("uzivatel") {
+    match crate::tasks::producer_in("uzivatel", session) {
         Ok(p) => hs.push(StartHandle::user(p.into_handle())),
         Err(e) => println!("init: stahovani bez prehledu uloh: {e}"),
     }
